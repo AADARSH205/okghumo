@@ -717,17 +717,29 @@ class ConversationOrchestrator:
                     "Would you like to check another time or smaller group size?"
                 )
 
-        # 12. Unanswered business question -> Knowledge Gap
+        # 12. Unanswered business question -> Uncertainty & Safety Catcher
         else:
             tools_used.append("log_unanswered")
             gap = await triage_service.log_knowledge_gap(
                 operator_id=op_id,
                 question=text,
             )
+            is_safety_q = any(w in t_lower for w in ("safe", "medical", "pregnant", "asthma", "knee", "injury", "doctor", "diabetes", "bp"))
+            await db.knowledge_gaps.update_one(
+                {"operator_id": op_id, "gap_id": gap["gap_id"]},
+                {
+                    "$set": {
+                        "activity_scope": activity_id,
+                        "category": "safety" if is_safety_q else "operations",
+                        "priority": "HIGH" if is_safety_q else "MEDIUM",
+                        "uncertainty_reason": "No owner-approved verified rule matched this query.",
+                    }
+                },
+            )
             action_result["knowledge_gap"] = gap
             reply_parts.append(
-                "I don't have an owner-approved answer for that specific question yet. "
-                "I have logged it for the operator team to confirm so we give you accurate details."
+                "I want to make sure I give you the correct information. "
+                "Let me verify this with our adventure team. We will get back to you shortly."
             )
 
         grounded_reply = " ".join(reply_parts)
@@ -738,6 +750,19 @@ class ConversationOrchestrator:
             history=ctx["recent_interactions"],
             kb_chunks=kb_chunks,
             response_depth=response_depth,
+        )
+
+        # Extract & record structured customer promises (never duplicates)
+        from app.services.promise_rule_service import promise_rule_service
+
+        await promise_rule_service.extract_and_record_promises(
+            operator_id=op_id,
+            lead_id=lead_id,
+            customer_name=customer_name,
+            customer_phone=customer_phone,
+            reply_text=reply_text,
+            activity_name=activity_id,
+            channel=channel,
         )
 
         # Update scoped customer memory

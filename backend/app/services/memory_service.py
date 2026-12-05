@@ -38,10 +38,22 @@ class MemoryService:
         ).sort("created_at", -1).limit(10).to_list(length=10)
         recent_events.reverse()
 
+        now = datetime.now(timezone.utc)
         approved_faqs = await db.operator_faqs.find(
             {"operator_id": op_id, "status": "APPROVED"},
-            {"_id": 0, "faq_id": 1, "question": 1, "answer": 1, "keywords": 1},
-        ).to_list(length=30)
+            {"_id": 0, "faq_id": 1, "question": 1, "answer": 1, "keywords": 1, "activity_scope": 1, "version": 1},
+        ).to_list(length=50)
+
+        # Exclude expired rules from verified_rules so AI never uses outdated versions
+        expired_rules = {
+            r["rule_id"]
+            for r in await db.verified_rules.find(
+                {"operator_id": op_id, "expires_at": {"$lt": now}},
+                {"rule_id": 1},
+            ).to_list(length=50)
+        }
+        if expired_rules:
+            approved_faqs = [f for f in approved_faqs if f.get("faq_id") not in expired_rules]
 
         return {
             "operator_id": op_id,

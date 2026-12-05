@@ -72,6 +72,103 @@ export interface ClaimEvidence {
   claim_timestamp: string;
 }
 
+export interface PromiseBoardResponse {
+  summary: {
+    promises_created: number;
+    promises_completed: number;
+    pending_callbacks: number;
+    group_size_holds: number;
+    unresolved_safety_questions: number;
+    estimated_revenue_at_risk_inr: number;
+  };
+  revenue: {
+    total_revenue_at_risk_inr: number;
+    pending_booking_value_inr: number;
+    cancelled_awaiting_resolution_inr: number;
+    recovery_value_inr: number;
+    unconfirmed_hold_value_inr: number;
+    confirmed_revenue_inr: number;
+  };
+  pending_callbacks: Array<{
+    id: string;
+    source: string;
+    lead_id: string;
+    customer_name: string;
+    phone: string;
+    activity: string;
+    booking_id: string | null;
+    reason: string;
+    deadline: string | null;
+    promise_owner: string;
+    status: string;
+    priority: string;
+  }>;
+  group_size_holds: Array<{
+    hold_id: string;
+    lead_id: string;
+    customer_name: string;
+    phone: string;
+    current_group_size: number;
+    requested_group_size: number;
+    activity: string;
+    slot_id: string;
+    batch_label: string;
+    available_seats: number;
+    expires_at: string | null;
+    estimated_revenue_inr: number;
+    is_confirmed_booking: boolean;
+  }>;
+  safety_alarms: Array<{
+    screening_id: string;
+    lead_id: string;
+    customer_name: string;
+    phone: string;
+    activity: string;
+    booking_id: string | null;
+    issue_category: string;
+    missing_info: string;
+    severity: string;
+    verification_status: string;
+    reason: string;
+  }>;
+  promises: Array<{
+    promise_id: string;
+    lead_id: string;
+    customer_name: string;
+    customer_phone: string;
+    activity_name: string;
+    category: string;
+    promise_text: string;
+    priority: string;
+    promise_owner: string;
+    status: string;
+    deadline_at: string | null;
+  }>;
+  knowledge_gaps: Array<{
+    gap_id: string;
+    question: string;
+    status: string;
+    occurrence_count: number;
+    draft_answer?: string | null;
+    category?: string;
+    activity_scope?: string;
+    priority?: string;
+    uncertainty_reason?: string;
+  }>;
+  verified_rules: Array<{
+    rule_id: string;
+    title: string;
+    content: string;
+    category: string;
+    activity_scope: string;
+    status: string;
+    version: number;
+    approved_by?: string;
+    approved_at?: string;
+  }>;
+  generated_at: string;
+}
+
 export interface TripPassSafety {
   eligibility_status: 'ELIGIBLE' | 'PENDING' | 'LOCKED';
   decision: string;
@@ -490,4 +587,50 @@ export const api = {
       `/api/rescue/cases/${encodeURIComponent(rescueId)}/call`,
       { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
     ),
+  getPromiseBoard: (token: string, filter = 'all') =>
+    req<PromiseBoardResponse>(`/api/promises/board?filter=${encodeURIComponent(filter)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  completePromise: (token: string, promiseId: string) =>
+    req<{ promise_id: string; status: string }>(`/api/promises/${encodeURIComponent(promiseId)}/complete`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  confirmHold: (token: string, holdId: string) =>
+    req<{ hold_id: string; status: string; booking_id: string }>(`/api/holds/${encodeURIComponent(holdId)}/confirm`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  releaseHold: (token: string, holdId: string) =>
+    req<{ hold_id: string; status: string }>(`/api/holds/${encodeURIComponent(holdId)}/release`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  handleSafetyAlarm: (token: string, screeningId: string, action: 'REVIEW' | 'RESOLVE' | 'ESCALATE', note = '') =>
+    req<{ screening_id: string; verification_status: string }>(
+      `/api/safety-alarms/${encodeURIComponent(screeningId)}/action`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ action, note }),
+      }
+    ),
+  teachRule: (
+    token: string,
+    body: {
+      gap_id?: string;
+      rule_id?: string;
+      title: string;
+      content: string;
+      category?: string;
+      activity_scope?: string;
+      action?: 'APPROVE' | 'REJECT' | 'EXPERT_REVIEW';
+      overwrite_conflict?: boolean;
+    }
+  ) =>
+    req<{ rule_id?: string; version?: number; status: string }>('/api/rules/teach', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    }),
 };

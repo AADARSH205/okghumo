@@ -16,6 +16,7 @@ import {
   API_BASE,
   type AdminSupportChatListItem,
   type DashboardState,
+  type PromiseBoardResponse,
   type RescueLedgerResponse,
   type SupportChatState,
   type TriageItem,
@@ -24,7 +25,7 @@ import ImpactCalculator from './ImpactCalculator';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildWhatsAppUrl } from '../utils/whatsapp';
 
-type CommandTab = 'operations' | 'rescue' | 'live_chat' | 'gaps' | 'claims' | 'calculator';
+type CommandTab = 'promises' | 'operations' | 'rescue' | 'live_chat' | 'gaps' | 'claims' | 'calculator';
 
 function riverStatusBadge(status?: string): { className: string; style?: CSSProperties } {
   if (status === 'WARNING_HOLD') return { className: 'pill low' };
@@ -42,7 +43,7 @@ export default function CommandCenter() {
 
   const [state, setState] = useState<DashboardState | null>(null);
   const [selectedLead, setSelectedLead] = useState<Record<string, unknown> | null>(null);
-  const [activeTab, setActiveTab] = useState<CommandTab>('operations');
+  const [activeTab, setActiveTab] = useState<CommandTab>('promises');
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [livePing, setLivePing] = useState<string | null>(null);
@@ -55,6 +56,10 @@ export default function CommandCenter() {
 
   const [supportChats, setSupportChats] = useState<AdminSupportChatListItem[]>([]);
   const [rescueLedger, setRescueLedger] = useState<RescueLedgerResponse | null>(null);
+  const [promiseBoard, setPromiseBoard] = useState<PromiseBoardResponse | null>(null);
+  const [promiseFilter, setPromiseFilter] = useState<string>('all');
+  const [ruleCategoryDraft, setRuleCategoryDraft] = useState<Record<string, string>>({});
+  const [ruleScopeDraft, setRuleScopeDraft] = useState<Record<string, string>>({});
   const [showArchivedChats, setShowArchivedChats] = useState(false);
   const [activeSupportChat, setActiveSupportChat] = useState<SupportChatState | null>(null);
   const [adminReplyInput, setAdminReplyInput] = useState('');
@@ -73,13 +78,15 @@ export default function CommandCenter() {
       setSupportChats(chatsRes.chats || []);
       const ledgerRes = await api.getRescueLedger(token).catch(() => null);
       if (ledgerRes) setRescueLedger(ledgerRes);
+      const boardRes = await api.getPromiseBoard(token, promiseFilter).catch(() => null);
+      if (boardRes) setPromiseBoard(boardRes);
     } catch (e) {
       if (e instanceof Error && e.message.includes('401')) {
         sessionStorage.removeItem('okghumo_owner_token');
         setToken(null);
       }
     }
-  }, [token, showArchivedChats]);
+  }, [token, showArchivedChats, promiseFilter]);
 
   useEffect(() => {
     fetchState();
@@ -518,10 +525,11 @@ export default function CommandCenter() {
       <div className="tabs" role="tablist" aria-label="Command Center sections">
         {(
           [
+            { id: 'promises', label: `8 PM Promise Ledger (${promiseBoard?.summary.pending_callbacks ?? 0})` },
             { id: 'operations', label: 'SlotTracker & Triage' },
             { id: 'rescue', label: `Batch Rescue Ledger (${rescueLedger?.metrics.pending_cases_count ?? 0})` },
             { id: 'live_chat', label: `Live Support (${unreadChatsCount > 0 ? `${unreadChatsCount} new` : supportChats.length})` },
-            { id: 'gaps', label: `Knowledge Gaps (${pendingGapsCount})` },
+            { id: 'gaps', label: `1-Tap Rule Teaching (${pendingGapsCount})` },
             { id: 'claims', label: 'Claim Verifier' },
             { id: 'calculator', label: 'Impact Calculator' },
           ] as const
@@ -537,6 +545,205 @@ export default function CommandCenter() {
           </button>
         ))}
       </div>
+
+      {activeTab === 'promises' && (
+        <div className="space-y-4" data-testid="promise-risk-board">
+          {/* Today's Promise Ledger Consolidated Summary */}
+          <div className="panel space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-[22px] font-semibold">8 PM Promise &amp; Risk Board</h3>
+                <p className="text-sm muted">
+                  Today&apos;s Promise Ledger — unresolved obligations, callbacks, holds &amp; safety alarms.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { id: 'all', label: 'All' },
+                  { id: 'pending', label: 'Pending' },
+                  { id: 'high_risk', label: 'High Risk' },
+                  { id: 'callbacks', label: 'Callbacks' },
+                  { id: 'safety', label: 'Safety' },
+                  { id: 'holds', label: 'Holds' },
+                  { id: 'resolved', label: 'Resolved' },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    className={`chip text-xs${promiseFilter === f.id ? ' on' : ''}`}
+                    onClick={() => setPromiseFilter(f.id)}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
+              {[
+                { label: 'Promises Created', value: promiseBoard?.summary.promises_created ?? 0 },
+                { label: 'Completed', value: promiseBoard?.summary.promises_completed ?? 0 },
+                { label: 'Pending Callbacks', value: promiseBoard?.summary.pending_callbacks ?? 0 },
+                { label: 'Group-Size Holds', value: promiseBoard?.summary.group_size_holds ?? 0 },
+                { label: 'Safety Questions', value: promiseBoard?.summary.unresolved_safety_questions ?? 0 },
+                {
+                  label: 'Est. Revenue at Risk',
+                  value: `₹${(promiseBoard?.summary.estimated_revenue_at_risk_inr ?? 0).toLocaleString('en-IN')}`,
+                },
+              ].map((m) => (
+                <div key={m.label} className="card" style={{ padding: '12px 14px' }}>
+                  <div style={{ fontSize: 11.5, opacity: 0.7, textTransform: 'uppercase' }}>{m.label}</div>
+                  <div style={{ fontSize: 21, fontWeight: 700, marginTop: 2 }}>{m.value}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* A. Pending Callbacks & B. Group-Size Holds */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+            <div className="panel space-y-3">
+              <h4 className="text-lg font-semibold">Pending Callbacks</h4>
+              {(!promiseBoard || promiseBoard.pending_callbacks.length === 0) ? (
+                <p className="text-sm muted">No pending callbacks in this filter.</p>
+              ) : (
+                promiseBoard.pending_callbacks.map((cb) => (
+                  <div key={cb.id} className="card" style={{ padding: 14 }}>
+                    <div className="flex items-center justify-between gap-2">
+                      <strong>{cb.customer_name}</strong>
+                      <span className="pill low">{cb.status}</span>
+                    </div>
+                    <div className="text-xs muted mt-1">{cb.phone} · {cb.activity} · Owner: {cb.promise_owner}</div>
+                    <p className="text-sm mt-2">{cb.reason}</p>
+                    <div className="flex flex-wrap gap-1.5 mt-3">
+                      <button
+                        type="button"
+                        className="btn sun sm"
+                        onClick={() => setBusyMsg(`Calling ${cb.customer_name} (${cb.phone})...`)}
+                      >
+                        Call Now
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ink sm"
+                        onClick={async () => {
+                          if (!token) return;
+                          if (cb.source === 'triage') {
+                            await api.resolveTriage(token, cb.id, 'Callback completed from 8 PM Promise Board');
+                          } else {
+                            await api.completePromise(token, cb.id);
+                          }
+                          await fetchState();
+                        }}
+                      >
+                        Mark Completed
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        onClick={() => {
+                          setActiveTab('rescue');
+                        }}
+                      >
+                        Reschedule
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        onClick={() => token && api.customerDetail(token, cb.lead_id).then(setSelectedLead)}
+                      >
+                        View Conversation
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="panel space-y-3">
+              <h4 className="text-lg font-semibold">Group-Size Holds (Unconfirmed)</h4>
+              {(!promiseBoard || promiseBoard.group_size_holds.length === 0) ? (
+                <p className="text-sm muted">No active group-size holds awaiting confirmation.</p>
+              ) : (
+                promiseBoard.group_size_holds.map((h) => (
+                  <div key={h.hold_id} className="card" style={{ padding: 14 }}>
+                    <div className="flex items-center justify-between gap-2">
+                      <strong>{h.customer_name} ({h.current_group_size} → {h.requested_group_size} seats)</strong>
+                      <span className="pill low">HOLD · ₹{h.estimated_revenue_inr.toLocaleString('en-IN')}</span>
+                    </div>
+                    <div className="text-xs muted mt-1">
+                      {h.activity} · {h.batch_label} · {h.available_seats} live seats left
+                    </div>
+                    <div className="flex flex-wrap gap-1.5 mt-3">
+                      <button
+                        type="button"
+                        className="btn sun sm"
+                        onClick={() => token && api.confirmHold(token, h.hold_id).then(fetchState)}
+                      >
+                        Confirm Hold
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        onClick={() => token && api.releaseHold(token, h.hold_id).then(fetchState)}
+                      >
+                        Release Hold
+                      </button>
+                      <a
+                        href={buildWhatsAppUrl(`Hi ${h.customer_name}, checking on your ${h.current_group_size}-seat hold for ${h.batch_label}.`, h.phone)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn ink sm"
+                      >
+                        Contact Customer
+                      </a>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+
+          {/* C. Health & Safety Alarms & D. Revenue at Risk */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
+            <div className="panel space-y-3">
+              <h4 className="text-lg font-semibold">Health &amp; Safety Alarms</h4>
+              {(!promiseBoard || promiseBoard.safety_alarms.length === 0) ? (
+                <p className="text-sm muted">No active safety alarms.</p>
+              ) : (
+                promiseBoard.safety_alarms.map((s) => (
+                  <div key={s.screening_id} className="card" style={{ padding: 14 }}>
+                    <div className="flex items-center justify-between gap-2">
+                      <strong>{s.customer_name} · {s.issue_category}</strong>
+                      <span className="pill" style={{ background: '#fee2e2', color: '#991b1b' }}>{s.severity}</span>
+                    </div>
+                    <div className="text-xs muted mt-1">{s.activity} · Status: {s.verification_status}</div>
+                    <p className="text-sm mt-1.5">{s.reason}</p>
+                    <div className="flex flex-wrap gap-1.5 mt-2.5">
+                      <button type="button" className="btn ghost sm" onClick={() => token && api.handleSafetyAlarm(token, s.screening_id, 'REVIEW').then(fetchState)}>Review</button>
+                      <button type="button" className="btn ink sm" onClick={() => token && api.handleSafetyAlarm(token, s.screening_id, 'RESOLVE').then(fetchState)}>Resolve</button>
+                      <button type="button" className="btn sun sm" onClick={() => token && api.handleSafetyAlarm(token, s.screening_id, 'ESCALATE').then(fetchState)}>Escalate</button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="panel space-y-3">
+              <h4 className="text-lg font-semibold">Revenue at Risk Breakdown</h4>
+              <div className="card" style={{ padding: 16 }}>
+                <div className="space-y-2 text-sm">
+                  <div className="flex justify-between"><span>Total Revenue at Risk</span><strong>₹{(promiseBoard?.revenue.total_revenue_at_risk_inr ?? 0).toLocaleString('en-IN')}</strong></div>
+                  <div className="flex justify-between"><span>Pending Balance (10% Deposit Bookings)</span><strong>₹{(promiseBoard?.revenue.pending_booking_value_inr ?? 0).toLocaleString('en-IN')}</strong></div>
+                  <div className="flex justify-between"><span>Cancelled Awaiting Resolution</span><strong>₹{(promiseBoard?.revenue.cancelled_awaiting_resolution_inr ?? 0).toLocaleString('en-IN')}</strong></div>
+                  <div className="flex justify-between"><span>Unconfirmed Holds (Estimated)</span><strong>₹{(promiseBoard?.revenue.unconfirmed_hold_value_inr ?? 0).toLocaleString('en-IN')}</strong></div>
+                  <div className="flex justify-between pt-2 border-t border-[var(--line)]"><span>Recovered Rescue Value</span><strong style={{ color: 'var(--ok)' }}>₹{(promiseBoard?.revenue.recovery_value_inr ?? 0).toLocaleString('en-IN')}</strong></div>
+                  <div className="flex justify-between"><span>Confirmed Collected Revenue</span><strong style={{ color: 'var(--ok)' }}>₹{(promiseBoard?.revenue.confirmed_revenue_inr ?? 0).toLocaleString('en-IN')}</strong></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Batch Cancellation Preview & Execute Panel */}
       {previewJob && (
@@ -1089,8 +1296,13 @@ export default function CommandCenter() {
       )}
 
       {activeTab === 'gaps' && state && (
-        <div className="panel space-y-4">
-          <h3 className="text-[22px] font-semibold">Tool A — Knowledge-Gap Approval</h3>
+        <div className="panel space-y-4" data-testid="rule-teaching-panel">
+          <div>
+            <h3 className="text-[22px] font-semibold">1-Tap Rule Teaching — Approve &amp; Save as New Rule</h3>
+            <p className="text-sm muted">
+              Uncertain customer questions from AI Receptionist &amp; WhatsApp. Approving saves a versioned verified rule used immediately by both channels.
+            </p>
+          </div>
           {state.knowledge_gaps.map((g) => (
             <div
               key={g.gap_id}
@@ -1104,37 +1316,121 @@ export default function CommandCenter() {
                 </span>
               </div>
 
-              {g.status === 'PENDING' ? (
-                <div className="flex flex-wrap gap-2 items-center">
-                  <label className="field flex-1 min-w-[220px]">
-                    <span className="sr">Draft FAQ answer</span>
-                    <input
-                      type="text"
-                      value={gapDrafts[g.gap_id] || ''}
-                      onChange={(e) => setGapDrafts((prev) => ({ ...prev, [g.gap_id]: e.target.value }))}
-                      placeholder="Draft owner-approved FAQ answer..."
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      token &&
-                      gapDrafts[g.gap_id]?.trim() &&
-                      api
-                        .approveGap(token, g.gap_id, gapDrafts[g.gap_id])
-                        .then(fetchState)
-                        .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Gap approval failed'))
-                    }
-                    className="btn sun sm"
-                  >
-                    Approve FAQ
-                  </button>
+              {g.status === 'PENDING' || String(g.status) === 'EXPERT_REVIEW' ? (
+                <div className="space-y-2">
+                  <div className="flex flex-wrap gap-2">
+                    <select
+                      aria-label="Rule category"
+                      value={ruleCategoryDraft[g.gap_id] || 'operations'}
+                      onChange={(e) => setRuleCategoryDraft((prev) => ({ ...prev, [g.gap_id]: e.target.value }))}
+                      className="chip text-xs"
+                    >
+                      <option value="operations">Category: Operations</option>
+                      <option value="safety">Category: Safety (Human Lock)</option>
+                      <option value="pricing">Category: Pricing</option>
+                      <option value="policy">Category: Policy</option>
+                    </select>
+                    <select
+                      aria-label="Activity scope"
+                      value={ruleScopeDraft[g.gap_id] || 'ALL'}
+                      onChange={(e) => setRuleScopeDraft((prev) => ({ ...prev, [g.gap_id]: e.target.value }))}
+                      className="chip text-xs"
+                    >
+                      <option value="ALL">Scope: All Activities</option>
+                      <option value="ACT_RAFTING_16KM">16km River Rafting</option>
+                      <option value="ACT_BUNGEE_83M">83m OG Bungee</option>
+                      <option value="ACT_GIANT_SWING">113m Giant Swing</option>
+                    </select>
+                  </div>
+                  <div className="flex flex-wrap gap-2 items-center">
+                    <label className="field flex-1 min-w-[220px]">
+                      <span className="sr">Proposed verified rule answer</span>
+                      <input
+                        type="text"
+                        value={gapDrafts[g.gap_id] || ''}
+                        onChange={(e) => setGapDrafts((prev) => ({ ...prev, [g.gap_id]: e.target.value }))}
+                        placeholder="Edit & approve verified rule answer..."
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        token &&
+                        gapDrafts[g.gap_id]?.trim() &&
+                        api
+                          .teachRule(token, {
+                            gap_id: g.gap_id,
+                            title: g.question,
+                            content: gapDrafts[g.gap_id],
+                            category: ruleCategoryDraft[g.gap_id] || 'operations',
+                            activity_scope: ruleScopeDraft[g.gap_id] || 'ALL',
+                            action: 'APPROVE',
+                            overwrite_conflict: true,
+                          })
+                          .then(fetchState)
+                          .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Rule approval failed'))
+                      }
+                      className="btn sun sm"
+                    >
+                      Approve &amp; Save as New Rule
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        token &&
+                        api
+                          .teachRule(token, {
+                            gap_id: g.gap_id,
+                            title: g.question,
+                            content: gapDrafts[g.gap_id] || g.question,
+                            action: 'EXPERT_REVIEW',
+                          })
+                          .then(fetchState)
+                      }
+                      className="btn ghost sm"
+                    >
+                      Expert Review
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        token &&
+                        api
+                          .teachRule(token, {
+                            gap_id: g.gap_id,
+                            title: g.question,
+                            content: gapDrafts[g.gap_id] || g.question,
+                            action: 'REJECT',
+                          })
+                          .then(fetchState)
+                      }
+                      className="btn ghost sm"
+                    >
+                      Reject
+                    </button>
+                  </div>
                 </div>
               ) : (
-                <div className="note text-xs">Approved Answer: {g.draft_answer}</div>
+                <div className="note text-xs">Approved Rule Answer: {g.draft_answer}</div>
               )}
             </div>
           ))}
+
+          {promiseBoard && promiseBoard.verified_rules.length > 0 && (
+            <div className="pt-4 border-t border-[var(--line)] space-y-2">
+              <h4 className="text-base font-semibold">Active Versioned Rules ({promiseBoard.verified_rules.length})</h4>
+              {promiseBoard.verified_rules.map((r) => (
+                <div key={r.rule_id} className="card" style={{ padding: 12 }}>
+                  <div className="flex justify-between items-center gap-2">
+                    <strong>{r.title}</strong>
+                    <span className="pill ok">{r.status} · v{r.version} · {r.category}</span>
+                  </div>
+                  <p className="text-sm mt-1">{r.content}</p>
+                  <div className="text-xs muted mt-1">Rule {r.rule_id} · Scope: {r.activity_scope} · Approved by {r.approved_by || 'owner'}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 

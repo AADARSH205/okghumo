@@ -150,6 +150,15 @@ class MongoManager:
             IndexModel([("operator_id", ASCENDING), ("source_slot_id", ASCENDING), ("booking_id", ASCENDING)], unique=True),
             IndexModel([("operator_id", ASCENDING), ("status", ASCENDING)]),
         ])
+        await db.promises.create_indexes([
+            IndexModel([("operator_id", ASCENDING), ("promise_id", ASCENDING)], unique=True),
+            IndexModel([("operator_id", ASCENDING), ("dedupe_key", ASCENDING)], unique=True),
+            IndexModel([("operator_id", ASCENDING), ("status", ASCENDING), ("category", ASCENDING)]),
+        ])
+        await db.verified_rules.create_indexes([
+            IndexModel([("operator_id", ASCENDING), ("rule_id", ASCENDING)], unique=True),
+            IndexModel([("operator_id", ASCENDING), ("status", ASCENDING), ("activity_scope", ASCENDING)]),
+        ])
 
 
 mongo = MongoManager()
