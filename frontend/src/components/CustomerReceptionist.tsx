@@ -475,12 +475,12 @@ export default function CustomerReceptionist({
               ))}
             </select>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
               onClick={() => startSession(selectedCallerIdx, 'chat')}
               disabled={loading}
-              className="btn sun sm block"
+              className="btn sun sm flex-1 min-w-[132px] whitespace-nowrap"
             >
               Start Web Chat
             </button>
@@ -488,11 +488,11 @@ export default function CustomerReceptionist({
               type="button"
               onClick={() => startSession(selectedCallerIdx, 'whatsapp')}
               disabled={loading}
-              className="btn wa sm block"
+              className="btn wa sm flex-1 min-w-[148px] whitespace-nowrap"
               data-testid="start-whatsapp-session"
             >
-              <WhatsAppIcon className="w-4 h-4" />
-              WhatsApp Bot
+              <WhatsAppIcon className="w-4 h-4 shrink-0" />
+              <span>WhatsApp Bot</span>
             </button>
           </div>
           <div className="flex items-center justify-between gap-2 pt-1 text-xs">
