@@ -1,79 +1,130 @@
-import { useEffect, useState } from 'react';
-import { Compass, LayoutDashboard, MessageSquare } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { api, HealthReady } from './api';
 import CommandCenter from './components/CommandCenter';
-import CustomerReceptionist from './components/CustomerReceptionist';
+import CustomerReceptionist, { type HoldUpdatePayload } from './components/CustomerReceptionist';
+import {
+  DepartureTicker,
+  DeparturesBoardSection,
+  EditorialShowcaseSections,
+} from './components/EditorialSections';
+import HeroMapSection from './components/HeroMapSection';
+import SiteFooter from './components/SiteFooter';
+import SiteHeader, { type AppView } from './components/SiteHeader';
+import { BASE_SLOTS } from './data/okghumoEditorial';
+import { useRevealObserver } from './hooks/useMotionPrimitives';
 
 export default function App() {
-  const [view, setView] = useState<'customer' | 'owner'>('customer');
+  const [view, setView] = useState<AppView>('customer');
   const [health, setHealth] = useState<HealthReady | null>(null);
+  const [prefillPrompt, setPrefillPrompt] = useState<{ text: string; nonce: number } | null>(null);
+  const [slotDeltas, setSlotDeltas] = useState<Record<string, number>>({});
+
+  useRevealObserver(view);
 
   useEffect(() => {
     api.health().then(setHealth).catch(() => {});
   }, []);
 
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [view]);
+
+  const scrollToReceptionist = (switchingFromOwner: boolean) => {
+    const scroll = () => {
+      document.querySelector('#receptionist')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    if (switchingFromOwner) {
+      window.setTimeout(scroll, 60);
+    } else {
+      scroll();
+    }
+  };
+
+  const handleSelectPrompt = (text: string) => {
+    setPrefillPrompt({ text, nonce: Date.now() });
+    const switching = view !== 'customer';
+    if (switching) setView('customer');
+    scrollToReceptionist(switching);
+  };
+
+  const handleHoldClick = () => {
+    const switching = view !== 'customer';
+    if (switching) setView('customer');
+    scrollToReceptionist(switching);
+  };
+
+  const handleHoldUpdate = ({ slotId, seatsDelta }: HoldUpdatePayload) => {
+    setSlotDeltas((prev) => ({
+      ...prev,
+      [slotId]: (prev[slotId] ?? 0) + seatsDelta,
+    }));
+  };
+
+  const openSeatsCount = useMemo(
+    () =>
+      BASE_SLOTS.reduce(
+        (sum, s) => sum + Math.max(0, Math.min(s.capacity, s.available - (slotDeltas[s.slot_id] ?? 0))),
+        0
+      ),
+    [slotDeltas]
+  );
+
   return (
-    <div className="min-h-screen bg-dots-subtle text-[#0B0B12]">
-      <header className="bg-[#FFFFFF]/95 backdrop-blur-xs border-b border-[#E6E7EC] sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto px-[24px] py-[14px] flex flex-wrap items-center justify-between gap-[14px]">
-          <div className="flex items-center gap-[14px]">
-            <div className="w-9 h-9 rounded-[9px] bg-[#0B0B12] text-[#FFFFFF] flex items-center justify-center">
-              <Compass className="w-4 h-4 text-[#FF7A26]" strokeWidth={2} />
-            </div>
-            <div>
-              <h1 className="text-[16px] leading-[20px] font-semibold text-[#0B0B12] tracking-tight">
-                OkGhumo
-              </h1>
-              <p className="text-[12px] leading-[16px] font-medium text-[#6B6F7C]">
-                Ganga Rapids Adventure Co. · Rishikesh
-              </p>
-            </div>
-          </div>
+    <div id="top" className="wl">
+      <SiteHeader
+        view={view}
+        onSwitchView={setView}
+        health={health}
+        onHoldClick={handleHoldClick}
+      />
 
-          <div className="flex items-center gap-[14px]">
-            {health && (
-              <span className="hidden sm:inline-flex items-center gap-[6px] text-[12px] leading-[16px] font-semibold px-[14px] py-[6px] rounded-full bg-[#F5F5F7] text-[#6B6F7C] border border-[#E6E7EC]">
-                <span
-                  className={`w-2 h-2 rounded-full ${
-                    health.status === 'ready' ? 'bg-[#FF7A26]' : 'bg-[#E5484D]'
-                  }`}
+      <main>
+        {view === 'customer' ? (
+          <>
+            <HeroMapSection
+              openSeatsCount={openSeatsCount}
+              onAskReceptionist={handleHoldClick}
+              onOpenOwner={() => setView('owner')}
+            />
+            <DepartureTicker />
+            <DeparturesBoardSection
+              health={health}
+              slotDeltas={slotDeltas}
+              onSelectPrompt={handleSelectPrompt}
+            />
+            <section id="receptionist" className="sec paper2">
+              <div className="wrap">
+                <div className="sec-head" data-reveal="">
+                  <div>
+                    <span className="eyebrow">24×7 Hinglish &amp; English Desk</span>
+                    <h2>
+                      Live <em>receptionist</em> &amp; holds
+                    </h2>
+                  </div>
+                  <div className="side">
+                    <p>
+                      Test synthetic callers or ask directly—every seat hold and safety gate
+                      runs against the authoritative backend.
+                    </p>
+                  </div>
+                </div>
+                <CustomerReceptionist
+                  prefillPrompt={prefillPrompt}
+                  onHoldUpdate={handleHoldUpdate}
                 />
-                DB: {health.database.status} · Mode: {health.backend.mode}
-              </span>
-            )}
-            <nav className="flex bg-[#F5F5F7] p-[6px] rounded-full border border-[#E6E7EC] gap-[6px]">
-              <button
-                type="button"
-                onClick={() => setView('customer')}
-                className={`inline-flex items-center gap-[6px] px-[14px] py-[8px] rounded-full text-[14px] leading-[20px] font-medium transition ${
-                  view === 'customer'
-                    ? 'bg-[#0B0B12] text-[#FFFFFF]'
-                    : 'bg-transparent text-[#6B6F7C] hover:text-[#0B0B12]'
-                }`}
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-                Customer AI Receptionist
-              </button>
-              <button
-                type="button"
-                onClick={() => setView('owner')}
-                className={`inline-flex items-center gap-[6px] px-[14px] py-[8px] rounded-full text-[14px] leading-[20px] font-medium transition ${
-                  view === 'owner'
-                    ? 'bg-[#0B0B12] text-[#FFFFFF]'
-                    : 'bg-transparent text-[#6B6F7C] hover:text-[#0B0B12]'
-                }`}
-              >
-                <LayoutDashboard className="w-3.5 h-3.5" />
-                Saturday Command Center
-              </button>
-            </nav>
-          </div>
-        </div>
-      </header>
-
-      <main className="max-w-7xl mx-auto px-[24px] py-[26px]">
-        {view === 'customer' ? <CustomerReceptionist /> : <CommandCenter />}
+              </div>
+            </section>
+            <EditorialShowcaseSections
+              onSelectPrompt={handleSelectPrompt}
+              onOpenOwner={() => setView('owner')}
+            />
+          </>
+        ) : (
+          <CommandCenter />
+        )}
       </main>
+
+      <SiteFooter onSwitchView={setView} onSelectPrompt={handleSelectPrompt} />
     </div>
   );
 }
