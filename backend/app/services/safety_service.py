@@ -24,6 +24,8 @@ class SafetyService:
         participants: List[ParticipantInput] = None,
         medical_flags: List[str] = None,
         guardian_present: Optional[bool] = None,
+        consent_given: Optional[bool] = None,
+        require_complete_profile: bool = False,
         customer_name: str = "Guest",
         customer_phone: str = "",
         persist: bool = True,
@@ -130,6 +132,17 @@ class SafetyService:
                     )
                     break
 
+        eligibility_status = "ELIGIBLE"
+        if decision in (SafetyDecision.BLOCKED, SafetyDecision.REVIEW):
+            eligibility_status = "LOCKED"
+        elif require_complete_profile and (not all_weights or not all_ages or consent_given is False):
+            eligibility_status = "PENDING"
+            rule_triggered = "SAFETY_INFO_PENDING"
+            reason = (
+                f"Safety eligibility for {activity['name']} is pending participant age, weight, "
+                "or safety consent verification. Missing details are never treated as approval."
+            )
+
         alt_id = activity.get("alternative_activity_id")
         alt_name = None
         if alt_id:
@@ -190,6 +203,7 @@ class SafetyService:
         return {
             "screening_id": screening_id,
             "decision": decision.value,
+            "eligibility_status": eligibility_status,
             "reason": reason,
             "rule_triggered": rule_triggered,
             "alternative_activity_id": alt_id,

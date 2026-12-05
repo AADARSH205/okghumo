@@ -10,13 +10,23 @@ import HeroMapSection from './components/HeroMapSection';
 import SiteFooter from './components/SiteFooter';
 import SiteHeader, { type AppView } from './components/SiteHeader';
 import LiveChatWidget from './components/LiveChatWidget';
+import TripPassView from './components/TripPassView';
 import { BASE_SLOTS } from './data/okghumoEditorial';
 import { useRevealObserver } from './hooks/useMotionPrimitives';
 
 const CommandCenter = lazy(() => import('./components/CommandCenter'));
 
 export default function App() {
-  const [view, setView] = useState<AppView>('customer');
+  const [tripPassToken, setTripPassToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('trip_pass');
+  });
+  const [view, setView] = useState<AppView>(() => {
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('trip_pass')) {
+      return 'trip-pass';
+    }
+    return 'customer';
+  });
   const [health, setHealth] = useState<HealthReady | null>(null);
   const [prefillPrompt, setPrefillPrompt] = useState<{
     text: string;
@@ -138,6 +148,17 @@ export default function App() {
               businessNumber={businessNumber}
             />
           </>
+        ) : view === 'trip-pass' ? (
+          <TripPassView
+            passToken={tripPassToken}
+            onBackToHome={() => {
+              setTripPassToken(null);
+              if (typeof window !== 'undefined' && window.location.search.includes('trip_pass')) {
+                window.history.replaceState({}, '', window.location.pathname);
+              }
+              setView('customer');
+            }}
+          />
         ) : (
           <Suspense
             fallback={

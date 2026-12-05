@@ -140,6 +140,16 @@ class MongoManager:
             IndexModel([("chat_id", ASCENDING), ("created_at", ASCENDING)]),
             IndexModel([("operator_id", ASCENDING), ("chat_id", ASCENDING), ("client_msg_id", ASCENDING)]),
         ])
+        await db.trip_passes.create_indexes([
+            IndexModel([("operator_id", ASCENDING), ("pass_token", ASCENDING)], unique=True),
+            IndexModel([("operator_id", ASCENDING), ("booking_id", ASCENDING)], unique=True),
+            IndexModel([("operator_id", ASCENDING), ("lead_id", ASCENDING)]),
+        ])
+        await db.rescue_cases.create_indexes([
+            IndexModel([("operator_id", ASCENDING), ("rescue_id", ASCENDING)], unique=True),
+            IndexModel([("operator_id", ASCENDING), ("source_slot_id", ASCENDING), ("booking_id", ASCENDING)], unique=True),
+            IndexModel([("operator_id", ASCENDING), ("status", ASCENDING)]),
+        ])
 
 
 mongo = MongoManager()

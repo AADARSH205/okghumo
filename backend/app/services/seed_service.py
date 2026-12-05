@@ -47,6 +47,8 @@ async def reset_and_seed_demo_data() -> Dict[str, Any]:
         "whatsapp_events",
         "support_chats",
         "support_messages",
+        "trip_passes",
+        "rescue_cases",
     ]
 
     for col in collections_to_clear:
@@ -906,6 +908,45 @@ async def reset_and_seed_demo_data() -> Dict[str, Any]:
             "content": "Safety screening triggered REVIEW for pregnancy on 16km Rafting.",
             "metadata": {"decision": "REVIEW", "screening_id": "SCR_DEMO_MEERA"},
             "created_at": now - timedelta(minutes=30),
+        },
+    ])
+
+    await db.trip_passes.insert_many([
+        {
+            "operator_id": op_id,
+            "pass_token": "tp_demo_ananya_1500",
+            "booking_id": "BK_1500_ANANYA",
+            "lead_id": "LEAD_ANANYA",
+            "expires_at": now + timedelta(days=30),
+            "created_at": now,
+            "updated_at": now,
+        },
+        {
+            "operator_id": op_id,
+            "pass_token": "tp_demo_grp2_1500",
+            "booking_id": "BK_1500_GRP2",
+            "lead_id": "LEAD_GRP2",
+            "expires_at": now + timedelta(days=30),
+            "created_at": now,
+            "updated_at": now,
+        },
+        {
+            "operator_id": op_id,
+            "pass_token": "tp_demo_vikram_1500",
+            "booking_id": "BK_1500_VIKRAM",
+            "lead_id": "LEAD_VIKRAM",
+            "expires_at": now + timedelta(days=30),
+            "created_at": now,
+            "updated_at": now,
+        },
+        {
+            "operator_id": op_id,
+            "pass_token": "tp_demo_priya_0900",
+            "booking_id": "BK_0900_PRIYA",
+            "lead_id": "LEAD_PRIYA",
+            "expires_at": now + timedelta(days=30),
+            "created_at": now,
+            "updated_at": now,
         },
     ])
 

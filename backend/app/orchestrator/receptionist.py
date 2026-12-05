@@ -106,7 +106,7 @@ def _extract_party_size(text: str) -> Optional[int]:
     m = re.search(r"\b(\d{1,2})\s*(?:people|persons|pax|seats|guests|friends|log|members|jan)\b", text, re.I)
     if m:
         return int(m.group(1))
-    m2 = re.search(r"\b(?:for|group of|resize to|make it|change to)\s*(\d{1,2})\b", text, re.I)
+    m2 = re.search(r"\b(?:for|group of|resize to|make it|change to|group size to|update to|seats to)\s*(\d{1,2})\b", text, re.I)
     if m2:
         return int(m2.group(1))
     word_nums = {
@@ -488,6 +488,28 @@ class ConversationOrchestrator:
                 reply_parts.append(mod_res["message"])
             else:
                 reply_parts.append("How many total seats would you like to resize your temporary hold to?")
+
+        # 5b. Sync confirmed/rescheduled booking party size across Voice, WhatsApp & Trip Pass
+        elif (
+            ctx["recent_bookings"]
+            and extracted_size is not None
+            and any(k in t_lower for k in ("resize", "make it", "change", "update", "group size", "add ", "expand"))
+        ):
+            from app.services.trip_pass_service import trip_pass_service
+
+            tools_used.append("sync_booking_party_size")
+            try:
+                sync_res = await trip_pass_service.sync_party_size(
+                    operator_id=op_id,
+                    lead_id=lead_id,
+                    new_seats=extracted_size,
+                    channel=channel,
+                    session_id=session_id,
+                )
+                action_result["trip_pass_sync"] = sync_res
+                reply_parts.append(sync_res["message"])
+            except HTTPException as exc:
+                reply_parts.append(exc.detail)
 
         # 6. Multi-turn slot-filling follow-up (e.g., user answered "Six." after being asked party_size)
         elif awaiting_field == "party_size" and extracted_size is not None:

@@ -16,6 +16,7 @@ import {
   API_BASE,
   type AdminSupportChatListItem,
   type DashboardState,
+  type RescueLedgerResponse,
   type SupportChatState,
   type TriageItem,
 } from '../api';
@@ -23,7 +24,7 @@ import ImpactCalculator from './ImpactCalculator';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildWhatsAppUrl } from '../utils/whatsapp';
 
-type CommandTab = 'operations' | 'live_chat' | 'gaps' | 'claims' | 'calculator';
+type CommandTab = 'operations' | 'rescue' | 'live_chat' | 'gaps' | 'claims' | 'calculator';
 
 function riverStatusBadge(status?: string): { className: string; style?: CSSProperties } {
   if (status === 'WARNING_HOLD') return { className: 'pill low' };
@@ -53,6 +54,7 @@ export default function CommandCenter() {
   const [execResult, setExecResult] = useState<Awaited<ReturnType<typeof api.executeReschedule>> | null>(null);
 
   const [supportChats, setSupportChats] = useState<AdminSupportChatListItem[]>([]);
+  const [rescueLedger, setRescueLedger] = useState<RescueLedgerResponse | null>(null);
   const [showArchivedChats, setShowArchivedChats] = useState(false);
   const [activeSupportChat, setActiveSupportChat] = useState<SupportChatState | null>(null);
   const [adminReplyInput, setAdminReplyInput] = useState('');
@@ -69,6 +71,8 @@ export default function CommandCenter() {
       setState(data);
       const chatsRes = await api.adminListChats(token, showArchivedChats).catch(() => ({ chats: [] }));
       setSupportChats(chatsRes.chats || []);
+      const ledgerRes = await api.getRescueLedger(token).catch(() => null);
+      if (ledgerRes) setRescueLedger(ledgerRes);
     } catch (e) {
       if (e instanceof Error && e.message.includes('401')) {
         sessionStorage.removeItem('okghumo_owner_token');
@@ -95,6 +99,9 @@ export default function CommandCenter() {
             setLivePing(
               `Live ping: ${msg.payload.customer_name} (${(msg.payload.tools_used || []).join(', ') || msg.payload.channel})`
             );
+            fetchState();
+          } else if (msg.event === 'batch_rescue_update' || msg.event === 'trip_pass_updated') {
+            setLivePing(`Rescue update: ${msg.payload.booking_id || msg.payload.slot_id || 'batch'} (${msg.payload.status || 'synced'})`);
             fetchState();
           } else if (msg.event === 'new_user_message') {
             setLivePing(
@@ -212,6 +219,22 @@ export default function CommandCenter() {
       await fetchState();
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : 'Execution failed');
+    }
+  };
+
+  const handleCancelBatchRescue = async (slotId: string) => {
+    if (!token) return;
+    setErrorMsg(null);
+    setBusyMsg('Cancelling batch & triggering 1-Click Batch Rescue notifications...');
+    try {
+      const res = await api.cancelBatchRescue(token, slotId);
+      setRescueLedger({ metrics: res.metrics, cases: res.cases });
+      setActiveTab('rescue');
+      setBusyMsg(`Batch ${slotId} cancelled — ${res.metrics.total_affected_bookings} Trip Passes & WhatsApp rescue alerts active.`);
+      await fetchState();
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : 'Batch rescue cancellation failed');
+      setBusyMsg(null);
     }
   };
 
@@ -496,6 +519,7 @@ export default function CommandCenter() {
         {(
           [
             { id: 'operations', label: 'SlotTracker & Triage' },
+            { id: 'rescue', label: `Batch Rescue Ledger (${rescueLedger?.metrics.pending_cases_count ?? 0})` },
             { id: 'live_chat', label: `Live Support (${unreadChatsCount > 0 ? `${unreadChatsCount} new` : supportChats.length})` },
             { id: 'gaps', label: `Knowledge Gaps (${pendingGapsCount})` },
             { id: 'claims', label: 'Claim Verifier' },
@@ -664,14 +688,24 @@ export default function CommandCenter() {
                         </td>
                         <td data-l="Action" className="act" style={{ textAlign: 'right' }}>
                           {s.status === 'OPEN' && s.confirmed_seats > 0 && (
-                            <button
-                              type="button"
-                              onClick={() => handlePreviewCancel(s.slot_id)}
-                              className="btn ghost sm"
-                              style={{ color: 'var(--bad)', boxShadow: 'inset 0 0 0 1.5px var(--bad)' }}
-                            >
-                              Cancel Batch
-                            </button>
+                            <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                              <button
+                                type="button"
+                                onClick={() => handleCancelBatchRescue(s.slot_id)}
+                                className="btn sun sm"
+                                data-testid={`rescue-cancel-${s.slot_id}`}
+                              >
+                                Cancel Batch & Rescue
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handlePreviewCancel(s.slot_id)}
+                                className="btn ghost sm"
+                                style={{ color: 'var(--bad)', boxShadow: 'inset 0 0 0 1.5px var(--bad)' }}
+                              >
+                                Preview Plan
+                              </button>
+                            </div>
                           )}
                         </td>
                       </tr>
@@ -1150,6 +1184,157 @@ export default function CommandCenter() {
               </div>
             ))}
           </div>
+        </div>
+      )}
+
+      {activeTab === 'rescue' && (
+        <div className="panel space-y-4" data-testid="batch-rescue-ledger">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-[22px] font-semibold">Batch Rescue Ledger</h3>
+              <p className="text-sm muted">
+                Real-time recovery tracking across Trip Passes, WhatsApp delivery, and 9 AM rebookings.
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn sun sm"
+              onClick={() => handleCancelBatchRescue('SLOT_RAFT_1500')}
+            >
+              Trigger 3 PM River Rise Rescue
+            </button>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
+              gap: 10,
+            }}
+          >
+            {[
+              { label: 'Affected Bookings', value: rescueLedger?.metrics.total_affected_bookings ?? 0 },
+              { label: 'Rebooked', value: rescueLedger?.metrics.rebooked_count ?? 0 },
+              { label: 'Callbacks Requested', value: rescueLedger?.metrics.callback_requested_count ?? 0 },
+              { label: 'No Response', value: rescueLedger?.metrics.no_response_count ?? 0 },
+              { label: 'WA Failed', value: rescueLedger?.metrics.delivery_failed_count ?? 0 },
+              { label: 'Seats Recovered', value: rescueLedger?.metrics.seats_recovered ?? 0 },
+              { label: 'Pending Cases', value: rescueLedger?.metrics.pending_cases_count ?? 0 },
+              { label: 'Revenue at Risk', value: `₹${(rescueLedger?.metrics.revenue_at_risk_inr ?? 0).toLocaleString('en-IN')}` },
+            ].map((m) => (
+              <div key={m.label} className="card" style={{ padding: '12px 14px' }}>
+                <div style={{ fontSize: 11.5, opacity: 0.7, textTransform: 'uppercase' }}>{m.label}</div>
+                <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2 }}>{m.value}</div>
+              </div>
+            ))}
+          </div>
+
+          {!rescueLedger || rescueLedger.cases.length === 0 ? (
+            <p className="text-sm muted">
+              No batch rescue cases active yet. Click <strong>Cancel Batch & Rescue</strong> on any open batch (e.g. 3 PM Rafting) to trigger live Trip Pass & WhatsApp rescue.
+            </p>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table className="dep">
+                <thead>
+                  <tr>
+                    <th>Customer</th>
+                    <th>Batch / Seats</th>
+                    <th>Rescue Status</th>
+                    <th>WhatsApp</th>
+                    <th style={{ textAlign: 'right' }}>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rescueLedger.cases.map((c) => (
+                    <tr key={c.rescue_id}>
+                      <td>
+                        <strong>{c.customer_name}</strong>
+                        <div className="text-xs muted">{c.booking_id} · {c.masked_phone}</div>
+                      </td>
+                      <td>
+                        <div>{c.source_slot_label}</div>
+                        <div className="text-xs muted">
+                          {c.seats} seats · ₹{c.revenue_inr.toLocaleString('en-IN')}
+                          {c.rebooked_slot_label ? ` → ${c.rebooked_slot_label}` : ''}
+                        </div>
+                      </td>
+                      <td>
+                        <span className={c.status === 'REBOOKED' || c.status === 'CALLBACK_COMPLETED' ? 'pill ok' : 'pill low'}>
+                          {c.status}
+                        </span>
+                      </td>
+                      <td>
+                        <span className={c.whatsapp_status === 'DELIVERY_FAILED' ? 'pill' : 'pill ok'}>
+                          {c.whatsapp_status}
+                        </span>
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          <a
+                            href={`?trip_pass=${encodeURIComponent(c.pass_token)}`}
+                            className="btn ghost sm"
+                          >
+                            Trip Pass
+                          </a>
+                          {!c.do_not_call && (
+                            <button
+                              type="button"
+                              className="btn ghost sm"
+                              onClick={async () => {
+                                if (!token) return;
+                                await api.callRescueCustomer(token, c.rescue_id).catch((e) => setErrorMsg(String(e)));
+                                setBusyMsg(`Call logged for ${c.customer_name} (${c.customer_phone}).`);
+                              }}
+                            >
+                              Call
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="btn ghost sm"
+                            onClick={async () => {
+                              if (!token) return;
+                              await api.resendRescueWhatsapp(token, c.rescue_id);
+                              await fetchState();
+                            }}
+                          >
+                            Resend WA
+                          </button>
+                          {c.status !== 'REBOOKED' && (
+                            <button
+                              type="button"
+                              className="btn sun sm"
+                              onClick={async () => {
+                                if (!token) return;
+                                await api.manualRebookRescue(token, c.rescue_id, 'SLOT_RAFT_SUN_0900').catch((e) => setErrorMsg(String(e)));
+                                await fetchState();
+                              }}
+                            >
+                              Move 9 AM
+                            </button>
+                          )}
+                          {c.status === 'CALLBACK_REQUESTED' && (
+                            <button
+                              type="button"
+                              className="btn ink sm"
+                              onClick={async () => {
+                                if (!token) return;
+                                await api.completeRescueCallback(token, c.rescue_id);
+                                await fetchState();
+                              }}
+                            >
+                              Complete CB
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 

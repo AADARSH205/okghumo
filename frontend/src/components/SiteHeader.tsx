@@ -4,7 +4,7 @@ import { LogoMark } from './TopographySvg';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildWhatsAppUrl, formatWhatsAppDisplay } from '../utils/whatsapp';
 
-export type AppView = 'customer' | 'owner';
+export type AppView = 'customer' | 'owner' | 'trip-pass';
 
 export interface SiteHeaderProps {
   view: AppView;
@@ -334,6 +334,17 @@ export default function SiteHeader({
               }}
             >
               Saturday Command Center
+            </button>
+            <button
+              type="button"
+              className={view === 'trip-pass' ? 'on' : undefined}
+              data-testid="nav-trip-pass"
+              onClick={() => {
+                setMegaOpen(false);
+                onSwitchView('trip-pass');
+              }}
+            >
+              Trip Pass
             </button>
           </nav>
 

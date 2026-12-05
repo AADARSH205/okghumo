@@ -72,6 +72,88 @@ export interface ClaimEvidence {
   claim_timestamp: string;
 }
 
+export interface TripPassSafety {
+  eligibility_status: 'ELIGIBLE' | 'PENDING' | 'LOCKED';
+  decision: string;
+  reason: string;
+  rule_version: string;
+  rule_triggered?: string | null;
+}
+
+export interface TripPassAlternativeSlot {
+  slot_id: string;
+  label: string;
+  starts_at: string | null;
+  available: number;
+  capacity: number;
+  price_per_person: number;
+  fits_group: boolean;
+}
+
+export interface TripPassPublic {
+  pass_token: string;
+  booking_id: string;
+  customer_name: string;
+  masked_phone: string;
+  activity_id: string;
+  activity_name: string;
+  booking_date: string | null;
+  batch_time: string;
+  slot_id: string;
+  seats: number;
+  total_price_inr: number;
+  booking_status: string;
+  payment_status: string;
+  safety: TripPassSafety;
+  batch_cancelled: boolean;
+  cancellation_reason: string | null;
+  original_batch_time: string | null;
+  rescue_status: string | null;
+  recommended_alternative: TripPassAlternativeSlot | null;
+  alternative_batches: TripPassAlternativeSlot[];
+  can_rebook: boolean;
+  operator_name: string;
+  operator_whatsapp: string;
+  expires_at: string | null;
+}
+
+export interface RescueCaseItem {
+  rescue_id: string;
+  source_slot_id: string;
+  source_slot_label: string;
+  booking_id: string;
+  lead_id: string;
+  customer_name: string;
+  customer_phone: string;
+  masked_phone: string;
+  do_not_call: boolean;
+  pass_token: string;
+  seats: number;
+  revenue_inr: number;
+  seats_recovered: number;
+  cancellation_reason: string;
+  status: string;
+  whatsapp_status: string;
+  whatsapp_error?: string | null;
+  rebooked_slot_id?: string | null;
+  rebooked_slot_label?: string | null;
+  updated_at?: string;
+}
+
+export interface RescueLedgerResponse {
+  metrics: {
+    total_affected_bookings: number;
+    rebooked_count: number;
+    callback_requested_count: number;
+    no_response_count: number;
+    delivery_failed_count: number;
+    revenue_at_risk_inr: number;
+    seats_recovered: number;
+    pending_cases_count: number;
+  };
+  cases: RescueCaseItem[];
+}
+
 export interface SupportMessageItem {
   id: string;
   chat_id?: string;
@@ -354,4 +436,58 @@ export const api = {
       headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify({ ai_autopilot }),
     }),
+  getDemoTripPass: () => req<TripPassPublic>('/api/trip-pass/demo/latest'),
+  getTripPass: (passToken: string) => req<TripPassPublic>(`/api/trip-pass/${encodeURIComponent(passToken)}`),
+  rebookTripPass: (passToken: string, targetSlotId: string, seats?: number) =>
+    req<TripPassPublic>(`/api/trip-pass/${encodeURIComponent(passToken)}/rebook`, {
+      method: 'POST',
+      body: JSON.stringify({ target_slot_id: targetSlotId, seats }),
+    }),
+  requestTripPassCallback: (passToken: string, note?: string) =>
+    req<{ status: string; already_requested: boolean; trip_pass: TripPassPublic }>(
+      `/api/trip-pass/${encodeURIComponent(passToken)}/callback`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ note }),
+      }
+    ),
+  updateTripPassPartySize: (passToken: string, seats: number) =>
+    req<TripPassPublic>(`/api/trip-pass/${encodeURIComponent(passToken)}/party-size`, {
+      method: 'POST',
+      body: JSON.stringify({ seats }),
+    }),
+  getRescueLedger: (token: string, slotId?: string) =>
+    req<RescueLedgerResponse>(`/api/rescue/ledger${slotId ? `?slot_id=${encodeURIComponent(slotId)}` : ''}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  cancelBatchRescue: (token: string, slotId: string, reason?: string) =>
+    req<RescueLedgerResponse & { slot_id: string; status: string; already_cancelled?: boolean }>(
+      '/api/rescue/cancel-batch',
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ slot_id: slotId, reason }),
+      }
+    ),
+  resendRescueWhatsapp: (token: string, rescueId: string) =>
+    req<{ rescue_id: string; whatsapp_status: string; status: string }>(
+      `/api/rescue/cases/${encodeURIComponent(rescueId)}/resend`,
+      { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
+    ),
+  manualRebookRescue: (token: string, rescueId: string, targetSlotId: string) =>
+    req<TripPassPublic>(`/api/rescue/cases/${encodeURIComponent(rescueId)}/manual-rebook`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ target_slot_id: targetSlotId }),
+    }),
+  completeRescueCallback: (token: string, rescueId: string) =>
+    req<{ rescue_id: string; status: string }>(
+      `/api/rescue/cases/${encodeURIComponent(rescueId)}/complete-callback`,
+      { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
+    ),
+  callRescueCustomer: (token: string, rescueId: string) =>
+    req<{ rescue_id: string; called: boolean; phone: string }>(
+      `/api/rescue/cases/${encodeURIComponent(rescueId)}/call`,
+      { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
+    ),
 };
