@@ -45,6 +45,8 @@ async def reset_and_seed_demo_data() -> Dict[str, Any]:
         "reschedule_jobs",
         "voice_events",
         "whatsapp_events",
+        "support_chats",
+        "support_messages",
     ]
 
     for col in collections_to_clear:

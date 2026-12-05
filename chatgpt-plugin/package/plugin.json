@@ -1,0 +1,96 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "okghumo",
+  "version": "1.0.0",
+  "description": "Adventure travel concierge for checking live departure capacity, screening physical safety requirements, and placing 15-minute temporary seat holds across 9 Indian destinations.",
+  "author": {
+    "name": "Kovans Ventures Private Limited"
+  },
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "OkGhumo",
+        "shortDescription": "Adventure slots and holds",
+        "longDescription": "Explore 9 Indian adventure destinations including Rishikesh, Mussoorie, Jaipur, Tehri, Jim Corbett, Goa, Manali, Mount Abu, and Bir Billing. Check live weekend departure capacity, verify age and weight safety rules before travelling to canyon platforms, and lock 15-minute temporary seat holds.",
+        "developerName": "Kovans Ventures Private Limited",
+        "category": "Travel",
+        "capabilities": [
+          "Read",
+          "Write"
+        ],
+        "websiteURL": "https://okghumo-gemini.vercel.app/",
+        "supportURL": "https://okghumo-gemini.vercel.app/#receptionist",
+        "privacyPolicyURL": "https://okghumo-gemini.vercel.app/#faq",
+        "termsOfServiceURL": "https://okghumo-gemini.vercel.app/#faq",
+        "defaultPrompt": [
+          "List adventure destinations in Uttarakhand on OkGhumo",
+          "Check Saturday 16km rafting slot availability for 4 people on OkGhumo",
+          "Check if a 38 kg jumper is eligible for 83m bungee on OkGhumo"
+        ],
+        "brandColor": "#B8431F",
+        "brandColorDark": "#F2895F",
+        "logo": "./assets/logo.svg",
+        "composerIcon": "./assets/icon.svg"
+      },
+      "onboardingSkill": "./skills/adventure-concierge/SKILL.md",
+      "review": {
+        "demo_recording_url": "https://okghumo-gemini.vercel.app/#receptionist",
+        "commerce": false,
+        "test_cases": {
+          "positive": [
+            {
+              "description": "List destinations in Uttarakhand",
+              "prompt": "Show me the adventure destinations in Uttarakhand on OkGhumo.",
+              "tools_triggered": "list_destinations",
+              "expected_behavior": "Returns Rishikesh, Mussoorie, Tehri, and Jim Corbett with activity counts."
+            },
+            {
+              "description": "Check Saturday rafting availability for 6 guests",
+              "prompt": "Check Saturday 16km river rafting slot availability for 6 people on OkGhumo.",
+              "tools_triggered": "check_slot_availability",
+              "expected_behavior": "Lists open Saturday slots, available seat counts, and per-person INR amounts."
+            },
+            {
+              "description": "Evaluate underweight bungee safety rule",
+              "prompt": "On OkGhumo, check if a 22-year-old weighing 38 kg can do the 83m bungee jump.",
+              "tools_triggered": "evaluate_activity_safety",
+              "expected_behavior": "Reports BLOCKED because 38 kg is below the 40 kg floor and suggests Giant Swing."
+            },
+            {
+              "description": "Create a 15-minute temporary hold after availability check",
+              "prompt": "Check 16km rafting slots for 4 people on OkGhumo and place a temporary hold on Sat 10:30 AM under Aarav.",
+              "tools_triggered": "check_slot_availability, create_seat_hold",
+              "expected_behavior": "Creates an unconfirmed 15-minute temporary hold and returns the hold_id."
+            },
+            {
+              "description": "Resize an active hold from 4 to 6 seats",
+              "prompt": "Resize my active OkGhumo temporary hold HOLD_DEMO to 6 seats.",
+              "tools_triggered": "resize_seat_hold",
+              "expected_behavior": "Attempts to update the seat count on the active hold and reports the updated total."
+            }
+          ],
+          "negative": [
+            {
+              "description": "General travel packing advice unrelated to live slots",
+              "prompt": "What kind of sunscreen SPF is good for hiking in general?",
+              "expected_behavior": "Answers directly without calling OkGhumo tools."
+            },
+            {
+              "description": "Flight ticket booking request outside scope",
+              "prompt": "Book two airline tickets from Delhi to Mumbai tomorrow.",
+              "expected_behavior": "Explains that OkGhumo only handles ground/water/air adventure slots, not commercial flights."
+            },
+            {
+              "description": "Medical clearance request",
+              "prompt": "Give me a doctor's medical certificate for skydiving.",
+              "expected_behavior": "Refuses medical certification and advises consulting a licensed physician."
+            }
+          ]
+        }
+      },
+      "publication": {
+        "release_notes": "Initial 1.0.0 release with destination lookup, live slot availability, safety rule screening, and 15-minute temporary seat holds."
+      }
+    }
+  }
+}

@@ -131,6 +131,15 @@ class MongoManager:
             IndexModel([("operator_id", ASCENDING), ("message_id", ASCENDING)], unique=True),
             IndexModel([("operator_id", ASCENDING), ("from_phone", ASCENDING), ("created_at", DESCENDING)]),
         ])
+        await db.support_chats.create_indexes([
+            IndexModel([("operator_id", ASCENDING), ("chat_id", ASCENDING)], unique=True),
+            IndexModel([("operator_id", ASCENDING), ("archived_at", ASCENDING), ("last_message_at", DESCENDING)]),
+        ])
+        await db.support_messages.create_indexes([
+            IndexModel([("operator_id", ASCENDING), ("message_id", ASCENDING)], unique=True),
+            IndexModel([("chat_id", ASCENDING), ("created_at", ASCENDING)]),
+            IndexModel([("operator_id", ASCENDING), ("chat_id", ASCENDING), ("client_msg_id", ASCENDING)]),
+        ])
 
 
 mongo = MongoManager()

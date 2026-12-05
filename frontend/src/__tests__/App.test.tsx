@@ -51,6 +51,18 @@ describe('OkGhumo Frontend', () => {
     expect(screen.getByText(/6 bookings/i)).toBeInTheDocument();
   });
 
+  it('opens the live chat widget and answers a bungee weight question via the grounded fallback', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))));
+    render(<App />);
+    fireEvent.click(screen.getByTestId('live-chat-fab'));
+    expect(screen.getByTestId('live-chat-panel')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Message AI & Support Concierge/i), {
+      target: { value: 'Can I book 83m bungee? My weight is 38 kg.' },
+    });
+    fireEvent.click(screen.getByTestId('live-chat-send'));
+    expect(await screen.findByText(/BLOCKED/)).toBeInTheDocument();
+  });
+
   it('renders WhatsApp floating desk, click-to-WhatsApp links, and receptionist WhatsApp channel', () => {
     render(<App />);
     const fab = screen.getByTestId('whatsapp-fab');

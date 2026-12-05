@@ -72,6 +72,44 @@ export interface ClaimEvidence {
   claim_timestamp: string;
 }
 
+export interface SupportMessageItem {
+  id: string;
+  chat_id?: string;
+  content: string;
+  sender_type: 'user' | 'assistant' | 'admin';
+  tools_used?: string[];
+  hold_info?: Record<string, unknown> | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface SupportChatState {
+  id: string;
+  chat_token?: string;
+  lead_id: string;
+  session_id: string;
+  customer_name: string;
+  customer_phone: string;
+  ai_autopilot: boolean;
+  archived: boolean;
+  messages: SupportMessageItem[];
+}
+
+export interface AdminSupportChatListItem {
+  id: string;
+  lead_id: string;
+  customer_name: string;
+  customer_phone: string;
+  user_email: string;
+  ai_autopilot: boolean;
+  last_message_at: string | null;
+  last_message_preview: string | null;
+  last_message_sender: 'user' | 'assistant' | 'admin' | null;
+  message_count: number;
+  unread: boolean;
+  archived: boolean;
+}
+
 export interface DashboardState {
   operator: { operator_id: string; name: string; hub_city: string; river_status: string };
   metrics: {
@@ -262,5 +300,58 @@ export const api = {
     req(`/api/reschedules/${jobId}/stop`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
+    }),
+  initSupportChat: (body: {
+    chat_id?: string | null;
+    chat_token?: string | null;
+    customer_name?: string;
+    customer_phone?: string;
+  }) =>
+    req<SupportChatState>('/api/support_chat', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  sendSupportChatMessage: (chatId: string, chatToken: string, content: string, clientMsgId?: string) =>
+    req<{
+      user_message: SupportMessageItem;
+      assistant_message: SupportMessageItem | null;
+      deduplicated: boolean;
+    }>(`/api/support_chat/${chatId}/messages`, {
+      method: 'POST',
+      headers: { 'X-Chat-Token': chatToken },
+      body: JSON.stringify({ content, client_msg_id: clientMsgId }),
+    }),
+  markSupportChatRead: (chatId: string, chatToken: string) =>
+    req<{ chat_id: string; marked_read: number }>(`/api/support_chat/${chatId}/mark_read`, {
+      method: 'PATCH',
+      headers: { 'X-Chat-Token': chatToken },
+    }),
+  adminListChats: (token: string, archived = false) =>
+    req<{ chats: AdminSupportChatListItem[] }>(`/api/admin/chats?archived=${archived}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  adminGetChat: (token: string, chatId: string) =>
+    req<SupportChatState>(`/api/admin/chats/${chatId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  adminReplyChat: (token: string, chatId: string, content: string, pauseAi = false) =>
+    req<{ message: SupportMessageItem }>(`/api/admin/chats/${chatId}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ content, pause_ai: pauseAi }),
+    }),
+  adminArchiveChat: (token: string, chatId: string, archive: boolean) =>
+    req<{ id: string; archived: boolean }>(
+      `/api/admin/chats/${chatId}/${archive ? 'archive' : 'unarchive'}`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    ),
+  adminToggleAutopilot: (token: string, chatId: string, ai_autopilot: boolean) =>
+    req<{ id: string; ai_autopilot: boolean }>(`/api/admin/chats/${chatId}/autopilot`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ ai_autopilot }),
     }),
 };

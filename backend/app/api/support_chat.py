@@ -1,0 +1,164 @@
+from typing import Optional
+from pydantic import BaseModel, Field
+
+from fastapi import APIRouter, Depends, Header, Query
+
+from app.core.security import require_owner
+from app.services.support_chat_service import support_chat_service
+
+router = APIRouter(tags=["support_chat"])
+
+
+class SupportChatInitRequest(BaseModel):
+    chat_id: Optional[str] = None
+    chat_token: Optional[str] = None
+    customer_name: str = Field(default="Explorer Guest", max_length=100)
+    customer_phone: Optional[str] = Field(default=None, max_length=32)
+    customer_email: Optional[str] = Field(default=None, max_length=120)
+    operator_id: Optional[str] = None
+
+
+class SupportChatMessageIn(BaseModel):
+    content: str = Field(min_length=1, max_length=2000)
+    client_msg_id: Optional[str] = Field(default=None, max_length=80)
+
+
+class AdminChatReplyIn(BaseModel):
+    content: str = Field(min_length=1, max_length=2000)
+    pause_ai: bool = False
+
+
+class AdminAutopilotToggleIn(BaseModel):
+    ai_autopilot: bool
+
+
+@router.post("/api/support_chat")
+async def init_or_resume_support_chat(body: SupportChatInitRequest):
+    return await support_chat_service.create_or_resume_chat(
+        operator_id=body.operator_id,
+        chat_id=body.chat_id,
+        chat_token=body.chat_token,
+        customer_name=body.customer_name,
+        customer_phone=body.customer_phone,
+        customer_email=body.customer_email,
+    )
+
+
+@router.get("/api/support_chat/{chat_id}")
+async def get_support_chat(
+    chat_id: str,
+    x_chat_token: Optional[str] = Header(default=None, alias="X-Chat-Token"),
+):
+    chat = await support_chat_service.verify_user_chat(chat_id, x_chat_token)
+    messages = await support_chat_service.get_chat_messages(chat["operator_id"], chat_id, limit=100)
+    return {
+        "id": chat_id,
+        "lead_id": chat["lead_id"],
+        "session_id": chat["session_id"],
+        "customer_name": chat.get("customer_name", "Explorer Guest"),
+        "customer_phone": chat.get("customer_phone", ""),
+        "ai_autopilot": bool(chat.get("ai_autopilot", True)),
+        "archived": chat.get("archived_at") is not None,
+        "messages": messages,
+    }
+
+
+@router.post("/api/support_chat/{chat_id}/messages")
+async def post_support_message(
+    chat_id: str,
+    body: SupportChatMessageIn,
+    x_chat_token: Optional[str] = Header(default=None, alias="X-Chat-Token"),
+):
+    return await support_chat_service.send_user_message(
+        chat_id=chat_id,
+        chat_token=x_chat_token,
+        content=body.content,
+        client_msg_id=body.client_msg_id,
+    )
+
+
+@router.patch("/api/support_chat/{chat_id}/mark_read")
+async def mark_support_chat_read(
+    chat_id: str,
+    x_chat_token: Optional[str] = Header(default=None, alias="X-Chat-Token"),
+):
+    return await support_chat_service.mark_read_by_user(chat_id, x_chat_token)
+
+
+# --- Admin Support Chat Endpoints (Owner Bearer Required) ---
+
+
+@router.get("/api/admin/chats")
+async def admin_list_chats(
+    archived: bool = Query(default=False),
+    owner: dict = Depends(require_owner),
+):
+    chats = await support_chat_service.list_admin_chats(
+        operator_id=owner.get("operator_id"),
+        archived=archived,
+    )
+    return {"chats": chats}
+
+
+@router.get("/api/admin/chats/{chat_id}")
+async def admin_get_chat(
+    chat_id: str,
+    owner: dict = Depends(require_owner),
+):
+    return await support_chat_service.get_admin_chat_detail(
+        operator_id=owner.get("operator_id"),
+        chat_id=chat_id,
+    )
+
+
+@router.post("/api/admin/chats/{chat_id}/messages")
+async def admin_reply_chat(
+    chat_id: str,
+    body: AdminChatReplyIn,
+    owner: dict = Depends(require_owner),
+):
+    msg = await support_chat_service.send_admin_reply(
+        operator_id=owner.get("operator_id"),
+        owner_username=owner["sub"],
+        chat_id=chat_id,
+        content=body.content,
+        pause_ai=body.pause_ai,
+    )
+    return {"message": msg}
+
+
+@router.post("/api/admin/chats/{chat_id}/archive")
+async def admin_archive_chat(
+    chat_id: str,
+    owner: dict = Depends(require_owner),
+):
+    return await support_chat_service.set_archive_state(
+        operator_id=owner.get("operator_id"),
+        chat_id=chat_id,
+        archive=True,
+    )
+
+
+@router.post("/api/admin/chats/{chat_id}/unarchive")
+async def admin_unarchive_chat(
+    chat_id: str,
+    owner: dict = Depends(require_owner),
+):
+    return await support_chat_service.set_archive_state(
+        operator_id=owner.get("operator_id"),
+        chat_id=chat_id,
+        archive=False,
+    )
+
+
+@router.patch("/api/admin/chats/{chat_id}/autopilot")
+async def admin_toggle_autopilot(
+    chat_id: str,
+    body: AdminAutopilotToggleIn,
+    owner: dict = Depends(require_owner),
+):
+    return await support_chat_service.toggle_autopilot(
+        operator_id=owner.get("operator_id"),
+        chat_id=chat_id,
+        ai_autopilot=body.ai_autopilot,
+    )

@@ -11,12 +11,19 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
-import { api, API_BASE, DashboardState, TriageItem } from '../api';
+import {
+  api,
+  API_BASE,
+  type AdminSupportChatListItem,
+  type DashboardState,
+  type SupportChatState,
+  type TriageItem,
+} from '../api';
 import ImpactCalculator from './ImpactCalculator';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildWhatsAppUrl } from '../utils/whatsapp';
 
-type CommandTab = 'operations' | 'gaps' | 'claims' | 'calculator';
+type CommandTab = 'operations' | 'live_chat' | 'gaps' | 'claims' | 'calculator';
 
 function riverStatusBadge(status?: string): { className: string; style?: CSSProperties } {
   if (status === 'WARNING_HOLD') return { className: 'pill low' };
@@ -45,18 +52,25 @@ export default function CommandCenter() {
   const [confirmInput, setConfirmInput] = useState('');
   const [execResult, setExecResult] = useState<Awaited<ReturnType<typeof api.executeReschedule>> | null>(null);
 
+  const [supportChats, setSupportChats] = useState<AdminSupportChatListItem[]>([]);
+  const [showArchivedChats, setShowArchivedChats] = useState(false);
+  const [activeSupportChat, setActiveSupportChat] = useState<SupportChatState | null>(null);
+  const [adminReplyInput, setAdminReplyInput] = useState('');
+
   const fetchState = useCallback(async () => {
     if (!token) return;
     try {
       const data = await api.dashboardState(token);
       setState(data);
+      const chatsRes = await api.adminListChats(token, showArchivedChats).catch(() => ({ chats: [] }));
+      setSupportChats(chatsRes.chats || []);
     } catch (e) {
       if (e instanceof Error && e.message.includes('401')) {
         sessionStorage.removeItem('okghumo_owner_token');
         setToken(null);
       }
     }
-  }, [token]);
+  }, [token, showArchivedChats]);
 
   useEffect(() => {
     fetchState();
@@ -77,6 +91,14 @@ export default function CommandCenter() {
               `Live ping: ${msg.payload.customer_name} (${(msg.payload.tools_used || []).join(', ') || msg.payload.channel})`
             );
             fetchState();
+          } else if (msg.event === 'new_user_message') {
+            setLivePing(
+              `New Live Chat from ${msg.payload.customer_name}: "${String(msg.payload.message?.content || '').slice(0, 60)}"`
+            );
+            fetchState();
+            if (activeSupportChat && msg.payload.chat_id === activeSupportChat.id) {
+              api.adminGetChat(token, activeSupportChat.id).then(setActiveSupportChat).catch(() => {});
+            }
           }
         } catch {
           // ignore malformed ws frame
@@ -319,6 +341,7 @@ export default function CommandCenter() {
   const riverStatus = state?.operator?.river_status || 'OPEN';
   const riverPill = riverStatusBadge(riverStatus);
   const pendingGapsCount = state?.knowledge_gaps.filter((g) => g.status === 'PENDING').length || 0;
+  const unreadChatsCount = supportChats.filter((c) => c.unread).length;
 
   return (
     <div className="cmd-shell wrap space-y-6">
@@ -455,6 +478,7 @@ export default function CommandCenter() {
         {(
           [
             { id: 'operations', label: 'SlotTracker & Triage' },
+            { id: 'live_chat', label: `Live Support (${unreadChatsCount > 0 ? `${unreadChatsCount} new` : supportChats.length})` },
             { id: 'gaps', label: `Knowledge Gaps (${pendingGapsCount})` },
             { id: 'claims', label: 'Claim Verifier' },
             { id: 'calculator', label: 'Impact Calculator' },
@@ -811,6 +835,202 @@ export default function CommandCenter() {
                   </div>
                 );
               })()
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeTab === 'live_chat' && (
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+          {/* Left: Active / Archived Support Chats List */}
+          <div className="panel space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[20px] font-semibold">Support Chats</h3>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowArchivedChats(false);
+                    setActiveSupportChat(null);
+                  }}
+                  className={`chip text-xs${!showArchivedChats ? ' on' : ''}`}
+                >
+                  Active
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowArchivedChats(true);
+                    setActiveSupportChat(null);
+                  }}
+                  className={`chip text-xs${showArchivedChats ? ' on' : ''}`}
+                >
+                  Archived
+                </button>
+              </div>
+            </div>
+
+            {supportChats.length === 0 ? (
+              <div className="empty text-sm">
+                No {showArchivedChats ? 'archived' : 'active'} widget chats yet. Open the AI Concierge bubble in the bottom corner to start one!
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {supportChats.map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      if (!token) return;
+                      api.adminGetChat(token, c.id).then((detail) => {
+                        setActiveSupportChat(detail);
+                        fetchState();
+                      });
+                    }}
+                    className={`w-full text-left p-3.5 rounded-2xl border transition ${
+                      activeSupportChat?.id === c.id
+                        ? 'border-[var(--ink)] bg-[var(--paper-2)]'
+                        : c.unread
+                        ? 'border-[var(--sun)] bg-[var(--paper)]'
+                        : 'border-[var(--line)] bg-[var(--paper)]'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <strong className="text-sm">{c.customer_name}</strong>
+                      {c.unread && <span className="pill low !text-[10px]">Unread</span>}
+                    </div>
+                    <div className="text-xs muted truncate mt-1">
+                      {c.last_message_sender === 'admin' ? 'You: ' : ''}
+                      {c.last_message_preview || 'No messages'}
+                    </div>
+                    <div className="text-[11px] muted mt-1.5 flex items-center justify-between">
+                      <span>{c.message_count} msgs</span>
+                      <span>{c.ai_autopilot ? 'AI Autopilot ON' : 'Human Only'}</span>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Right: Live Conversation Thread & Reply */}
+          <div className="lg:col-span-2 panel flex flex-col min-h-[520px]">
+            {!activeSupportChat ? (
+              <div className="empty my-auto">
+                Select a visitor conversation on the left to view live history, toggle AI Autopilot, or reply directly as Base Camp Staff.
+              </div>
+            ) : (
+              <>
+                <div className="pb-3 mb-3 border-b border-[var(--line)] flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-lg font-semibold">{activeSupportChat.customer_name}</h3>
+                    <p className="text-xs muted">
+                      {activeSupportChat.customer_phone} · Chat ID: {activeSupportChat.id}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!token) return;
+                        const next = !activeSupportChat.ai_autopilot;
+                        api.adminToggleAutopilot(token, activeSupportChat.id, next).then(() => {
+                          setActiveSupportChat({ ...activeSupportChat, ai_autopilot: next });
+                          fetchState();
+                        });
+                      }}
+                      className={`chip text-xs${activeSupportChat.ai_autopilot ? ' on' : ''}`}
+                    >
+                      {activeSupportChat.ai_autopilot ? 'AI Autopilot: ON' : 'AI Autopilot: PAUSED'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!token) return;
+                        const nextArch = !activeSupportChat.archived;
+                        api.adminArchiveChat(token, activeSupportChat.id, nextArch).then(() => {
+                          setActiveSupportChat(null);
+                          fetchState();
+                        });
+                      }}
+                      className="chip text-xs"
+                    >
+                      {activeSupportChat.archived ? 'Restore Chat' : 'Archive'}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex-1 max-h-[360px] overflow-y-auto space-y-2.5 p-2">
+                  {activeSupportChat.messages.map((m) => {
+                    const isAdmin = m.sender_type === 'admin';
+                    return (
+                      <div
+                        key={m.id}
+                        className={`flex flex-col ${isAdmin ? 'items-end' : 'items-start'}`}
+                      >
+                        <span className="text-[10px] uppercase muted mb-0.5 px-1">
+                          {isAdmin
+                            ? 'You (Operator)'
+                            : m.sender_type === 'assistant'
+                            ? 'AI Concierge'
+                            : activeSupportChat.customer_name}
+                        </span>
+                        <div
+                          className="max-w-[82%] rounded-2xl px-3.5 py-2.5 text-sm"
+                          style={
+                            isAdmin
+                              ? { background: 'var(--ink)', color: 'var(--paper)' }
+                              : m.sender_type === 'assistant'
+                              ? { background: 'var(--paper-2)', border: '1px solid var(--line)' }
+                              : { background: 'var(--card)', border: '1.5px solid var(--sun)' }
+                          }
+                        >
+                          <p className="whitespace-pre-wrap">{m.content}</p>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <form
+                  className="pt-3 mt-3 border-t border-[var(--line)] flex gap-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!token || !adminReplyInput.trim()) return;
+                    const text = adminReplyInput.trim();
+                    setAdminReplyInput('');
+                    api.adminReplyChat(token, activeSupportChat.id, text, true).then((res) => {
+                      setActiveSupportChat((prev) =>
+                        prev
+                          ? {
+                              ...prev,
+                              ai_autopilot: false,
+                              messages: [...prev.messages, res.message],
+                            }
+                          : prev
+                      );
+                      fetchState();
+                    });
+                  }}
+                >
+                  <label className="field flex-1">
+                    <span className="sr">Reply as operator</span>
+                    <input
+                      type="text"
+                      value={adminReplyInput}
+                      onChange={(e) => setAdminReplyInput(e.target.value)}
+                      placeholder="Reply live to visitor (pauses AI autopilot automatically)…"
+                    />
+                  </label>
+                  <button
+                    type="submit"
+                    disabled={!adminReplyInput.trim()}
+                    className="btn sun sm"
+                  >
+                    Send Reply
+                  </button>
+                </form>
+              </>
             )}
           </div>
         </div>

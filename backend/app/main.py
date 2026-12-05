@@ -9,7 +9,9 @@ from app.api.conversations import router as conversations_router
 from app.api.dashboard import router as dashboard_router
 from app.api.demo import router as demo_router
 from app.api.health import router as health_router
+from app.api.mcp_server import router as mcp_router
 from app.api.reschedules import router as reschedules_router
+from app.api.support_chat import router as support_chat_router
 from app.api.tools import router as tools_router
 from app.api.voice import router as voice_router
 from app.api.whatsapp import router as whatsapp_router
@@ -60,6 +62,8 @@ def create_app() -> FastAPI:
     app.include_router(demo_router)
     app.include_router(tools_router)
     app.include_router(conversations_router)
+    app.include_router(support_chat_router)
+    app.include_router(mcp_router)
     app.include_router(dashboard_router)
     app.include_router(voice_router)
     app.include_router(whatsapp_router)
