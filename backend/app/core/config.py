@@ -1,5 +1,6 @@
 from functools import lru_cache
 from typing import List
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -14,7 +15,10 @@ class Settings(BaseSettings):
     app_mode: str = "SIMULATED"  # SIMULATED | LIVE
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
 
-    mongo_uri: str = "mongodb://127.0.0.1:27017/?replicaSet=rs0"
+    mongo_uri: str = Field(
+        default="mongodb://127.0.0.1:27017/?replicaSet=rs0",
+        validation_alias=AliasChoices("MONGO_URI", "MONGODB_URI"),
+    )
     mongo_db_name: str = "okghumo_demo"
 
     internal_api_key: str = "okghumo-dev-internal-tool-key-2026"
