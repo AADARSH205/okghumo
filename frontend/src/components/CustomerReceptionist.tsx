@@ -51,12 +51,6 @@ const QUICK_PROMPTS = [
   'Please connect me with human staff for a 12-person corporate trip',
 ];
 
-const isSyntheticDemoPhone = (phone: string) =>
-  phone.replace(/\D/g, '').startsWith('919800000');
-
-const isBolnaTrialLimitError = (message: string) =>
-  /trial accounts|verified (?:phone )?numbers/i.test(message);
-
 export default function CustomerReceptionist({
   prefillPrompt = null,
   onHoldUpdate,
@@ -97,9 +91,8 @@ export default function CustomerReceptionist({
   const [voiceSpeaking, setVoiceSpeaking] = useState(false);
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const [voiceHint, setVoiceHint] = useState('Start a voice session, then tap the orb to speak.');
-  const [bolnaCall, setBolnaCall] = useState<{ call_id: string; status: string; mode: string; error?: string | null } | null>(null);
-  const [bolnaCalling, setBolnaCalling] = useState(false);
-  const [bolnaPhoneOverride, setBolnaPhoneOverride] = useState('');
+  const [livekitRoom, setLivekitRoom] = useState<{ room_name: string; livekit_url: string; mode: string; error?: string | null } | null>(null);
+  const [livekitConnecting, setLivekitConnecting] = useState(false);
 
   // Keyed globally by hold_id across sessions so re-querying an existing ACTIVE hold never double-counts seats.
   const trackedHoldsRef = useRef<Record<string, number>>({});
@@ -603,7 +596,7 @@ export default function CustomerReceptionist({
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-[0.1em] muted flex items-center gap-1.5">
               <Mic className="w-3.5 h-3.5 text-[var(--sun)]" aria-hidden="true" />
-              2. Voice Assistant (Bolna)
+              2. Voice Assistant (LiveKit + Gemini Live)
             </span>
             <span className={`pill ${voiceMode === 'LIVE' ? 'ok' : 'low'}`}>{voiceMode}</span>
           </div>
@@ -641,82 +634,38 @@ export default function CustomerReceptionist({
             <span>I agree to voice recording for booking &amp; safety accuracy</span>
           </label>
 
-          <div>
-            <label htmlFor="bolna-call-phone" className="block text-[11px] font-semibold uppercase tracking-[0.08em] muted mb-1">
-              Phone to Call (E.164)
-            </label>
-            <input
-              id="bolna-call-phone"
-              type="tel"
-              data-testid="bolna-phone-input"
-              value={bolnaPhoneOverride}
-              onChange={(e) => setBolnaPhoneOverride(e.target.value)}
-              placeholder={getActiveCaller().phone}
-              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-white text-xs text-[var(--ink)]"
-            />
-            {!bolnaPhoneOverride.trim() && getActiveCaller().phone.startsWith('+919800000') && (
-              <p className="text-[11px] muted mt-1">
-                Sample profile uses a demo number ({getActiveCaller().phone}). Enter your real +91 number above for a live Bolna phone call.
-              </p>
-            )}
-          </div>
-
           <div className="grid grid-cols-1 gap-2">
             <button
               type="button"
-              data-testid="bolna-call-btn"
-              disabled={bolnaCalling || !consentGiven}
+              data-testid="livekit-voice-btn"
+              disabled={livekitConnecting || !consentGiven}
               onClick={async () => {
                 const caller = getActiveCaller();
-                const targetPhone = bolnaPhoneOverride.trim() || caller.phone;
-                if (targetPhone.replace(/\D/g, '').length < 10) {
-                  setError('Please enter a valid 10-digit phone number (e.g. +9198XXXXXXXX) for the Bolna AI call.');
-                  return;
-                }
-                if (!bolnaPhoneOverride.trim() && isSyntheticDemoPhone(targetPhone)) {
-                  const msg = 'Bolna trial accounts can only call verified phone numbers. Enter your real phone number above, or use the Browser Voice Orb.';
-                  setError(msg);
-                  setBolnaCall({ call_id: 'ERROR', status: 'BLOCKED', mode: voiceMode, error: msg });
-                  return;
-                }
-                setBolnaCalling(true);
+                setLivekitConnecting(true);
                 setError(null);
                 try {
-                  const res = await api.initiateBolnaCall({
-                    phone: targetPhone,
+                  const res = await api.createLivekitToken({
+                    phone: caller.phone,
                     name: caller.name,
                     consent_given: consentGiven,
                     consent_lang: consentLang,
                   });
-                  setBolnaCall({ call_id: res.call_id, status: res.status, mode: res.mode, error: res.error });
+                  setSessionId(res.session_id);
+                  setSessionToken(res.session_token);
+                  setLivekitRoom({ room_name: res.room_name, livekit_url: res.livekit_url, mode: res.voice_mode });
                   setIsVoiceActive(true);
-                  window.setTimeout(() => {
-                    api.getBolnaCallStatus(res.call_id).then((st) => {
-                      setBolnaCall({ call_id: st.call_id, status: st.status, mode: st.mode, error: st.error });
-                    }).catch(() => {});
-                  }, 4000);
                 } catch (err) {
-                  const msg = err instanceof Error ? err.message : 'Bolna call initiation failed.';
-                  if (isBolnaTrialLimitError(msg)) {
-                    setError(null);
-                    setBolnaCall({
-                      call_id: 'ERROR',
-                      status: 'TRIAL_LIMIT_BLOCKED',
-                      mode: voiceMode,
-                      error: 'Bolna Trial Limit: Trial accounts can only call verified phone numbers.',
-                    });
-                  } else {
-                    setError(msg);
-                    setBolnaCall({ call_id: 'ERROR', status: 'FAILED', mode: voiceMode, error: msg });
-                  }
+                  const msg = err instanceof Error ? err.message : 'LiveKit room connection failed.';
+                  setError(msg);
+                  setLivekitRoom({ room_name: 'UNAVAILABLE', livekit_url: '', mode: voiceMode, error: msg });
                 } finally {
-                  setBolnaCalling(false);
+                  setLivekitConnecting(false);
                 }
               }}
               className="btn sun sm block"
-              title={!consentGiven ? 'Check the recording consent box above first' : 'Initiate an outbound AI call via Bolna'}
+              title={!consentGiven ? 'Check the recording consent box above first' : 'Connect to LiveKit Agents + Gemini Live voice room'}
             >
-              {bolnaCalling ? 'Dialing via Bolna AI…' : 'Call My Phone (Bolna AI)'}
+              {livekitConnecting ? 'Connecting LiveKit…' : 'Start LiveKit + Gemini Live'}
             </button>
 
             <button
@@ -729,44 +678,16 @@ export default function CustomerReceptionist({
             </button>
           </div>
 
-          {bolnaCall && (
-            <div className="text-xs p-2.5 rounded-xl border border-[var(--line)]" style={{ background: 'var(--card)' }} data-testid="bolna-call-status">
+          {livekitRoom && (
+            <div className="text-xs p-2.5 rounded-xl border border-[var(--line)]" style={{ background: 'var(--card)' }} data-testid="livekit-room-status">
               <div className="flex items-center justify-between gap-2">
-                <strong>Call Status: {bolnaCall.status === 'TRIAL_LIMIT_BLOCKED' ? 'NOT STARTED' : bolnaCall.status}</strong>
-                <span className="pill">{bolnaCall.mode}</span>
+                <strong>LiveKit Room: {livekitRoom.room_name}</strong>
+                <span className="pill">{livekitRoom.mode}</span>
               </div>
-              {bolnaCall.error && (
-                <div className="mt-1 space-y-1.5">
-                  {isBolnaTrialLimitError(bolnaCall.error) ? (
-                    <p style={{ color: 'var(--bad)' }}>Bolna Trial Limit: this account can only call phone numbers verified in the Bolna dashboard.</p>
-                  ) : (
-                    <p style={{ color: 'var(--bad)' }}>{bolnaCall.error}</p>
-                  )}
-                  {isBolnaTrialLimitError(bolnaCall.error) && (
-                    <div className="p-2 rounded-lg border border-[var(--line)] space-y-1.5" style={{ background: 'var(--paper)' }}>
-                      <p className="text-[11px] text-[var(--ink-2)]">
-                        <strong>Bolna Trial Limit:</strong> Verify this phone number in your Bolna dashboard (or upgrade/add credits in Bolna) to place live outbound calls to any number.
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => startSession(selectedCallerIdx, 'voice')}
-                        disabled={loading || !consentGiven}
-                        className="btn ghost sm"
-                      >
-                        Try Browser Voice Orb Instead
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-              {bolnaCall.call_id !== 'ERROR' && (
-                <button
-                  type="button"
-                  className="link-u mt-1"
-                  onClick={() => api.getBolnaCallStatus(bolnaCall.call_id).then((st) => setBolnaCall({ call_id: st.call_id, status: st.status, mode: st.mode, error: st.error })).catch(() => {})}
-                >
-                  Refresh Call Status
-                </button>
+              {livekitRoom.error ? (
+                <p className="mt-1" style={{ color: 'var(--bad)' }}>{livekitRoom.error}</p>
+              ) : (
+                <p className="mt-1 muted">Gemini Live + LiveKit Agents ready ({livekitRoom.livekit_url})</p>
               )}
             </div>
           )}

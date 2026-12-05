@@ -16,7 +16,7 @@ beforeEach(() => {
             status: 'ready',
             backend: { status: 'ok', mode: 'SIMULATED' },
             database: { status: 'ok', replica_set: true },
-            voice_bolna: { configured: false, mode: 'SIMULATED', status: 'not_configured' },
+            voice_livekit: { configured: false, mode: 'SIMULATED', status: 'not_configured' },
             whatsapp: { configured: false, provider: 'SIMULATED', mode: 'SIMULATED', business_number: '+918511838237' },
             llm: { gemini_configured: false, groq_configured: false, fallback: 'deterministic_orchestrator' },
             mode: 'SIMULATED',
@@ -24,7 +24,7 @@ beforeEach(() => {
             business_number: '+918511838237',
             wa_me_base: 'https://wa.me/918511838237',
             dnc_safe_channel: true,
-            bolna_configured: false,
+            livekit_configured: false,
             consent_prompts: {
               hinglish: 'Consent prompt hinglish',
               english: 'Consent prompt english',
@@ -37,18 +37,17 @@ beforeEach(() => {
 });
 
 describe('OkGhumo Frontend', () => {
-  it('blocks synthetic demo numbers and offers the browser voice fallback', async () => {
+  it('renders LiveKit + Gemini Live voice controls and handles unconfigured room gracefully', async () => {
     render(<CustomerReceptionist />);
     await act(async () => {});
 
     fireEvent.click(screen.getByRole('checkbox', {
       name: /I agree to voice recording/i,
     }));
-    fireEvent.click(screen.getByTestId('bolna-call-btn'));
-
-    expect(await screen.findByTestId('bolna-call-status')).toHaveTextContent('Call Status: BLOCKED');
-    expect(screen.getByText(/Bolna Trial Limit: this account/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Try Browser Voice Orb Instead/i })).toBeInTheDocument();
+    const btn = screen.getByTestId('livekit-voice-btn');
+    expect(btn).toBeEnabled();
+    expect(btn).toHaveTextContent(/Start LiveKit \+ Gemini Live/i);
+    expect(screen.getByRole('button', { name: /Start Browser Voice Orb/i })).toBeEnabled();
   });
 
   it('renders Customer AI Receptionist and switches to Saturday Command Center login', async () => {

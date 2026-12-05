@@ -94,10 +94,10 @@ def verify_webhook_auth(
     secret: Optional[str] = Query(default=None),
 ) -> dict:
     settings = get_settings()
-    if x_webhook_secret and hmac.compare_digest(x_webhook_secret, settings.bolna_webhook_secret):
-        return {"role": "bolna_webhook", "operator_id": settings.default_operator_id}
-    if secret and hmac.compare_digest(secret, settings.bolna_webhook_secret):
-        return {"role": "bolna_webhook", "operator_id": settings.default_operator_id}
+    if x_webhook_secret and hmac.compare_digest(x_webhook_secret, settings.voice_webhook_secret):
+        return {"role": "voice_webhook", "operator_id": settings.default_operator_id}
+    if secret and hmac.compare_digest(secret, settings.voice_webhook_secret):
+        return {"role": "voice_webhook", "operator_id": settings.default_operator_id}
     if x_api_key and hmac.compare_digest(x_api_key, settings.internal_api_key):
         return {"role": "tool_caller", "operator_id": settings.default_operator_id}
     if authorization and authorization.lower().startswith("bearer "):

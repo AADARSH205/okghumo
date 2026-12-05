@@ -170,7 +170,7 @@ class MongoManager:
         ])
         await db.voice_calls.create_indexes([
             IndexModel([("operator_id", ASCENDING), ("call_id", ASCENDING)], unique=True),
-            IndexModel([("bolna_execution_id", ASCENDING)]),
+            IndexModel([("room_name", ASCENDING)]),
             IndexModel([("operator_id", ASCENDING), ("phone", ASCENDING), ("created_at", DESCENDING)]),
         ])
 

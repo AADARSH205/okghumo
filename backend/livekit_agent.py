@@ -1,8 +1,7 @@
-"""Open-Source LiveKit Agents worker for OkGhumo (Deepgram + Cartesia + Gemini Live).
+"""Open-Source LiveKit Agents worker for OkGhumo (Gemini Live + Deepgram + Cartesia).
 
-Replaces Bolna telephony/voice orchestration while keeping every hold, safety gate,
-and Hinglish/English response 100% grounded in OkGhumo's FastAPI backend
-(POST /api/webhooks/voice).
+Every hold, safety gate, and Hinglish/English response is grounded in OkGhumo's
+FastAPI backend (POST /api/webhooks/voice).
 
 Usage:
     pip install -r requirements-livekit.txt
@@ -20,9 +19,9 @@ from dotenv import load_dotenv
 load_dotenv()
 
 OKGHUMO_API_URL = os.getenv("OKGHUMO_API_URL", "http://127.0.0.1:8000").rstrip("/")
-OKGHUMO_WEBHOOK_SECRET = os.getenv("BOLNA_WEBHOOK_SECRET", "okghumo-dev-bolna-webhook-secret-2026")
+OKGHUMO_WEBHOOK_SECRET = os.getenv("VOICE_WEBHOOK_SECRET", "okghumo-dev-voice-webhook-secret-2026")
 CARTESIA_VOICE_ID = os.getenv("CARTESIA_VOICE_ID", "228ba45f-710c-4a62-8425-7a0090965239")
-USE_GEMINI_LIVE = os.getenv("USE_GEMINI_LIVE", "0") == "1"
+USE_GEMINI_LIVE = os.getenv("USE_GEMINI_LIVE", "1") == "1"
 
 
 async def forward_turn_to_okghumo(

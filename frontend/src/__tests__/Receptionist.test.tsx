@@ -33,7 +33,7 @@ function defaultReadinessMock(url: string): Response | null {
       status: 'ready',
       backend: { status: 'ok', mode: 'SIMULATED' },
       database: { status: 'ok', replica_set: true },
-      voice_bolna: { configured: false, mode: 'SIMULATED', status: 'not_configured' },
+      voice_livekit: { configured: false, mode: 'SIMULATED', status: 'not_configured' },
       whatsapp: { configured: false, provider: 'SIMULATED', mode: 'SIMULATED', business_number: '+918511838237' },
       llm: { gemini_configured: false, groq_configured: false, fallback: 'deterministic_orchestrator' },
     });
@@ -41,7 +41,7 @@ function defaultReadinessMock(url: string): Response | null {
   if (url.includes('/api/voice/readiness')) {
     return makeJsonResponse({
       mode: 'SIMULATED',
-      bolna_configured: false,
+      livekit_configured: false,
       consent_prompts: {
         hinglish: 'Consent prompt hinglish',
         english: 'Consent prompt english',

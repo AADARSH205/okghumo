@@ -35,19 +35,15 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-20b"
 
-    voice_provider: str = "LIVEKIT"  # LIVEKIT | BOLNA
+    voice_provider: str = "LIVEKIT"
+    voice_webhook_secret: str = "okghumo-dev-voice-webhook-secret-2026"
+    use_gemini_live: bool = True
     livekit_url: str = ""
     livekit_api_key: str = ""
     livekit_api_secret: str = ""
     deepgram_api_key: str = ""
     cartesia_api_key: str = ""
     cartesia_voice_id: str = "228ba45f-710c-4a62-8425-7a0090965239"
-
-    bolna_api_key: str = ""
-    bolna_agent_id: str = ""
-    bolna_from_phone_number: str = ""
-    bolna_webhook_secret: str = "okghumo-dev-bolna-webhook-secret-2026"
-    bolna_base_url: str = "https://api.bolna.ai"
 
     whatsapp_business_number: str = "+918511838237"
     whatsapp_provider: str = "SIMULATED"  # SIMULATED | META | TWILIO
@@ -71,10 +67,6 @@ class Settings(BaseSettings):
             and self.livekit_api_key.strip()
             and self.livekit_api_secret.strip()
         )
-
-    @property
-    def bolna_configured(self) -> bool:
-        return bool(self.bolna_api_key.strip() and self.bolna_agent_id.strip())
 
     @property
     def whatsapp_meta_configured(self) -> bool:

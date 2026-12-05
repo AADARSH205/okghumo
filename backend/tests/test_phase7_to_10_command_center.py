@@ -76,7 +76,7 @@ async def test_phase8_voice_consent_and_webhook():
             assert unauth_wh.status_code == 401
 
             # Authenticated webhook routes through shared orchestrator + idempotency
-            wh_headers = {"X-Webhook-Secret": settings.bolna_webhook_secret}
+            wh_headers = {"X-Webhook-Secret": settings.voice_webhook_secret}
             wh1 = await client.post(
                 "/api/webhooks/voice",
                 headers=wh_headers,

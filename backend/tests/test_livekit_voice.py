@@ -52,7 +52,6 @@ async def test_livekit_readiness_health_and_token_minting():
             settings.app_mode = "LIVE"
 
             health = (await client.get("/api/health/ready")).json()
-            assert health["voice_bolna"]["mode"] in ("SIMULATED", "LIVE")
             assert health["voice_livekit"]["configured"] is True
             assert health["voice_livekit"]["mode"] == "LIVE"
             assert health["voice_livekit"]["deepgram_configured"] is True

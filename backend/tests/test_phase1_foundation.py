@@ -18,7 +18,7 @@ async def test_phase1_health_and_auth():
             assert data["status"] == "ready"
             assert data["database"]["status"] == "ok"
             assert data["database"]["replica_set"] is True
-            assert data["voice_bolna"]["mode"] in ("SIMULATED", "LIVE")
+            assert data["voice_livekit"]["mode"] in ("SIMULATED", "LIVE")
 
             # Protected route rejects unauthenticated access
             me_unauth = await client.get("/api/auth/me")

@@ -2,7 +2,14 @@ export interface HealthReady {
   status: string;
   backend: { status: string; mode: string };
   database: { status: string; replica_set: boolean };
-  voice_bolna: { configured: boolean; mode: string; status: string };
+  voice_livekit: {
+    configured: boolean;
+    mode: string;
+    deepgram_configured?: boolean;
+    cartesia_configured?: boolean;
+    gemini_live_configured?: boolean;
+    status: string;
+  };
   whatsapp?: { configured: boolean; provider: string; mode: string; business_number: string };
   llm: { gemini_configured: boolean; groq_configured: boolean; fallback: string };
 }
@@ -407,32 +414,31 @@ async function req<T>(url: string, options: RequestInit = {}): Promise<T> {
 export const api = {
   health: () => req<HealthReady>('/api/health/ready'),
   voiceReadiness: () =>
-    req<{ mode: string; bolna_configured: boolean; consent_prompts: Record<string, string>; recorded_fallback_available: boolean }>(
-      '/api/voice/readiness'
-    ),
-  initiateBolnaCall: (body: { phone: string; name?: string; consent_given: boolean; consent_lang: string }) =>
     req<{
-      call_id: string;
-      bolna_execution_id: string | null;
-      status: string;
       mode: string;
-      bolna_dispatched: boolean;
-      error?: string | null;
+      voice_provider?: string;
+      livekit_configured: boolean;
+      deepgram_configured?: boolean;
+      cartesia_configured?: boolean;
+      gemini_live_configured?: boolean;
+      consent_prompts: Record<string, string>;
+      recorded_fallback_available: boolean;
+    }>('/api/voice/readiness'),
+  createLivekitToken: (body: { phone?: string; name?: string; consent_given: boolean; consent_lang: string }) =>
+    req<{
       session_id: string;
-    }>('/api/voice/call', {
+      session_token: string;
+      lead_id: string;
+      voice_provider: string;
+      livekit_url: string;
+      room_name: string;
+      participant_identity: string;
+      participant_token: string;
+      voice_mode: string;
+    }>('/api/voice/livekit/token', {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  getBolnaCallStatus: (callId: string) =>
-    req<{
-      call_id: string;
-      bolna_execution_id: string | null;
-      status: string;
-      mode: string;
-      transcript: string;
-      recording_url?: string | null;
-      error?: string | null;
-    }>(`/api/voice/calls/${encodeURIComponent(callId)}`),
   whatsappReadiness: () =>
     req<{
       mode: string;

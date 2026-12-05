@@ -10,9 +10,6 @@ router = APIRouter(prefix="/api", tags=["health"])
 async def health_ready():
     settings = get_settings()
     db_ok = await mongo.ping()
-    voice_mode = "LIVE" if (settings.app_mode.upper() == "LIVE" and settings.bolna_configured) else (
-        "SIMULATED" if not settings.bolna_configured else "LIVE"
-    )
     wa_provider = (
         "META"
         if settings.whatsapp_meta_configured
@@ -33,11 +30,6 @@ async def health_ready():
             "cartesia_configured": bool(settings.cartesia_api_key.strip()),
             "gemini_live_configured": bool(settings.gemini_api_key.strip()),
             "status": "ok" if settings.livekit_configured else "not_configured",
-        },
-        "voice_bolna": {
-            "configured": settings.bolna_configured,
-            "mode": voice_mode,
-            "status": "ok" if settings.bolna_configured else "not_configured",
         },
         "whatsapp": {
             "configured": settings.whatsapp_configured,
