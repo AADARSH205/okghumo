@@ -3,6 +3,7 @@ export interface HealthReady {
   backend: { status: string; mode: string };
   database: { status: string; replica_set: boolean };
   voice_bolna: { configured: boolean; mode: string; status: string };
+  whatsapp?: { configured: boolean; provider: string; mode: string; business_number: string };
   llm: { gemini_configured: boolean; groq_configured: boolean; fallback: string };
 }
 
@@ -112,6 +113,49 @@ export const api = {
     req<{ mode: string; bolna_configured: boolean; consent_prompts: Record<string, string>; recorded_fallback_available: boolean }>(
       '/api/voice/readiness'
     ),
+  whatsappReadiness: () =>
+    req<{
+      mode: string;
+      provider: string;
+      configured: boolean;
+      business_number: string;
+      wa_me_base: string;
+      dnc_safe_channel: boolean;
+    }>('/api/whatsapp/readiness'),
+  whatsappInbound: (body: { from_phone: string; profile_name: string; text: string; message_id?: string }) =>
+    req<{
+      status: string;
+      message_id: string;
+      session_id: string;
+      lead_id: string;
+      customer_name: string;
+      from_phone: string;
+      channel: string;
+      provider: string;
+      reply: string;
+      tools_used: string[];
+      action_result: Record<string, unknown>;
+      claim_recorded: ClaimEvidence | null;
+    }>('/api/whatsapp/inbound', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  sendOwnerWhatsApp: (
+    token: string,
+    body: { lead_id?: string; triage_id?: string; to_phone?: string; text: string; template_name?: string }
+  ) =>
+    req<{
+      status: string;
+      channel: string;
+      dnc_compliant: boolean;
+      to_phone: string;
+      wa_me_url: string;
+      triage_status: string | null;
+    }>('/api/whatsapp/send', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    }),
   startVoiceSession: (body: { phone: string; name: string; consent_given: boolean; consent_lang: string }) =>
     req<{ session_id: string; session_token: string; lead_id: string; voice_mode: string }>('/api/voice/session', {
       method: 'POST',

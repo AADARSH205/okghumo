@@ -52,6 +52,7 @@ Edit `backend/.env` (see `backend/.env.example` for all variables):
 - `OWNER_USERNAME=owner`
 - `OWNER_PASSWORD=okghumo-demo-pass`
 - Optional: `GEMINI_API_KEY`, `GROQ_API_KEY`, `BOLNA_API_KEY`, `BOLNA_AGENT_ID`
+- Optional WhatsApp Business / Twilio: `WHATSAPP_BUSINESS_NUMBER` (defaults to `+919876543210`), `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_WEBHOOK_SECRET`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and frontend `VITE_WHATSAPP_NUMBER`
 
 Secrets are strictly server-side and never exposed to `frontend/`.
 

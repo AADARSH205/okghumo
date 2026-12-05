@@ -10,13 +10,18 @@ import {
 import HeroMapSection from './components/HeroMapSection';
 import SiteFooter from './components/SiteFooter';
 import SiteHeader, { type AppView } from './components/SiteHeader';
+import WhatsAppFloat from './components/WhatsAppFloat';
 import { BASE_SLOTS } from './data/okghumoEditorial';
 import { useRevealObserver } from './hooks/useMotionPrimitives';
 
 export default function App() {
   const [view, setView] = useState<AppView>('customer');
   const [health, setHealth] = useState<HealthReady | null>(null);
-  const [prefillPrompt, setPrefillPrompt] = useState<{ text: string; nonce: number } | null>(null);
+  const [prefillPrompt, setPrefillPrompt] = useState<{
+    text: string;
+    nonce: number;
+    channel?: 'chat' | 'whatsapp';
+  } | null>(null);
   const [slotDeltas, setSlotDeltas] = useState<Record<string, number>>({});
 
   useRevealObserver(view);
@@ -40,8 +45,8 @@ export default function App() {
     }
   };
 
-  const handleSelectPrompt = (text: string) => {
-    setPrefillPrompt({ text, nonce: Date.now() });
+  const handleSelectPrompt = (text: string, channel?: 'chat' | 'whatsapp') => {
+    setPrefillPrompt({ text, nonce: Date.now(), channel });
     const switching = view !== 'customer';
     if (switching) setView('customer');
     scrollToReceptionist(switching);
@@ -69,6 +74,8 @@ export default function App() {
     [slotDeltas]
   );
 
+  const businessNumber = health?.whatsapp?.business_number ?? null;
+
   return (
     <div id="top" className="wl">
       <SiteHeader
@@ -76,6 +83,7 @@ export default function App() {
         onSwitchView={setView}
         health={health}
         onHoldClick={handleHoldClick}
+        businessNumber={businessNumber}
       />
 
       <main>
@@ -85,12 +93,14 @@ export default function App() {
               openSeatsCount={openSeatsCount}
               onAskReceptionist={handleHoldClick}
               onOpenOwner={() => setView('owner')}
+              businessNumber={businessNumber}
             />
             <DepartureTicker />
             <DeparturesBoardSection
               health={health}
               slotDeltas={slotDeltas}
               onSelectPrompt={handleSelectPrompt}
+              businessNumber={businessNumber}
             />
             <section id="receptionist" className="sec paper2">
               <div className="wrap">
@@ -103,20 +113,22 @@ export default function App() {
                   </div>
                   <div className="side">
                     <p>
-                      Test synthetic callers or ask directly—every seat hold and safety gate
-                      runs against the authoritative backend.
+                      Test synthetic callers or ask directly via Web Chat, Voice, or WhatsApp—every
+                      seat hold and safety gate runs against the authoritative backend.
                     </p>
                   </div>
                 </div>
                 <CustomerReceptionist
                   prefillPrompt={prefillPrompt}
                   onHoldUpdate={handleHoldUpdate}
+                  businessNumber={businessNumber}
                 />
               </div>
             </section>
             <EditorialShowcaseSections
               onSelectPrompt={handleSelectPrompt}
               onOpenOwner={() => setView('owner')}
+              businessNumber={businessNumber}
             />
           </>
         ) : (
@@ -124,7 +136,16 @@ export default function App() {
         )}
       </main>
 
-      <SiteFooter onSwitchView={setView} onSelectPrompt={handleSelectPrompt} />
+      <SiteFooter
+        onSwitchView={setView}
+        onSelectPrompt={handleSelectPrompt}
+        businessNumber={businessNumber}
+      />
+      <WhatsAppFloat
+        businessNumber={businessNumber}
+        openSeatsCount={openSeatsCount}
+        onSimulateInPage={(prompt) => handleSelectPrompt(prompt, 'whatsapp')}
+      />
     </div>
   );
 }

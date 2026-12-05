@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, Send, ShieldAlert, Clock, CheckCircle2, Sparkles } from 'lucide-react';
+import { Mic, Send, ShieldAlert, Clock, CheckCircle2, Sparkles, ArrowUpRight } from 'lucide-react';
 import { api } from '../api';
+import { WhatsAppIcon } from './WhatsAppFloat';
+import { buildHoldShareMessage, buildWhatsAppUrl } from '../utils/whatsapp';
 
 export interface HoldUpdatePayload {
   slotId: string;
@@ -8,8 +10,9 @@ export interface HoldUpdatePayload {
 }
 
 export interface CustomerReceptionistProps {
-  prefillPrompt?: { text: string; nonce: number } | null;
+  prefillPrompt?: { text: string; nonce: number; channel?: 'chat' | 'whatsapp' } | null;
   onHoldUpdate?: (update: HoldUpdatePayload) => void;
+  businessNumber?: string | null;
 }
 
 interface ChatMessage {
@@ -39,6 +42,7 @@ const QUICK_PROMPTS = [
 export default function CustomerReceptionist({
   prefillPrompt = null,
   onHoldUpdate,
+  businessNumber = null,
 }: CustomerReceptionistProps) {
   const [selectedCallerIdx, setSelectedCallerIdx] = useState(0);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -49,6 +53,8 @@ export default function CustomerReceptionist({
   const [error, setError] = useState<string | null>(null);
 
   const [voiceMode, setVoiceMode] = useState('SIMULATED');
+  const [waMode, setWaMode] = useState('SIMULATED');
+  const [waNumber, setWaNumber] = useState<string | null>(businessNumber);
   const [consentLang, setConsentLang] = useState<'hinglish' | 'english'>('hinglish');
   const [consentGiven, setConsentGiven] = useState(false);
   const [consentPrompt, setConsentPrompt] = useState('');
@@ -66,21 +72,30 @@ export default function CustomerReceptionist({
         setConsentPrompt(r.consent_prompts[consentLang] || '');
       })
       .catch(() => {});
+    api.whatsappReadiness()
+      .then((r) => {
+        setWaMode(r.mode);
+        if (r.business_number) setWaNumber(r.business_number);
+      })
+      .catch(() => {});
   }, [consentLang]);
 
   useEffect(() => {
     if (prefillPrompt?.text) {
       setInput(prefillPrompt.text);
+      if (prefillPrompt.channel === 'whatsapp') {
+        setWhatsappView(true);
+      }
     }
-  }, [prefillPrompt?.nonce, prefillPrompt?.text]);
+  }, [prefillPrompt?.nonce, prefillPrompt?.text, prefillPrompt?.channel]);
 
-  const startSession = async (callerIdx: number, asVoice = false) => {
+  const startSession = async (callerIdx: number, mode: 'chat' | 'voice' | 'whatsapp' = 'chat') => {
     setError(null);
     setLoading(true);
     setActiveHold(null);
     const caller = SYNTHETIC_CALLERS[callerIdx];
     try {
-      if (asVoice) {
+      if (mode === 'voice') {
         const res = await api.startVoiceSession({
           phone: caller.phone,
           name: caller.name,
@@ -90,11 +105,29 @@ export default function CustomerReceptionist({
         setSessionId(res.session_id);
         setSessionToken(res.session_token);
         setIsVoiceActive(true);
+        setWhatsappView(false);
         setMessages([
           {
             id: 'sys_1',
             role: 'system',
             text: `Voice session (${res.voice_mode}) started for ${caller.name}. Consent recorded (${consentLang}).`,
+          },
+        ]);
+      } else if (mode === 'whatsapp') {
+        const res = await api.createConversation({
+          phone: caller.phone,
+          name: caller.name,
+          channel: 'whatsapp',
+        });
+        setSessionId(res.session_id);
+        setSessionToken(res.session_token);
+        setIsVoiceActive(false);
+        setWhatsappView(true);
+        setMessages([
+          {
+            id: 'sys_1',
+            role: 'system',
+            text: `WhatsApp Business channel (${waMode}) connected for ${caller.name} (${caller.phone}).`,
           },
         ]);
       } else {
@@ -106,6 +139,7 @@ export default function CustomerReceptionist({
         setSessionId(res.session_id);
         setSessionToken(res.session_token);
         setIsVoiceActive(false);
+        setWhatsappView(false);
         setMessages([
           {
             id: 'sys_1',
@@ -132,22 +166,39 @@ export default function CustomerReceptionist({
     if (!customText) setInput('');
 
     try {
-      let sid = sessionId;
-      let tok = sessionToken;
-      if (!sid || !tok) {
-        const caller = SYNTHETIC_CALLERS[selectedCallerIdx];
-        const created = await api.createConversation({
-          phone: caller.phone,
-          name: caller.name,
-          channel: 'chat',
-        });
-        sid = created.session_id;
-        tok = created.session_token;
-        setSessionId(sid);
-        setSessionToken(tok);
-      }
+      const caller = SYNTHETIC_CALLERS[selectedCallerIdx];
+      let res: {
+        session_id: string;
+        lead_id: string;
+        reply: string;
+        tools_used: string[];
+        action_result: Record<string, unknown>;
+      };
 
-      const res = await api.sendMessage(sid, tok, text);
+      if (whatsappView) {
+        const waRes = await api.whatsappInbound({
+          from_phone: caller.phone,
+          profile_name: caller.name,
+          text,
+        });
+        setSessionId(waRes.session_id);
+        res = waRes;
+      } else {
+        let sid = sessionId;
+        let tok = sessionToken;
+        if (!sid || !tok) {
+          const created = await api.createConversation({
+            phone: caller.phone,
+            name: caller.name,
+            channel: 'chat',
+          });
+          sid = created.session_id;
+          tok = created.session_token;
+          setSessionId(sid);
+          setSessionToken(tok);
+        }
+        res = await api.sendMessage(sid, tok, text);
+      }
       const holdInfo = (res.action_result as { hold?: Record<string, unknown> })?.hold;
       const holdUpdated = Boolean(holdInfo && (holdInfo.hold_created || holdInfo.modified));
 
@@ -221,14 +272,53 @@ export default function CustomerReceptionist({
               ))}
             </select>
           </div>
-          <button
-            type="button"
-            onClick={() => startSession(selectedCallerIdx, false)}
-            disabled={loading}
-            className="btn block"
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => startSession(selectedCallerIdx, 'chat')}
+              disabled={loading}
+              className="btn sm block"
+            >
+              Start Chat Session
+            </button>
+            <button
+              type="button"
+              onClick={() => startSession(selectedCallerIdx, 'whatsapp')}
+              disabled={loading}
+              className="btn wa sm block"
+              data-testid="start-whatsapp-session"
+            >
+              <WhatsAppIcon className="w-4 h-4" />
+              WhatsApp Bot
+            </button>
+          </div>
+        </div>
+
+        <div className="border-t border-[var(--line)] pt-4 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-[0.12em] muted flex items-center gap-1.5">
+              <WhatsAppIcon className="w-3.5 h-3.5 text-[#1f7a4c]" />
+              WhatsApp Channel
+            </span>
+            <span className="pill ok">{waMode}</span>
+          </div>
+          <p className="text-xs text-[var(--ink-2)]">
+            Handoff to mobile WhatsApp with pre-filled prompts or keep DNC-safe hold alerts on your phone.
+          </p>
+          <a
+            href={buildWhatsAppUrl(
+              input.trim() || SYNTHETIC_CALLERS[selectedCallerIdx].prompt,
+              waNumber || businessNumber
+            )}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn ghost sm block"
+            data-testid="receptionist-open-whatsapp"
           >
-            Start Chat Session
-          </button>
+            <WhatsAppIcon className="w-4 h-4 text-[#1f7a4c]" />
+            Continue in WhatsApp App
+            <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+          </a>
         </div>
 
         <div className="border-t border-[var(--line)] pt-4 space-y-3">
@@ -272,7 +362,7 @@ export default function CustomerReceptionist({
 
           <button
             type="button"
-            onClick={() => startSession(selectedCallerIdx, true)}
+            onClick={() => startSession(selectedCallerIdx, 'voice')}
             disabled={loading}
             className="btn ghost sm block"
           >
@@ -324,18 +414,43 @@ export default function CustomerReceptionist({
             )}
             <button
               type="button"
-              aria-pressed={whatsappView}
-              onClick={() => setWhatsappView((v) => !v)}
-              className={`chip${whatsappView ? ' on' : ''}`}
+              aria-pressed={!whatsappView}
+              onClick={() => setWhatsappView(false)}
+              className={`chip${!whatsappView ? ' on' : ''}`}
             >
-              {whatsappView ? 'WhatsApp View' : 'Web Chat'}
+              Web Chat
+            </button>
+            <button
+              type="button"
+              aria-pressed={whatsappView}
+              onClick={() => setWhatsappView(true)}
+              className={`chip${whatsappView ? ' on' : ''} inline-flex items-center gap-1.5`}
+              data-testid="toggle-whatsapp-channel"
+            >
+              <WhatsAppIcon className="w-3.5 h-3.5 text-[#1f7a4c]" />
+              WhatsApp AI
             </button>
           </div>
 
           {activeHold && (
-            <div className="note warn w-full flex items-center gap-2 !py-2 !px-3.5 text-xs font-semibold">
-              <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-              Temporary Hold: {String(activeHold.hold_id)} ({String(activeHold.seats)} seats — Not Confirmed)
+            <div className="note warn w-full flex flex-wrap items-center justify-between gap-2 !py-2 !px-3.5 text-xs font-semibold">
+              <span className="flex items-center gap-2">
+                <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                Temporary Hold: {String(activeHold.hold_id)} ({String(activeHold.seats)} seats — Not Confirmed)
+              </span>
+              <a
+                href={buildWhatsAppUrl(
+                  buildHoldShareMessage(activeHold),
+                  waNumber || businessNumber
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="pill ok hover:opacity-90"
+                data-testid="send-hold-whatsapp"
+              >
+                <WhatsAppIcon className="w-3.5 h-3.5" />
+                Send Hold to WhatsApp
+              </a>
             </div>
           )}
         </div>
@@ -343,9 +458,17 @@ export default function CustomerReceptionist({
         <div
           className="flex-1 overflow-y-auto p-6 space-y-3.5"
           style={{
-            background: whatsappView ? 'var(--paper-2)' : 'var(--card)',
+            background: whatsappView ? '#efeae2' : 'var(--card)',
           }}
         >
+          {whatsappView && (
+            <div className="flex justify-center">
+              <span className="pill ok text-[11px]">
+                <WhatsAppIcon className="w-3 h-3" />
+                Live WhatsApp Webhook Simulator · Grounded in MongoDB
+              </span>
+            </div>
+          )}
           {messages.length === 0 && (
             <div className="empty mt-10">
               Start a session from the simulator or send a message below.
@@ -370,9 +493,11 @@ export default function CustomerReceptionist({
                   className="max-w-[82%] rounded-2xl px-4 py-3 text-sm leading-relaxed"
                   style={
                     m.role === 'customer'
-                      ? { background: 'var(--ink)', color: 'var(--paper)' }
+                      ? whatsappView
+                        ? { background: '#1f5c41', color: '#fff' }
+                        : { background: 'var(--ink)', color: 'var(--paper)' }
                       : {
-                          background: 'var(--paper)',
+                          background: whatsappView ? '#fff' : 'var(--paper)',
                           border: '1px solid var(--line)',
                           color: 'var(--ink)',
                         }

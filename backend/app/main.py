@@ -12,6 +12,7 @@ from app.api.health import router as health_router
 from app.api.reschedules import router as reschedules_router
 from app.api.tools import router as tools_router
 from app.api.voice import router as voice_router
+from app.api.whatsapp import router as whatsapp_router
 from app.api.ws import router as ws_router
 from app.core.config import get_settings
 from app.core.logging import get_logger
@@ -61,6 +62,7 @@ def create_app() -> FastAPI:
     app.include_router(conversations_router)
     app.include_router(dashboard_router)
     app.include_router(voice_router)
+    app.include_router(whatsapp_router)
     app.include_router(reschedules_router)
     app.include_router(ws_router)
     return app

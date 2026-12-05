@@ -22,16 +22,20 @@ import {
   TRIP_STYLES,
 } from '../data/okghumoEditorial';
 import { Compass, Contours, Graticule, smoothPath } from './TopographySvg';
+import { WhatsAppIcon } from './WhatsAppFloat';
+import { buildWhatsAppUrl } from '../utils/whatsapp';
 
 export interface DeparturesBoardSectionProps {
   health: HealthReady | null;
   slotDeltas: Record<string, number>;
   onSelectPrompt: (prompt: string) => void;
+  businessNumber?: string | null;
 }
 
 export interface EditorialShowcaseProps {
   onSelectPrompt: (prompt: string) => void;
   onOpenOwner: () => void;
+  businessNumber?: string | null;
 }
 
 export function DepartureTicker() {
@@ -60,6 +64,7 @@ export function DeparturesBoardSection({
   health,
   slotDeltas,
   onSelectPrompt,
+  businessNumber,
 }: DeparturesBoardSectionProps) {
   return (
     <section id="departures" className="sec">
@@ -141,7 +146,7 @@ export function DeparturesBoardSection({
                   <small>per person</small>
                 </div>
 
-                <div>
+                <div className="flex flex-wrap items-center gap-2 justify-end">
                   <button
                     type="button"
                     className="btn sm"
@@ -150,6 +155,21 @@ export function DeparturesBoardSection({
                   >
                     Hold seats
                   </button>
+                  {available > 0 && (
+                    <a
+                      href={buildWhatsAppUrl(
+                        `Hi OkGhumo! Please hold seats for ${slot.label} (${slot.activityName}, ₹${slot.pricePerPerson.toLocaleString('en-IN')}/person).`,
+                        businessNumber
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="icon-btn wa-row-btn"
+                      title={`Hold ${slot.label} via WhatsApp`}
+                      aria-label={`Hold ${slot.label} via WhatsApp`}
+                    >
+                      <WhatsAppIcon className="w-4 h-4" />
+                    </a>
+                  )}
                 </div>
               </div>
             );
@@ -180,6 +200,7 @@ function PromiseIcon({ icon }: { icon: (typeof OKGHUMO_PROMISES)[number]['icon']
 export function EditorialShowcaseSections({
   onSelectPrompt,
   onOpenOwner,
+  businessNumber,
 }: EditorialShowcaseProps) {
   const [activeStop, setActiveStop] = useState(0);
   const [openFaq, setOpenFaq] = useState<string | null>(SAFETY_FAQS[0].id);
@@ -264,13 +285,28 @@ export function EditorialShowcaseSections({
                       <small>Fixed rate</small>
                       <strong>₹{act.pricePerPerson.toLocaleString('en-IN')}</strong>
                     </div>
-                    <button
-                      type="button"
-                      className="btn sm"
-                      onClick={() => onSelectPrompt(act.prompt)}
-                    >
-                      Ask &amp; Hold
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() => onSelectPrompt(act.prompt)}
+                      >
+                        Ask &amp; Hold
+                      </button>
+                      <a
+                        href={buildWhatsAppUrl(
+                          `Hi OkGhumo! ${act.prompt} (${act.name}, ₹${act.pricePerPerson.toLocaleString('en-IN')}/person)`,
+                          businessNumber
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="icon-btn wa-row-btn"
+                        title={`WhatsApp about ${act.name}`}
+                        aria-label={`WhatsApp about ${act.name}`}
+                      >
+                        <WhatsAppIcon className="w-4 h-4" />
+                      </a>
+                    </div>
                   </div>
                 </div>
               </article>
@@ -633,6 +669,18 @@ export function EditorialShowcaseSections({
                 >
                   Ask AI Receptionist
                 </button>
+                <a
+                  href={buildWhatsAppUrl(
+                    'Hi OkGhumo! Please hold seats for Saturday 16km Shivpuri rafting in Rishikesh.',
+                    businessNumber
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn wa"
+                >
+                  <WhatsAppIcon className="w-4 h-4" />
+                  Hold on WhatsApp
+                </a>
                 <button type="button" className="btn ghost" onClick={onOpenOwner}>
                   Owner Console
                 </button>

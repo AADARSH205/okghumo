@@ -13,6 +13,8 @@ import {
 } from 'lucide-react';
 import { api, API_BASE, DashboardState, TriageItem } from '../api';
 import ImpactCalculator from './ImpactCalculator';
+import { WhatsAppIcon } from './WhatsAppFloat';
+import { buildWhatsAppUrl } from '../utils/whatsapp';
 
 type CommandTab = 'operations' | 'gaps' | 'claims' | 'calculator';
 
@@ -138,6 +140,26 @@ export default function CommandCenter() {
       if (selectedLead) await openCustomer(triage.lead_id);
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : 'Action blocked');
+    }
+  };
+
+  const handleWhatsAppDispatch = async (triage: TriageItem) => {
+    if (!token) return;
+    setErrorMsg(null);
+    const defaultNote = `Hi ${triage.customer_name}, OkGhumo Base Camp follow-up regarding ${triage.requested_activity}: ${triage.what_remains_unresolved || 'we are ready to assist you.'}`;
+    try {
+      const res = await api.sendOwnerWhatsApp(token, {
+        triage_id: triage.triage_id,
+        lead_id: triage.lead_id,
+        to_phone: triage.customer_phone,
+        text: defaultNote,
+        template_name: 'operator_followup',
+      });
+      setBusyMsg(`DNC-safe WhatsApp follow-up dispatched to ${triage.customer_name} (${res.to_phone}).`);
+      await fetchState();
+      if (selectedLead) await openCustomer(triage.lead_id);
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : 'WhatsApp dispatch failed');
     }
   };
 
@@ -678,6 +700,16 @@ export default function CommandCenter() {
                       </button>
                       <button
                         type="button"
+                        onClick={() => handleWhatsAppDispatch(t)}
+                        className="chip text-xs inline-flex items-center gap-1"
+                        style={{ borderColor: '#1f7a4c', color: '#1f7a4c' }}
+                        data-testid={`triage-whatsapp-${t.triage_id}`}
+                      >
+                        <WhatsAppIcon className="w-3 h-3" />
+                        Send WhatsApp (DNC-Safe)
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => handleOutbound(t, 'REACHED')}
                         className="chip text-xs"
                       >
@@ -725,8 +757,22 @@ export default function CommandCenter() {
                       )}
                     </div>
 
-                    <div className="text-xs muted">
-                      {String(lead.phone)} · Lang: {String(lead.preferred_lang)}
+                    <div className="flex items-center justify-between gap-2 text-xs muted">
+                      <span>
+                        {String(lead.phone)} · Lang: {String(lead.preferred_lang)}
+                      </span>
+                      <a
+                        href={buildWhatsAppUrl(
+                          `Hi ${String(lead.name)}, OkGhumo Base Camp reaching out regarding your Rishikesh inquiry.`,
+                          String(lead.phone)
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="pill ok"
+                      >
+                        <WhatsAppIcon className="w-3 h-3" />
+                        Open Chat
+                      </a>
                     </div>
 
                     <div className="note text-xs">{String(lead.rolling_profile || '')}</div>

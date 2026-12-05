@@ -40,6 +40,17 @@ class Settings(BaseSettings):
     bolna_webhook_secret: str = "okghumo-dev-bolna-webhook-secret-2026"
     bolna_base_url: str = "https://api.bolna.ai"
 
+    whatsapp_business_number: str = "+919876543210"
+    whatsapp_provider: str = "SIMULATED"  # SIMULATED | META | TWILIO
+    whatsapp_verify_token: str = "okghumo-dev-whatsapp-verify-2026"
+    whatsapp_webhook_secret: str = "okghumo-dev-whatsapp-webhook-secret-2026"
+    whatsapp_access_token: str = ""
+    whatsapp_phone_number_id: str = ""
+    whatsapp_graph_api_version: str = "v21.0"
+    twilio_account_sid: str = ""
+    twilio_auth_token: str = ""
+    twilio_whatsapp_from: str = "whatsapp:+14155238886"
+
     @property
     def cors_origin_list(self) -> List[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
@@ -47,6 +58,18 @@ class Settings(BaseSettings):
     @property
     def bolna_configured(self) -> bool:
         return bool(self.bolna_api_key.strip() and self.bolna_agent_id.strip())
+
+    @property
+    def whatsapp_meta_configured(self) -> bool:
+        return bool(self.whatsapp_access_token.strip() and self.whatsapp_phone_number_id.strip())
+
+    @property
+    def whatsapp_twilio_configured(self) -> bool:
+        return bool(self.twilio_account_sid.strip() and self.twilio_auth_token.strip())
+
+    @property
+    def whatsapp_configured(self) -> bool:
+        return self.whatsapp_meta_configured or self.whatsapp_twilio_configured
 
     @property
     def llm_configured(self) -> bool:

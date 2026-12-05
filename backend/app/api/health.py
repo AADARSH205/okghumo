@@ -13,6 +13,12 @@ async def health_ready():
     voice_mode = "LIVE" if (settings.app_mode.upper() == "LIVE" and settings.bolna_configured) else (
         "SIMULATED" if not settings.bolna_configured else "LIVE"
     )
+    wa_provider = (
+        "META"
+        if settings.whatsapp_meta_configured
+        else ("TWILIO" if settings.whatsapp_twilio_configured else "SIMULATED")
+    )
+    wa_mode = "LIVE" if (settings.app_mode.upper() == "LIVE" and settings.whatsapp_configured) else "SIMULATED"
     return {
         "status": "ready" if db_ok else "degraded",
         "backend": {"status": "ok", "mode": settings.app_mode},
@@ -21,6 +27,12 @@ async def health_ready():
             "configured": settings.bolna_configured,
             "mode": voice_mode,
             "status": "ok" if settings.bolna_configured else "not_configured",
+        },
+        "whatsapp": {
+            "configured": settings.whatsapp_configured,
+            "provider": wa_provider,
+            "mode": wa_mode,
+            "business_number": settings.whatsapp_business_number,
         },
         "llm": {
             "gemini_configured": bool(settings.gemini_api_key.strip()),

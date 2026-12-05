@@ -127,6 +127,10 @@ class MongoManager:
         await db.voice_events.create_indexes([
             IndexModel([("call_id", ASCENDING), ("event_id", ASCENDING)], unique=True),
         ])
+        await db.whatsapp_events.create_indexes([
+            IndexModel([("operator_id", ASCENDING), ("message_id", ASCENDING)], unique=True),
+            IndexModel([("operator_id", ASCENDING), ("from_phone", ASCENDING), ("created_at", DESCENDING)]),
+        ])
 
 
 mongo = MongoManager()

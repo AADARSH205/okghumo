@@ -17,6 +17,15 @@ All endpoints are served under `/api` on `http://127.0.0.1:8000`.
 - `POST /api/voice/session` — Body: `{"phone", "name", "consent_given", "consent_lang"}` → 200 or 403 if `consent_given=false`.
 - `POST /api/webhooks/voice` — Header: `X-Webhook-Secret` / `X-API-Key` / Bearer; idempotent on `(call_id, event_id)`, routes `call.turn` through shared orchestrator.
 
+## WhatsApp Business Channel & Webhooks
+
+- `GET /api/whatsapp/readiness` — Returns `mode` (`LIVE` | `CONFIGURED` | `SIMULATED`), `provider` (`META` | `TWILIO` | `SIMULATED`), `business_number`, `wa_me_base`, and `dnc_safe_channel: true`.
+- `POST /api/whatsapp/inbound` — Body: `{"from_phone", "profile_name", "text", "message_id"}` → Routes inbound WhatsApp messages idempotently through the shared AI Receptionist orchestrator.
+- `GET /api/webhooks/whatsapp` — Meta WhatsApp Cloud API verification challenge (`hub.mode`, `hub.verify_token`, `hub.challenge`).
+- `POST /api/webhooks/whatsapp` — Meta WhatsApp Cloud API signed webhook (`X-Hub-Signature-256` HMAC-SHA256 or `X-Webhook-Secret`).
+- `POST /api/webhooks/whatsapp/twilio` — Twilio WhatsApp webhook returning TwiML XML `<Response><Message>...</Message></Response>`.
+- `POST /api/whatsapp/send` — Owner Bearer required; DNC-safe outbound WhatsApp follow-up from the Saturday Command Center (resolves triage item and logs `WHATSAPP_DISPATCH`).
+
 ## Authoritative Tools (`X-API-Key` or Owner Bearer)
 
 - `POST /api/tools/availability` — Authoritative slot availability after sweeping expired holds.

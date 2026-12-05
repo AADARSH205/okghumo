@@ -467,3 +467,20 @@ class VoiceWebhookRequest(BaseModel):
     consent_given: Optional[bool] = None
     sequence_num: int = 0
     timestamp: Optional[datetime] = None
+
+
+class WhatsAppInboundRequest(BaseModel):
+    message_id: Optional[str] = None
+    from_phone: str = Field(min_length=4, max_length=32)
+    profile_name: str = "WhatsApp Guest"
+    text: str = Field(min_length=1, max_length=2000)
+    operator_id: Optional[str] = None
+    send_reply: bool = False
+
+
+class WhatsAppOutboundRequest(BaseModel):
+    lead_id: Optional[str] = None
+    triage_id: Optional[str] = None
+    to_phone: Optional[str] = None
+    text: str = Field(min_length=1, max_length=2000)
+    template_name: Optional[str] = None

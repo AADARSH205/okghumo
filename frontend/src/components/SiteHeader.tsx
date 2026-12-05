@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react';
 import type { HealthReady } from '../api';
 import { LogoMark } from './TopographySvg';
+import { WhatsAppIcon } from './WhatsAppFloat';
+import { buildWhatsAppUrl, formatWhatsAppDisplay } from '../utils/whatsapp';
 
 export type AppView = 'customer' | 'owner';
 
@@ -9,6 +11,7 @@ export interface SiteHeaderProps {
   onSwitchView: (next: AppView) => void;
   health: HealthReady | null;
   onHoldClick: () => void;
+  businessNumber?: string | null;
 }
 
 interface MegaExpeditionCard {
@@ -123,6 +126,7 @@ export default function SiteHeader({
   onSwitchView,
   health,
   onHoldClick,
+  businessNumber,
 }: SiteHeaderProps) {
   const [compact, setCompact] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -315,6 +319,21 @@ export default function SiteHeader({
               </span>
             )}
 
+            <a
+              href={buildWhatsAppUrl(
+                'Hi OkGhumo! Please help me check live Saturday river rafting or bungee slots.',
+                businessNumber
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="icon-btn wa-row-btn"
+              data-testid="nav-whatsapp"
+              aria-label="Chat on WhatsApp"
+              title="Chat with OkGhumo on WhatsApp"
+            >
+              <WhatsAppIcon className="w-4 h-4" />
+            </a>
+
             <button
               type="button"
               className="icon-btn"
@@ -478,6 +497,19 @@ export default function SiteHeader({
               {item.label} <small>{item.count}</small>
             </a>
           ))}
+          <a
+            href={buildWhatsAppUrl(
+              'Hi OkGhumo Base Camp! Checking live Saturday rafting & bungee availability.',
+              businessNumber
+            )}
+            target="_blank"
+            rel="noopener noreferrer"
+            data-testid="m-nav-whatsapp"
+            tabIndex={mobileOpen ? 0 : -1}
+            onClick={() => setMobileOpen(false)}
+          >
+            WhatsApp Desk <small>24×7 AI</small>
+          </a>
           <button
             type="button"
             data-testid="m-nav-owner"
@@ -505,10 +537,22 @@ export default function SiteHeader({
           ))}
         </div>
 
-        <p style={{ marginTop: 24, opacity: 0.75, fontSize: 14 }}>
+        <p style={{ marginTop: 24, opacity: 0.8, fontSize: 14 }}>
           Base camp dispatch:{' '}
           <a href="tel:+911355550147" className="link-u">
             +91 135 555 0147
+          </a>
+          {' · '}
+          <a
+            href={buildWhatsAppUrl(
+              'Hi OkGhumo Base Camp! Need assistance with our Rishikesh trip.',
+              businessNumber
+            )}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="link-u"
+          >
+            WhatsApp {formatWhatsAppDisplay(businessNumber)}
           </a>
         </p>
       </div>

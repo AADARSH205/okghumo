@@ -6,17 +6,21 @@ import {
 } from '../data/okghumoEditorial';
 import { useScrollProgress } from '../hooks/useMotionPrimitives';
 import { Compass, Contours, Graticule, smoothPath } from './TopographySvg';
+import { WhatsAppIcon } from './WhatsAppFloat';
+import { buildWhatsAppUrl } from '../utils/whatsapp';
 
 export interface HeroMapSectionProps {
   openSeatsCount: number;
   onAskReceptionist: () => void;
   onOpenOwner: () => void;
+  businessNumber?: string | null;
 }
 
 export default function HeroMapSection({
   openSeatsCount,
   onAskReceptionist,
   onOpenOwner,
+  businessNumber,
 }: HeroMapSectionProps) {
   const heroRef = useRef<HTMLElement>(null);
   const progress = useScrollProgress(heroRef);
@@ -105,6 +109,19 @@ export default function HeroMapSection({
               <button type="button" className="btn sun" onClick={onAskReceptionist}>
                 Ask AI Receptionist <span className="arrow" aria-hidden="true">→</span>
               </button>
+              <a
+                href={buildWhatsAppUrl(
+                  'Hi OkGhumo! I want to check Saturday 16km Shivpuri rafting & 83m bungee seats in Rishikesh.',
+                  businessNumber
+                )}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn wa"
+                data-testid="hero-whatsapp"
+              >
+                <WhatsAppIcon className="w-4 h-4" />
+                WhatsApp Desk
+              </a>
               <button type="button" className="btn ghost" onClick={onOpenOwner}>
                 Open Owner Console
               </button>

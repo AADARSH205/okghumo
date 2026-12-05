@@ -1,9 +1,12 @@
 import { useState, type FormEvent } from 'react';
 import type { AppView } from './SiteHeader';
+import { WhatsAppIcon } from './WhatsAppFloat';
+import { buildWhatsAppUrl, formatWhatsAppDisplay } from '../utils/whatsapp';
 
 export interface SiteFooterProps {
   onSwitchView: (next: AppView) => void;
   onSelectPrompt: (prompt: string) => void;
+  businessNumber?: string | null;
 }
 
 const FOOTER_STAMPS = [
@@ -48,7 +51,7 @@ const FOOTER_STAMPS = [
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
 const PHONE_PATTERN = /^\+?\d[\d\s-]{8,14}$/;
 
-export default function SiteFooter({ onSwitchView, onSelectPrompt }: SiteFooterProps) {
+export default function SiteFooter({ onSwitchView, onSelectPrompt, businessNumber }: SiteFooterProps) {
   const [contact, setContact] = useState('');
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -62,9 +65,12 @@ export default function SiteFooter({ onSwitchView, onSelectPrompt }: SiteFooterP
       });
       return;
     }
+    const isPhone = PHONE_PATTERN.test(trimmed);
     setStatusMsg({
       ok: true,
-      text: `Dispatch alert saved for ${trimmed}. You'll hear when Saturday seats open.`,
+      text: isPhone
+        ? `WhatsApp dispatch alert saved for ${trimmed}. You'll get DNC-safe Saturday slot updates.`
+        : `Dispatch alert saved for ${trimmed}. You'll hear when Saturday seats open.`,
     });
     setContact('');
   };
@@ -188,6 +194,19 @@ export default function SiteFooter({ onSwitchView, onSelectPrompt }: SiteFooterP
             </p>
             <a href="tel:+911355550147" data-testid="footer-phone" style={{ marginTop: 10 }}>
               +91 135 555 0147
+            </a>
+            <a
+              href={buildWhatsAppUrl(
+                'Hi OkGhumo Base Camp! I would like to check Saturday slots and Tapovan reporting info.',
+                businessNumber
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="footer-whatsapp"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#9fd3b6' }}
+            >
+              <WhatsAppIcon className="w-4 h-4" />
+              WhatsApp: {formatWhatsAppDisplay(businessNumber)}
             </a>
             <a href="mailto:hello@okghumo.in">hello@okghumo.in</a>
           </div>
