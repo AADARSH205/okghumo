@@ -28,7 +28,10 @@ logger = get_logger("okghumo.main")
 
 
 RATE_LIMITS = {
-    "/api/auth/login": (10, 60),
+    # A short burst of successful owner sign-ins is normal during page reloads
+    # and operations handovers; keep credential-stuffing resistance without
+    # locking a legitimate operator out of the console.
+    "/api/auth/login": (60, 60),
     "/api/voice/session": (20, 60),
     "/api/whatsapp/inbound": (20, 60),
     "/api/mcp": (60, 60),
