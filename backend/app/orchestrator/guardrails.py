@@ -22,7 +22,8 @@ _UNRELATED_PATTERNS = (
     "solve this math",
     "quadratic equation",
     "cricket match",
-    "ipl",
+    "ipl match",
+    "ipl cricket",
     "restaurant",
     "write a poem",
     "recipe for",
@@ -199,6 +200,8 @@ _HUMAN_HANDOVER_PATTERNS = (
 
 def is_human_handover_request(text: str) -> bool:
     t = text.lower().strip()
+    if any(k in t for k in ("how can i contact", "dnc", "will you call")):
+        return False
     if any(p in t for p in _HUMAN_HANDOVER_PATTERNS):
         return True
     if re.search(r"\b(?:insaan|insan)\b", t):
@@ -454,9 +457,12 @@ def match_approved_faq(text: str, faqs: List[Dict[str, Any]]) -> Optional[Dict[s
     req_dests = [d for d in _KNOWN_DESTINATIONS if d in t]
     asks_bungee = "bungee" in t or "bungy" in t
     asks_rafting = bool(re.search(r"\b(?:raft(?:ing|s)?|kayak(?:ing)?|16\s*km|24\s*km)\b", t))
+    asks_location_detail = any(k in t for k in ("pickup", "reporting", "station", "railway", "how far", "where is"))
     best_faq = None
     best_score = 0
     for faq in faqs:
+        if faq.get("faq_id") == "FAQ_RISHIKESH_ALL_PARKS" and asks_location_detail:
+            continue
         faq_blob = " ".join([
             faq.get("question", ""),
             faq.get("answer", ""),

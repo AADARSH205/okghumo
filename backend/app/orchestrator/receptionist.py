@@ -247,25 +247,32 @@ class ConversationOrchestrator:
             return format_availability_reply(avail, extracted_size, lang, max_show=3)
 
         has_avail_intent = (
-            any(
-                k in t_lower
-                for k in (
-                    "avail", "slot", "seat", "saturday", "sunday", "time", "open", "schedule",
-                    "khali", "shanivar", "ravivar", "subah", "shaam", "dopahar",
-                    "शनिवार", "रविवार", "उपलब्ध", "सीटें", "सुबह", "शाम", "दोपहर", "स्लॉट",
+            (
+                any(
+                    k in t_lower
+                    for k in (
+                        "avail", "slot", "seat", "saturday", "sunday", "time", "open", "schedule",
+                        "khali", "shanivar", "ravivar", "subah", "shaam", "dopahar",
+                        "शनिवार", "रविवार", "उपलब्ध", "सीटें", "सुबह", "शाम", "दोपहर", "स्लॉट",
+                    )
                 )
+                or extracted_size is not None
             )
-            or extracted_size is not None
+            and not (explicit_dest and explicit_dest != "Rishikesh")
+            and not any(k in t_lower for k in ("july", "august", "september", "monsoon"))
         )
         is_info_question = any(
             k in t_lower
             for k in (
                 "how early", "reporting", "reschedule", "cancel", "refund", "discount", "student",
                 "swim", "swimming", "wear", "bring", "distance", "stretch", "how long", "duration",
-                "expire", "expires", "included", "inclusion", "what is in", "price", "cost",
+                "expire", "expires", "included", "inclusion", "excluded", "what is in", "price", "cost",
                 "how much", "kitna", "kitne", "kiraya", "chhoot", "tairna", "pahanna",
                 "किराया", "कीमत", "तैरना", "छूट", "नियम", "कब", "कितने बजे",
                 "minimum age", "weight limit", "what happens", "tell me about", "guardian", "parent", "consent",
+                "july", "august", "september", "monsoon", "upfront", "full amount", "free or paid",
+                "pehen", "kapde", "kitni der", "railway station", "how far", "minute pehle",
+                "whatsapp", "dnc", "contact", "human support",
             )
         ) or ("do you have" in t_lower and not has_avail_intent)
         is_unverified_detail = any(
@@ -389,8 +396,9 @@ class ConversationOrchestrator:
             or any(k in t_lower for k in ("compare", "difference", " vs ", "cheaper", "cheapest", "best option", "tulna", "behtar", "sasta", "अंतर", "सस्ता"))
             or (
                 explicit_dest is not None
-                and explicit_activity is None
-                and not any(k in t_lower for k in ("avail", "slot", "seat", "hold", "book", "khali", "उपलब्ध", "सीटें"))
+                and (explicit_activity is None or explicit_dest != "Rishikesh")
+                and (not has_avail_intent or explicit_dest != "Rishikesh")
+                and not any(k in t_lower for k in ("slot", "seat", "hold", "book"))
             )
         ):
             res = await executor.execute(
@@ -485,17 +493,7 @@ class ConversationOrchestrator:
             executor.action_result["kb_chunks"] = [c["id"] for c in kb_chunks]
             return format_kb_chunk(kb_chunks[0], lang)
 
-        if (
-            any(
-                k in t_lower
-                for k in (
-                    "avail", "slot", "seat", "saturday", "sunday", "time", "open", "schedule",
-                    "khali", "shanivar", "ravivar", "subah", "shaam", "dopahar",
-                    "शनिवार", "रविवार", "उपलब्ध", "सीटें", "सुबह", "शाम", "दोपहर", "स्लॉट",
-                )
-            )
-            or extracted_size is not None
-        ):
+        if has_avail_intent:
             avail = await executor.execute(
                 "check_availability", {"activity_id": activity_id, "party_size": party_size}
             )
