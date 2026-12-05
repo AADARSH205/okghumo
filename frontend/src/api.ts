@@ -308,6 +308,8 @@ export interface SupportMessageItem {
   sender_type: 'user' | 'assistant' | 'admin';
   tools_used?: string[];
   hold_info?: Record<string, unknown> | null;
+  client_msg_id?: string | null;
+  reply_to_client_msg_id?: string | null;
   read_at: string | null;
   created_at: string;
 }
@@ -367,7 +369,16 @@ async function req<T>(url: string, options: RequestInit = {}): Promise<T> {
       ...(options.headers || {}),
     },
   });
-  const data = await res.json().catch(() => ({}));
+  if (res.status === 204) {
+    return {} as T;
+  }
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new Error(`Unexpected response type (${res.status})`);
+  }
+  const data = await res.json().catch(() => {
+    throw new Error(`Invalid JSON response (${res.status})`);
+  });
   if (!res.ok) {
     throw new Error(data.detail || data.message || `Request failed (${res.status})`);
   }

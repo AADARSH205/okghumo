@@ -224,8 +224,6 @@ def extract_activity_id(text: str, default_id: Optional[str] = None) -> Optional
 
 def extract_slot_id(text: str, activity_id: Optional[str]) -> Optional[str]:
     t = text.lower()
-    if activity_id == "ACT_BUNGEE_83M":
-        return "SLOT_BUNGEE_1130"
     if "9:00" in t or "9 am" in t or "09:00" in t or "9am" in t:
         return "SLOT_RAFT_SUN_0900" if "sun" in t else "SLOT_RAFT_0900"
     if "10:30" in t or "10.30" in t:
@@ -236,6 +234,8 @@ def extract_slot_id(text: str, activity_id: Optional[str]) -> Optional[str]:
         return "SLOT_RAFT_1500"
     if "4:30" in t or "4.30" in t or "16:30" in t:
         return "SLOT_RAFT_1630"
+    if activity_id == "ACT_BUNGEE_83M" or "bungee" in t or "bungy" in t or "11:30" in t:
+        return "SLOT_BUNGEE_1130"
     return None
 
 
@@ -255,21 +255,46 @@ def detect_medical_flags(text: str) -> List[str]:
     return flags
 
 
+_FAQ_STOPWORDS = {
+    "do", "you", "is", "are", "the", "for", "a", "an", "in", "to", "how", "what", "which",
+    "where", "when", "can", "we", "and", "or", "of", "with", "from", "on", "at", "by",
+    "price", "cost", "fee", "charges", "rates", "minimum", "maximum", "min", "max", "limit",
+    "weight", "age", "info", "details", "about", "available", "availability", "tell", "me",
+    "please", "any", "have", "has", "get", "there", "this", "that", "much", "many",
+}
+
+_KNOWN_DESTINATIONS = (
+    "rishikesh", "mussoorie", "kanatal", "jaipur", "ranthambore", "jawai",
+    "tehri", "jim corbett", "corbett", "goa", "manali", "mount abu", "bir billing",
+)
+
+
 def match_approved_faq(text: str, faqs: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     t = text.lower()
     t_words = set(re.findall(r"[a-z0-9]+", t))
+    req_dests = [d for d in _KNOWN_DESTINATIONS if d in t]
+    asks_bungee = "bungee" in t or "bungy" in t
     best_faq = None
     best_score = 0
     for faq in faqs:
+        faq_blob = " ".join([
+            faq.get("question", ""),
+            faq.get("answer", ""),
+            " ".join(faq.get("keywords", [])),
+        ]).lower()
+        # Never return an FAQ for a different destination when the user named a specific one.
+        if req_dests and not any(d in faq_blob for d in req_dests):
+            if any(d in faq_blob for d in _KNOWN_DESTINATIONS):
+                continue
+        if asks_bungee and "skydive" in faq_blob and "bungee" not in faq_blob and "bungy" not in faq_blob:
+            continue
+
         score = 0
         for kw in faq.get("keywords", []):
             if kw.lower() in t:
                 score += 2
         q_words = set(re.findall(r"[a-z0-9]+", faq.get("question", "").lower()))
-        overlap = len(
-            (t_words & q_words)
-            - {"do", "you", "is", "are", "the", "for", "a", "in", "to", "how", "what", "can", "we"}
-        )
+        overlap = len((t_words & q_words) - _FAQ_STOPWORDS)
         score += overlap
         if score > best_score and score >= 2:
             best_score = score

@@ -865,7 +865,7 @@ async def reset_and_seed_demo_data() -> Dict[str, Any]:
             "faq_id": "FAQ_RISHIKESH_ALL_PARKS",
             "question": "What other bungee heights, zipline, paramotoring, yoga, and bike rentals do you have in Rishikesh?",
             "answer": "Rishikesh offers 160 experiences: Maa Ganga 219m India's Highest Bungy (INR 5,800, Rooftop INR 7,000), Himalayan Bungee 117m (INR 4,600 with video / 111m Freestyle INR 3,600 / 113m Giant Swing INR 1,700), Jumpin Heights 83m OG Bungee (INR 4,300) & Flying Fox (INR 2,300), Splash Bungy 109m (INR 3,500), Thrill Factory 55m Splash Bungee (INR 2,500) & 54m Freestyle (INR 2,000), 800m Zipline Over Ganga (INR 1,900), Paramotoring (from INR 2,799), HAP Go-Kart & Paintball (INR 800), Aerial Yoga (INR 1,000), Triveni Ghat Ganga Aarti (INR 500), and Scooty/Royal Enfield rentals (INR 500 - INR 1,600). Pay only 10% to book!",
-            "keywords": ["maa ganga", "219m", "117m", "109m", "splash", "thrill factory", "zipline", "paramotoring", "aerial yoga", "ganga aarti", "bike rental", "activa", "enfield", "go kart", "paintball", "10%"],
+            "keywords": ["rishikesh", "83m", "bungee", "bungy", "maa ganga", "219m", "117m", "109m", "splash", "thrill factory", "zipline", "paramotoring", "aerial yoga", "ganga aarti", "bike rental", "activa", "enfield", "go kart", "paintball", "10%"],
             "approver": "owner",
             "version": 1,
             "status": "APPROVED",

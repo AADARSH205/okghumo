@@ -27,6 +27,8 @@ def _serialize_message(doc: Dict[str, Any]) -> Dict[str, Any]:
         "sender_type": doc["sender_type"],  # user | assistant | admin
         "tools_used": doc.get("tools_used", []),
         "hold_info": doc.get("hold_info"),
+        "client_msg_id": doc.get("client_msg_id"),
+        "reply_to_client_msg_id": doc.get("reply_to_client_msg_id"),
         "read_at": _iso(doc.get("read_at")),
         "created_at": _iso(doc.get("created_at")) or datetime.now(timezone.utc).isoformat(),
     }
@@ -257,6 +259,7 @@ class SupportChatService:
                 "message_id": f"SMSG_{uuid.uuid4().hex[:12].upper()}",
                 "chat_id": chat_id,
                 "client_msg_id": f"ai_{uuid.uuid4().hex[:10]}",
+                "reply_to_client_msg_id": user_msg["client_msg_id"],
                 "content": (
                     "I have alerted our live Base Camp operator in the Saturday Command Center! "
                     "An admin can reply right here in real time, or you can tap WhatsApp (+91 85118 38237) for instant call/chat."
@@ -291,6 +294,7 @@ class SupportChatService:
                 "message_id": f"SMSG_{uuid.uuid4().hex[:12].upper()}",
                 "chat_id": chat_id,
                 "client_msg_id": f"ai_{uuid.uuid4().hex[:10]}",
+                "reply_to_client_msg_id": user_msg["client_msg_id"],
                 "content": orch["reply"],
                 "sender_type": "assistant",
                 "tools_used": orch.get("tools_used", []),

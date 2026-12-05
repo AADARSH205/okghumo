@@ -84,6 +84,8 @@ export default function LiveChatWidget({
 
   const wsRef = useRef<WebSocket | null>(null);
   const seenIdsRef = useRef<Set<string>>(new Set(['welcome_local']));
+  const pendingClientMsgIdsRef = useRef<Set<string>>(new Set());
+  const messagesRef = useRef<SupportMessageItem[]>(messages);
   const endRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
@@ -150,6 +152,14 @@ export default function LiveChatWidget({
           if (data.type === 'new_message' && data.message?.id) {
             const incoming: SupportMessageItem = data.message;
             if (seenIdsRef.current.has(incoming.id)) return;
+            if (incoming.client_msg_id && pendingClientMsgIdsRef.current.has(incoming.client_msg_id)) {
+              seenIdsRef.current.add(incoming.id);
+              return;
+            }
+            if (incoming.reply_to_client_msg_id && pendingClientMsgIdsRef.current.has(incoming.reply_to_client_msg_id)) {
+              seenIdsRef.current.add(incoming.id);
+              return;
+            }
             seenIdsRef.current.add(incoming.id);
             setMessages((prev) => [...prev, incoming]);
           }
@@ -199,6 +209,39 @@ export default function LiveChatWidget({
     }
   }, [isOpen]);
 
+  // Keep messagesRef synced and stop voice recognition if widget closes or unmounts
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
+    if (!isOpen && listening && recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // ignore
+      }
+      setListening(false);
+    }
+  }, [isOpen, listening]);
+
+  useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // ignore
+      }
+      try {
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          window.speechSynthesis.cancel();
+        }
+      } catch {
+        // ignore
+      }
+    };
+  }, []);
+
   // Auto-scroll on new messages or when returning to Web Chat tab
   useEffect(() => {
     if (isOpen && activeTab === 'chat' && typeof endRef.current?.scrollIntoView === 'function') {
@@ -225,8 +268,18 @@ export default function LiveChatWidget({
     (text: string) => {
       try {
         if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+        const cleanText = text
+          .replace(/https?:\/\/\S+/g, '')
+          .replace(/[*_`#>]/g, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+        if (!cleanText) return;
         window.speechSynthesis.cancel();
-        const utter = new SpeechSynthesisUtterance(text);
+        if (window.speechSynthesis.paused) {
+          window.speechSynthesis.resume();
+        }
+        const utter = new SpeechSynthesisUtterance(cleanText);
+        utter.lang = 'en-IN';
         utter.rate = 1.02;
         utter.onstart = () => setSpeaking(true);
         utter.onend = () => setSpeaking(false);
@@ -274,6 +327,7 @@ export default function LiveChatWidget({
           userMsgId = `u_${clientMsgId}`;
           streamMsgId = `s_${clientMsgId}`;
           const nowIso = new Date().toISOString();
+          pendingClientMsgIdsRef.current.add(clientMsgId);
           seenIdsRef.current.add(userMsgId);
           seenIdsRef.current.add(streamMsgId);
           if (!overrideText) setInput('');
@@ -285,97 +339,127 @@ export default function LiveChatWidget({
             { id: streamMsgId, content: '', sender_type: 'assistant', tools_used: [], read_at: nowIso, created_at: nowIso },
           ]);
 
-          const resp = await fetch(`${API_BASE}/api/support_chat/${encodeURIComponent(chatId)}/messages/stream`, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'X-Chat-Token': chatToken,
-            },
-            body: JSON.stringify({ content, client_msg_id: clientMsgId }),
-            signal: controller.signal,
-          });
+          let streamSucceeded = false;
+          try {
+            const resp = await fetch(`${API_BASE}/api/support_chat/${encodeURIComponent(chatId)}/messages/stream`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Chat-Token': chatToken,
+              },
+              body: JSON.stringify({ content, client_msg_id: clientMsgId }),
+              signal: controller.signal,
+            });
 
-          if (resp.ok && resp.body) {
-            const reader = resp.body.getReader();
-            const decoder = new TextDecoder();
-            let accumulated = '';
-            let buffer = '';
-            let gotDone = false;
-            while (true) {
-              const { value, done } = await reader.read();
-              if (done) break;
-              buffer += decoder.decode(value, { stream: true });
-              const lines = buffer.split('\n');
-              buffer = lines.pop() ?? '';
-              for (const line of lines) {
-                if (!line.startsWith('data: ')) continue;
-                let payload: {
-                  type?: string;
-                  text?: string;
-                  result?: {
-                    reply?: string;
-                    tools_used?: string[];
-                    action_result?: { hold?: Record<string, unknown> };
-                    user_message_id?: string;
-                    assistant_message_id?: string;
+            if (resp.ok && resp.body) {
+              const reader = resp.body.getReader();
+              const decoder = new TextDecoder();
+              let accumulated = '';
+              let buffer = '';
+              let gotDone = false;
+              while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                buffer += decoder.decode(value, { stream: true });
+                const lines = buffer.split('\n');
+                buffer = lines.pop() ?? '';
+                for (const line of lines) {
+                  if (!line.startsWith('data: ')) continue;
+                  let payload: {
+                    type?: string;
+                    text?: string;
+                    result?: {
+                      reply?: string;
+                      tools_used?: string[];
+                      action_result?: { hold?: Record<string, unknown> };
+                      user_message_id?: string;
+                      assistant_message_id?: string;
+                    };
                   };
-                };
-                try {
-                  payload = JSON.parse(line.slice(6));
-                } catch {
-                  continue;
-                }
-                if (payload.type === 'chunk' && payload.text) {
-                  accumulated += payload.text;
-                  setMessages((prev) =>
-                    prev.map((m) => (m.id === streamMsgId ? { ...m, content: accumulated } : m))
-                  );
-                } else if (payload.type === 'done' && payload.result) {
-                  gotDone = true;
-                  if (payload.result.user_message_id) seenIdsRef.current.add(payload.result.user_message_id);
-                  if (payload.result.assistant_message_id) seenIdsRef.current.add(payload.result.assistant_message_id);
-                  const finalText = payload.result.reply || accumulated;
-                  const hold = payload.result.action_result?.hold;
-                  setMessages((prev) =>
-                    prev.map((m) =>
-                      m.id === streamMsgId
-                        ? {
+                  try {
+                    payload = JSON.parse(line.slice(6));
+                  } catch {
+                    continue;
+                  }
+                  if (payload.type === 'chunk' && payload.text) {
+                    accumulated += payload.text;
+                    setMessages((prev) =>
+                      prev.map((m) => (m.id === streamMsgId ? { ...m, content: accumulated } : m))
+                    );
+                  } else if (payload.type === 'done' && payload.result) {
+                    gotDone = true;
+                    const realUserId = payload.result.user_message_id;
+                    const realAsstId = payload.result.assistant_message_id;
+                    if (realUserId) seenIdsRef.current.add(realUserId);
+                    if (realAsstId) seenIdsRef.current.add(realAsstId);
+                    const finalText = payload.result.reply || accumulated;
+                    const hold = payload.result.action_result?.hold;
+                    setMessages((prev) =>
+                      prev.map((m) => {
+                        if (m.id === userMsgId && realUserId) {
+                          return { ...m, id: realUserId };
+                        }
+                        if (m.id === streamMsgId) {
+                          return {
                             ...m,
+                            id: realAsstId || m.id,
                             content: finalText,
                             tools_used: payload.result?.tools_used || [],
                             hold_info: hold || null,
-                          }
-                        : m
-                    )
-                  );
-                  if (hold && hold.slot_id && hold.seats) {
-                    onHoldUpdate?.({ slotId: String(hold.slot_id), seatsDelta: Number(hold.seats) });
+                          };
+                        }
+                        return m;
+                      })
+                    );
+                    if (hold && hold.slot_id && hold.seats) {
+                      onHoldUpdate?.({ slotId: String(hold.slot_id), seatsDelta: Number(hold.seats) });
+                    }
+                    if (viaVoice && finalText) speakText(finalText);
                   }
-                  if (viaVoice && finalText) speakText(finalText);
                 }
               }
+              if (gotDone || accumulated.trim()) {
+                streamSucceeded = true;
+              }
             }
-            if (gotDone || accumulated.trim()) {
-              setSending(false);
-              return;
+          } catch (streamErr) {
+            if (streamErr instanceof DOMException && streamErr.name === 'AbortError') {
+              throw streamErr;
             }
-            throw new Error('Empty stream response');
+            // Fall through to non-streaming endpoint
           }
 
-          // Fallback to non-streaming endpoint if stream endpoint unavailable
+          if (streamSucceeded) {
+            setSending(false);
+            return;
+          }
+
+          // Fallback to non-streaming endpoint if stream endpoint unavailable or empty
           const res = await api.sendSupportChatMessage(chatId, chatToken, content, clientMsgId);
+          const realUserId = res.user_message?.id;
+          const realAsstId = res.assistant_message?.id;
+          if (realUserId) seenIdsRef.current.add(realUserId);
+          if (realAsstId) seenIdsRef.current.add(realAsstId);
           const finalReply = res.assistant_message?.content || '';
           setMessages((prev) =>
-            prev.map((m) =>
-              m.id === streamMsgId
-                ? {
+            prev
+              .map((m) => {
+                if (m.id === userMsgId && realUserId) {
+                  return { ...m, id: realUserId };
+                }
+                if (m.id === streamMsgId) {
+                  if (!res.assistant_message) return null;
+                  return {
                     ...m,
+                    id: realAsstId || m.id,
                     content: finalReply,
-                    tools_used: res.assistant_message?.tools_used || [],
-                    hold_info: res.assistant_message?.hold_info || null,
-                  }
-                : m
-            )
+                    tools_used: res.assistant_message.tools_used || [],
+                    hold_info: res.assistant_message.hold_info || null,
+                  };
+                }
+                return m;
+              })
+              .filter((m): m is SupportMessageItem => m !== null)
           );
           if (viaVoice && finalReply) speakText(finalReply);
           setSending(false);
@@ -392,7 +476,7 @@ export default function LiveChatWidget({
       // Grounded client-side concierge execution
       if (!overrideText) setInput('');
       const nowIso = new Date().toISOString();
-      const botEval = evaluateOfflineConcierge(content, messages);
+      const botEval = evaluateOfflineConcierge(content, messagesRef.current);
       const botMsg: SupportMessageItem = {
         id: optimisticAdded ? streamMsgId : `b_${clientMsgId}`,
         content: botEval.reply,
@@ -468,13 +552,20 @@ export default function LiveChatWidget({
     setVoiceStatus('Listening… speak now');
 
     let latestTranscript = '';
+    let hadError = false;
     rec.onresult = (e) => {
-      const lastIdx = e.results.length - 1;
-      latestTranscript = e.results[lastIdx]?.[0]?.transcript || '';
+      const parts: string[] = [];
+      for (let i = 0; i < e.results.length; i++) {
+        const seg = e.results[i]?.[0]?.transcript;
+        if (seg) parts.push(seg);
+      }
+      latestTranscript = parts.join(' ').trim();
       setInput(latestTranscript);
-      setVoiceStatus(`Heard: "${latestTranscript}"`);
+      setVoiceStatus(latestTranscript ? `Heard: "${latestTranscript}"` : 'Listening… speak now');
     };
     rec.onerror = (e) => {
+      hadError = true;
+      latestTranscript = '';
       setListening(false);
       setVoiceStatus(
         e.error === 'not-allowed'
@@ -484,7 +575,8 @@ export default function LiveChatWidget({
     };
     rec.onend = () => {
       setListening(false);
-      if (latestTranscript.trim()) {
+      if (!hadError && latestTranscript.trim()) {
+        setVoiceStatus(null);
         handleSend(latestTranscript.trim(), true);
       }
     };

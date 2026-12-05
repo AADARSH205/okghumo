@@ -56,6 +56,8 @@ class ConversationOrchestrator:
         age = extract_age(text)
         budget_max = extract_budget_max(text)
         extracted_slot = extract_slot_id(text, activity_id)
+        if explicit_activity is None and extracted_slot and extracted_slot.startswith("SLOT_RAFT_"):
+            activity_id = "ACT_RAFTING_16KM"
         slot_id = extracted_slot or active_intent.get("slot_id")
         awaiting_field = active_intent.get("awaiting_field")
         medical_flags = detect_medical_flags(text)
@@ -324,6 +326,8 @@ class ConversationOrchestrator:
         budget_max = extract_budget_max(text)
         response_depth = extract_response_depth(text)
         extracted_slot = extract_slot_id(text, activity_id)
+        if explicit_activity is None and extracted_slot and extracted_slot.startswith("SLOT_RAFT_"):
+            activity_id = "ACT_RAFTING_16KM"
         slot_id = extracted_slot or active_intent.get("slot_id")
 
         executor = AgentToolExecutor(
