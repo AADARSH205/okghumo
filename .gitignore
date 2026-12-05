@@ -12,14 +12,20 @@ frontend/.vite/
 
 # Environment & local secrets
 .env
+.env.*
+!.env.example
+!backend/.env.example
 backend/.env
 frontend/.env
 *.log
 
-# OS / Editor
+# OS / Editor / Tooling
 .DS_Store
 **/.DS_Store
 *.swp
 .idea/
+.agents/
+skills-lock.json
+*.tsbuildinfo
 __pycache__/
 *.pyc
