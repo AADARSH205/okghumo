@@ -795,18 +795,9 @@ export default function LiveChatWidget({
                       isUser ? 'user' : isAdmin ? 'admin' : 'assistant'
                     }`}
                   >
-                    <p className="whitespace-pre-wrap">{m.content}</p>
-
-                    {m.tools_used && m.tools_used.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {m.tools_used.map((t) => (
-                          <span key={t} className="pill ok !text-[10px] !py-0.5 !px-2">
-                            <CheckCircle2 className="w-2.5 h-2.5" />
-                            {t}
-                          </span>
-                        ))}
-                      </div>
-                    )}
+                    <p className="whitespace-pre-wrap">
+                      {m.content.replace(/\s*\(Approved FAQ:\s*[^)]+\)\s*/gi, '').trim()}
+                    </p>
 
                     {m.hold_info && Boolean(m.hold_info.hold_id) && (
                       <div className="mt-2 pt-2 border-t border-[var(--line)] flex items-center justify-between gap-2 text-[11px]">

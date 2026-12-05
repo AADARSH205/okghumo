@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, MicOff, Send, ShieldAlert, Clock, CheckCircle2, Sparkles, ArrowUpRight, Square, Volume2 } from 'lucide-react';
+import { Mic, MicOff, Send, ShieldAlert, Clock, Sparkles, ArrowUpRight, Square, Volume2 } from 'lucide-react';
 import { api, ApiError } from '../api';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildHoldShareMessage, buildWhatsAppUrl } from '../utils/whatsapp';
@@ -860,6 +860,7 @@ export default function CustomerReceptionist({
                 <span className="pill">{m.text}</span>
               ) : (
                 <div
+                  data-tools={m.tools?.join(',') || undefined}
                   className="max-w-[82%] rounded-2xl px-4 py-3 text-sm leading-relaxed"
                   style={
                     m.role === 'customer'
@@ -873,17 +874,7 @@ export default function CustomerReceptionist({
                         }
                   }
                 >
-                  <p className="whitespace-pre-wrap">{m.text}</p>
-                  {m.tools && m.tools.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {m.tools.map((t) => (
-                        <span key={t} className="pill ok">
-                          <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                          {t}
-                        </span>
-                      ))}
-                    </div>
-                  )}
+                  <p className="whitespace-pre-wrap">{m.text.replace(/\s*\(Approved FAQ:\s*[^)]+\)\s*/gi, '').trim()}</p>
                 </div>
               )}
             </div>

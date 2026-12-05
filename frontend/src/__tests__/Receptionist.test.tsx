@@ -158,7 +158,8 @@ describe('24x7 Hinglish & English Receptionist QA', () => {
     expect(
       await screen.findByText(/Maine aapke liye 4 seats hold kar di hain\./i)
     ).toBeInTheDocument();
-    expect(screen.getByText('validate_and_hold')).toBeInTheDocument();
+    expect(screen.queryByText('validate_and_hold')).not.toBeInTheDocument();
+    expect(document.querySelector('[data-tools="validate_and_hold"]')).toBeInTheDocument();
     expect(screen.getByText(/Temporary Hold: HOLD_SSE_99 \(4 seats, Not Confirmed\)/i)).toBeInTheDocument();
 
     const waCta = screen.getByTestId('send-hold-whatsapp');
@@ -216,7 +217,8 @@ describe('24x7 Hinglish & English Receptionist QA', () => {
     });
 
     expect(await screen.findByText('16 KM Rafting costs INR 1,000.')).toBeInTheDocument();
-    expect(screen.getByText('availability')).toBeInTheDocument();
+    expect(screen.queryByText('availability')).not.toBeInTheDocument();
+    expect(document.querySelector('[data-tools="availability"]')).toBeInTheDocument();
   });
 
   it('handles mid-stream SSE error frame cleanly without duplicate or orphaned assistant bubbles', async () => {
@@ -622,6 +624,7 @@ describe('24x7 Hinglish & English Receptionist QA', () => {
     expect(
       await screen.findByText(/16 KM River Rafting INR 1,000 per person hai/i)
     ).toBeInTheDocument();
-    expect(screen.getByText('availability')).toBeInTheDocument();
+    expect(screen.queryByText('availability')).not.toBeInTheDocument();
+    expect(document.querySelector('[data-tools="availability"]')).toBeInTheDocument();
   });
 });
