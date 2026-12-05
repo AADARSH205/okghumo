@@ -355,7 +355,7 @@ export default function SiteHeader({
                 onSwitchView('group-passport');
               }}
             >
-              Safety Passport
+              Passport
             </button>
           </nav>
 

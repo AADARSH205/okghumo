@@ -473,8 +473,8 @@
     border-radius: 999px;
     align-items: center;
     gap: 5px;
-    padding: 9px 9px;
-    font-size: 14px;
+    padding: 8px 7px;
+    font-size: 13.5px;
     font-weight: 500;
     white-space: nowrap;
     display: inline-flex;
@@ -533,7 +533,13 @@
     display: none;
   }
 
-  @media (max-width: 1220px) {
+  @media (max-width: 1480px) {
+    .hdr-cta .pill {
+      display: none;
+    }
+  }
+
+  @media (max-width: 1260px) {
     .nav,
     .hdr-cta .btn {
       display: none;
@@ -2507,7 +2513,7 @@
     gap: 6px;
     margin-bottom: 20px;
     display: flex;
-    overflow-x: auto;
+    flex-wrap: wrap;
   }
 
   .tabs button,
