@@ -1,0 +1,67 @@
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+from app.api.auth import router as auth_router
+from app.api.conversations import router as conversations_router
+from app.api.dashboard import router as dashboard_router
+from app.api.demo import router as demo_router
+from app.api.health import router as health_router
+from app.api.reschedules import router as reschedules_router
+from app.api.tools import router as tools_router
+from app.api.voice import router as voice_router
+from app.core.config import get_settings
+from app.core.logging import get_logger
+from app.db.mongo import mongo
+
+logger = get_logger("okghumo.main")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await mongo.connect()
+    yield
+    await mongo.close()
+
+
+def create_app() -> FastAPI:
+    settings = get_settings()
+    app = FastAPI(
+        title="OkGhumo AI Receptionist & Saturday Command Center",
+        version="1.0.0",
+        lifespan=lifespan,
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origin_list,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(request: Request, exc: Exception):
+        logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error": "internal_server_error",
+                "message": "Unable to process request right now. Please try again or contact the operator.",
+            },
+        )
+
+    app.include_router(health_router)
+    app.include_router(auth_router)
+    app.include_router(demo_router)
+    app.include_router(tools_router)
+    app.include_router(conversations_router)
+    app.include_router(dashboard_router)
+    app.include_router(voice_router)
+    app.include_router(reschedules_router)
+    return app
+
+
+app = create_app()

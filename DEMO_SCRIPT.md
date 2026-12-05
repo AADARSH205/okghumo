@@ -1,0 +1,12 @@
+# OkGhumo — 8-Minute Demo Script (Exact Timing: 0:00 – 8:00)
+
+| Time | Moment | Caller / Screen | Presenter Action & Suggested Input | Expected Outcome & Business Value |
+|---|---|---|---|---|
+| **0:00–0:45** | **1. Reset** | Saturday Command Center → DemoBar | Sign in (`owner` / `okghumo-demo-pass`) and click **Reset Demo State**. | Restores deterministic Saturday slots (`SLOT_RAFT_1030` = 9 avail, `SLOT_RAFT_1300` = 3 avail, `SLOT_RAFT_1500` = 11 confirmed). |
+| **0:45–1:45** | **2. New Hold** | Customer AI Receptionist → Simulator | Select **Rohit Verma (6→9 Resize)** → **Start Chat Session** → Send: `"Please hold 6 seats for 10:30 AM rafting"`. | Backend creates a **temporary 15-minute hold** (NOT a confirmed booking). `SLOT_RAFT_1030` drops from 9 → 3 available. |
+| **1:45–2:45** | **3. 6→9 Group Resize** | Customer AI Receptionist | Send: `"Resize my hold to 9 people"`. | `HoldService.modify_hold` atomically allocates 3 more seats (`SLOT_RAFT_1030` → 0 avail). |
+| **2:45–3:45** | **4. Race for Last 3 Seats** | Customer AI Receptionist / API | Demonstrate `SLOT_RAFT_1300` (3 seats left): two concurrent 3-seat requests race; only one wins via MongoDB ACID transaction. | Zero overselling under Saturday concurrency. |
+| **3:45–4:45** | **5. Underweight Block** | Customer AI Receptionist → Simulator | Select **Kabir Das (38kg Bungee)** → Send: `"Can I book 83m bungee? My weight is 38 kg."` | Backend `SafetyService` blocks (< 40 kg min) and suggests **Giant Swing** (35 kg min). |
+| **4:45–5:45** | **6. Pregnancy Escalation** | Customer AI Receptionist → Simulator | Select **Meera Joshi (Pregnancy)** → Send: `"Hi, I want rafting for 2 people, I am pregnant."` | AI does NOT approve; backend sets `REVIEW`, creates `NEEDS_OWNER_CALL` triage, and suggests **Riverside Camp**. |
+| **5:45–7:00** | **7. 3 PM Cancellation** | Saturday Command Center → DemoBar | Click **3 PM Weather Cancel** → inspect dry-run preview (5 seats → 4:30 PM, 4 seats → Sun 9 AM, 2 seats → **Needs Owner Call**) → type `CONFIRM CANCEL SLOT_RAFT_1500 V1` → **Execute Batch Recovery**. | Whole-group moves succeed transactionally; unmovable 2-seat group is flagged for owner outreach. |
+| **7:00–8:00** | **8. Owner's 8 PM Review** | Command Center → Triage, Gaps, Claims, Calculator | Inspect `TRG_MEERA_PREG` & `TRG_VIKRAM_DNC` (DNC badge), approve `GAP_GOPRO_RENTAL`, check **Claim Verifier** (`VERIFIED` vs `UNSUPPORTED`), and view **Impact Calculator** (`Illustrative, not revenue.`). | Full auditability, safety compliance, and owner control in one view. |
