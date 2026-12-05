@@ -168,6 +168,9 @@ class ConversationOrchestrator:
 
         if (
             budget_max is None
+            and "avail" not in t_lower
+            and "slot" not in t_lower
+            and extracted_size is None
             and not any(k in t_lower for k in ("compare", "difference", " vs ", "cheaper", "cheapest", "best option"))
             and (faq := match_approved_faq(text, ctx["approved_faqs"])) is not None
         ):
@@ -190,7 +193,11 @@ class ConversationOrchestrator:
         if (
             budget_max is not None
             or any(k in t_lower for k in ("compare", "difference", " vs ", "cheaper", "cheapest", "best option"))
-            or (explicit_dest is not None and not any(k in t_lower for k in ("avail", "slot", "seat", "hold", "book")))
+            or (
+                explicit_dest is not None
+                and explicit_activity is None
+                and not any(k in t_lower for k in ("avail", "slot", "seat", "hold", "book"))
+            )
         ):
             res = await executor.execute(
                 "search_catalog_experiences",
