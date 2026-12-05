@@ -121,6 +121,7 @@ def _build_system_instruction(
         if recent_bookings
         else "None"
     )
+    safety_line = f"Pre-flight Safety Check Already Verified: {safety_note}\n" if safety_note else ""
     return (
         "You are OkGhumo's senior AI Adventure Concierge powered by Bucketlistt across 9 Indian destinations "
         "(Rishikesh, Mussoorie, Jaipur, Tehri, Jim Corbett, Goa, Manali, Mount Abu, and Bir Billing [Coming Soon]).\n"
@@ -130,7 +131,7 @@ def _build_system_instruction(
         f"Active Intent Memory: {json.dumps(active_intent)}\n"
         f"Active Temporary Holds: {holds_summary}\n"
         f"Recent Confirmed/Rescheduled Bookings: {bookings_summary}\n"
-        f"{f'Pre-flight Safety Check Already Verified: {safety_note}\\n' if safety_note else ''}\n"
+        f"{safety_line}\n"
         "CORE BEHAVIOR RULES:\n"
         "1. CASUAL GREETINGS: If the guest says 'hi', 'hello', 'namaste', 'hey', or 'thanks', greet them warmly by name, "
         "briefly mention how you can help (exploring 252+ adventures, checking live slots, safety checks, or 15-minute seat holds), "

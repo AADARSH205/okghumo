@@ -391,6 +391,29 @@ export const api = {
     req<{ mode: string; bolna_configured: boolean; consent_prompts: Record<string, string>; recorded_fallback_available: boolean }>(
       '/api/voice/readiness'
     ),
+  initiateBolnaCall: (body: { phone: string; name?: string; consent_given: boolean; consent_lang: string }) =>
+    req<{
+      call_id: string;
+      bolna_execution_id: string | null;
+      status: string;
+      mode: string;
+      bolna_dispatched: boolean;
+      error?: string | null;
+      session_id: string;
+    }>('/api/voice/call', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  getBolnaCallStatus: (callId: string) =>
+    req<{
+      call_id: string;
+      bolna_execution_id: string | null;
+      status: string;
+      mode: string;
+      transcript: string;
+      recording_url?: string | null;
+      error?: string | null;
+    }>(`/api/voice/calls/${encodeURIComponent(callId)}`),
   whatsappReadiness: () =>
     req<{
       mode: string;

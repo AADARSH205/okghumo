@@ -168,6 +168,11 @@ class MongoManager:
             IndexModel([("operator_id", ASCENDING), ("participant_id", ASCENDING)], unique=True),
             IndexModel([("operator_id", ASCENDING), ("booking_id", ASCENDING), ("slot_index", ASCENDING)], unique=True),
         ])
+        await db.voice_calls.create_indexes([
+            IndexModel([("operator_id", ASCENDING), ("call_id", ASCENDING)], unique=True),
+            IndexModel([("bolna_execution_id", ASCENDING)]),
+            IndexModel([("operator_id", ASCENDING), ("phone", ASCENDING), ("created_at", DESCENDING)]),
+        ])
 
 
 mongo = MongoManager()

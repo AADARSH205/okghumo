@@ -77,6 +77,8 @@ export default function CustomerReceptionist({
   const [voiceSpeaking, setVoiceSpeaking] = useState(false);
   const [voiceTranscript, setVoiceTranscript] = useState('');
   const [voiceHint, setVoiceHint] = useState('Start a voice session, then tap the orb to speak.');
+  const [bolnaCall, setBolnaCall] = useState<{ call_id: string; status: string; mode: string; error?: string | null } | null>(null);
+  const [bolnaCalling, setBolnaCalling] = useState(false);
 
   // Keyed globally by hold_id across sessions so re-querying an existing ACTIVE hold never double-counts seats.
   const trackedHoldsRef = useRef<Record<string, number>>({});
@@ -570,6 +572,62 @@ export default function CustomerReceptionist({
           >
             {consentGiven ? 'Start Voice Session' : 'Confirm consent to start voice'}
           </button>
+
+          <button
+            type="button"
+            data-testid="bolna-call-btn"
+            disabled={bolnaCalling || !consentGiven}
+            onClick={async () => {
+              const caller = SYNTHETIC_CALLERS[selectedCallerIdx];
+              setBolnaCalling(true);
+              setError(null);
+              try {
+                const res = await api.initiateBolnaCall({
+                  phone: caller.phone,
+                  name: caller.name,
+                  consent_given: consentGiven,
+                  consent_lang: consentLang,
+                });
+                setBolnaCall({ call_id: res.call_id, status: res.status, mode: res.mode, error: res.error });
+                setIsVoiceActive(true);
+                window.setTimeout(() => {
+                  api.getBolnaCallStatus(res.call_id).then((st) => {
+                    setBolnaCall({ call_id: st.call_id, status: st.status, mode: st.mode, error: st.error });
+                  }).catch(() => {});
+                }, 4000);
+              } catch (err) {
+                const msg = err instanceof Error ? err.message : 'Bolna call initiation failed.';
+                setError(msg);
+                setBolnaCall({ call_id: 'ERROR', status: 'FAILED', mode: voiceMode, error: msg });
+              } finally {
+                setBolnaCalling(false);
+              }
+            }}
+            className="btn sun sm block"
+          >
+            {bolnaCalling ? 'Dialing via Bolna AI…' : 'Call Phone via Bolna AI'}
+          </button>
+
+          {bolnaCall && (
+            <div className="text-xs p-2.5 rounded-xl border border-[var(--line)]" data-testid="bolna-call-status">
+              <div className="flex items-center justify-between gap-2">
+                <strong>Bolna Call: {bolnaCall.status}</strong>
+                <span className="pill">{bolnaCall.mode}</span>
+              </div>
+              {bolnaCall.error && (
+                <p className="mt-1" style={{ color: 'var(--bad)' }}>{bolnaCall.error}</p>
+              )}
+              {bolnaCall.call_id !== 'ERROR' && (
+                <button
+                  type="button"
+                  className="link-u mt-1"
+                  onClick={() => api.getBolnaCallStatus(bolnaCall.call_id).then((st) => setBolnaCall({ call_id: st.call_id, status: st.status, mode: st.mode, error: st.error })).catch(() => {})}
+                >
+                  Refresh Call Status
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="border-t border-[var(--line)] pt-4 space-y-2.5">

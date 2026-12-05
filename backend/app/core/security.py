@@ -5,7 +5,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 import jwt
-from fastapi import Header, HTTPException, status
+from fastapi import Header, HTTPException, Query, status
 
 from app.core.config import get_settings
 
@@ -91,9 +91,12 @@ def verify_webhook_auth(
     x_webhook_secret: Optional[str] = Header(default=None, alias="X-Webhook-Secret"),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
     authorization: Optional[str] = Header(default=None),
+    secret: Optional[str] = Query(default=None),
 ) -> dict:
     settings = get_settings()
     if x_webhook_secret and hmac.compare_digest(x_webhook_secret, settings.bolna_webhook_secret):
+        return {"role": "bolna_webhook", "operator_id": settings.default_operator_id}
+    if secret and hmac.compare_digest(secret, settings.bolna_webhook_secret):
         return {"role": "bolna_webhook", "operator_id": settings.default_operator_id}
     if x_api_key and hmac.compare_digest(x_api_key, settings.internal_api_key):
         return {"role": "tool_caller", "operator_id": settings.default_operator_id}
