@@ -624,7 +624,20 @@ export default function CommandCenter() {
                       <button
                         type="button"
                         className="btn sun sm"
-                        onClick={() => setBusyMsg(`Calling ${cb.customer_name} (${cb.phone})...`)}
+                        onClick={async () => {
+                          if (!token) return;
+                          setErrorMsg(null);
+                          setBusyMsg(`Calling ${cb.customer_name} (${cb.phone})...`);
+                          try {
+                            if (cb.source === 'triage') {
+                              await api.outboundOutcome(token, cb.id, 'REACHED', 'Operator initiated call from 8 PM Promise Board.');
+                              await fetchState();
+                            }
+                            setBusyMsg(`Call logged for ${cb.customer_name} (${cb.phone}).`);
+                          } catch (e) {
+                            setErrorMsg(e instanceof Error ? e.message : 'Call action failed');
+                          }
+                        }}
                       >
                         Call Now
                       </button>
@@ -633,12 +646,18 @@ export default function CommandCenter() {
                         className="btn ink sm"
                         onClick={async () => {
                           if (!token) return;
-                          if (cb.source === 'triage') {
-                            await api.resolveTriage(token, cb.id, 'Callback completed from 8 PM Promise Board');
-                          } else {
-                            await api.completePromise(token, cb.id);
+                          setErrorMsg(null);
+                          try {
+                            if (cb.source === 'triage') {
+                              await api.resolveTriage(token, cb.id, 'Callback completed from 8 PM Promise Board');
+                            } else {
+                              await api.completePromise(token, cb.id);
+                            }
+                            setBusyMsg(`Marked callback for ${cb.customer_name} completed.`);
+                            await fetchState();
+                          } catch (e) {
+                            setErrorMsg(e instanceof Error ? e.message : 'Failed to complete callback');
                           }
-                          await fetchState();
                         }}
                       >
                         Mark Completed
@@ -648,6 +667,7 @@ export default function CommandCenter() {
                         className="btn ghost sm"
                         onClick={() => {
                           setActiveTab('rescue');
+                          setBusyMsg(`Opened Batch Rescue Ledger to reschedule ${cb.customer_name}.`);
                         }}
                       >
                         Reschedule
@@ -655,7 +675,17 @@ export default function CommandCenter() {
                       <button
                         type="button"
                         className="btn ghost sm"
-                        onClick={() => token && api.customerDetail(token, cb.lead_id).then(setSelectedLead)}
+                        onClick={async () => {
+                          if (!token) return;
+                          setErrorMsg(null);
+                          try {
+                            const detail = await api.customerDetail(token, cb.lead_id);
+                            setSelectedLead(detail);
+                            setActiveTab('operations');
+                          } catch (e) {
+                            setErrorMsg(e instanceof Error ? e.message : 'Could not load conversation');
+                          }
+                        }}
                       >
                         View Conversation
                       </button>
@@ -683,14 +713,32 @@ export default function CommandCenter() {
                       <button
                         type="button"
                         className="btn sun sm"
-                        onClick={() => token && api.confirmHold(token, h.hold_id).then(fetchState)}
+                        onClick={() =>
+                          token &&
+                          api
+                            .confirmHold(token, h.hold_id)
+                            .then(() => {
+                              setBusyMsg(`Confirmed hold ${h.hold_id} for ${h.customer_name}.`);
+                              return fetchState();
+                            })
+                            .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Confirm hold failed'))
+                        }
                       >
                         Confirm Hold
                       </button>
                       <button
                         type="button"
                         className="btn ghost sm"
-                        onClick={() => token && api.releaseHold(token, h.hold_id).then(fetchState)}
+                        onClick={() =>
+                          token &&
+                          api
+                            .releaseHold(token, h.hold_id)
+                            .then(() => {
+                              setBusyMsg(`Released hold ${h.hold_id}.`);
+                              return fetchState();
+                            })
+                            .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Release hold failed'))
+                        }
                       >
                         Release Hold
                       </button>
@@ -725,9 +773,54 @@ export default function CommandCenter() {
                     <div className="text-xs muted mt-1">{s.activity} · Status: {s.verification_status}</div>
                     <p className="text-sm mt-1.5">{s.reason}</p>
                     <div className="flex flex-wrap gap-1.5 mt-2.5">
-                      <button type="button" className="btn ghost sm" onClick={() => token && api.handleSafetyAlarm(token, s.screening_id, 'REVIEW').then(fetchState)}>Review</button>
-                      <button type="button" className="btn ink sm" onClick={() => token && api.handleSafetyAlarm(token, s.screening_id, 'RESOLVE').then(fetchState)}>Resolve</button>
-                      <button type="button" className="btn sun sm" onClick={() => token && api.handleSafetyAlarm(token, s.screening_id, 'ESCALATE').then(fetchState)}>Escalate</button>
+                      <button
+                        type="button"
+                        className="btn ghost sm"
+                        onClick={() =>
+                          token &&
+                          api
+                            .handleSafetyAlarm(token, s.screening_id, 'REVIEW')
+                            .then(() => {
+                              setBusyMsg(`Marked ${s.customer_name} safety alarm in review.`);
+                              return fetchState();
+                            })
+                            .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Review failed'))
+                        }
+                      >
+                        Review
+                      </button>
+                      <button
+                        type="button"
+                        className="btn ink sm"
+                        onClick={() =>
+                          token &&
+                          api
+                            .handleSafetyAlarm(token, s.screening_id, 'RESOLVE')
+                            .then(() => {
+                              setBusyMsg(`Resolved safety alarm for ${s.customer_name}.`);
+                              return fetchState();
+                            })
+                            .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Resolve failed'))
+                        }
+                      >
+                        Resolve
+                      </button>
+                      <button
+                        type="button"
+                        className="btn sun sm"
+                        onClick={() =>
+                          token &&
+                          api
+                            .handleSafetyAlarm(token, s.screening_id, 'ESCALATE')
+                            .then(() => {
+                              setBusyMsg(`Escalated safety alarm for ${s.customer_name}.`);
+                              return fetchState();
+                            })
+                            .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Escalate failed'))
+                        }
+                      >
+                        Escalate
+                      </button>
                     </div>
                   </div>
                 ))
@@ -1360,22 +1453,30 @@ export default function CommandCenter() {
                     </label>
                     <button
                       type="button"
-                      onClick={() =>
-                        token &&
-                        gapDrafts[g.gap_id]?.trim() &&
+                      onClick={() => {
+                        if (!token) return;
+                        const draft = gapDrafts[g.gap_id]?.trim();
+                        if (!draft) {
+                          setErrorMsg('Please enter an approved rule answer before saving.');
+                          return;
+                        }
+                        setErrorMsg(null);
                         api
                           .teachRule(token, {
                             gap_id: g.gap_id,
                             title: g.question,
-                            content: gapDrafts[g.gap_id],
+                            content: draft,
                             category: ruleCategoryDraft[g.gap_id] || 'operations',
                             activity_scope: ruleScopeDraft[g.gap_id] || 'ALL',
                             action: 'APPROVE',
                             overwrite_conflict: true,
                           })
-                          .then(fetchState)
-                          .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Rule approval failed'))
-                      }
+                          .then(() => {
+                            setBusyMsg(`Approved & saved new verified rule for "${g.question.slice(0, 48)}".`);
+                            return fetchState();
+                          })
+                          .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Rule approval failed'));
+                      }}
                       className="btn sun sm"
                     >
                       Approve &amp; Save as New Rule
