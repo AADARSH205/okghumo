@@ -4,6 +4,16 @@ OkGhumo is an AI-powered receptionist and operational command center for an adve
 
 ---
 
+## 2-Minute Demo Guide
+
+1. **Seed DB**: `cd backend && .venv/bin/python -m app.db.seed`
+2. **Start App**: Run backend (`uvicorn app.main:app --reload --port 8000`) and frontend (`npm run dev`), then open `http://localhost:5173`.
+3. **See the Magic**:
+   - In **Customer AI Receptionist**, select **Kabir Das (38kg Bungee)** and send `"Can I book 83m bungee? My weight is 38 kg."` → Backend blocks (< 40 kg min) and suggests Giant Swing.
+   - Switch to **Saturday Command Center** (`owner` / `okghumo-demo-pass`) and click **Play Demo Scenario** or **Simulate Heavy Rain** to watch live WebSocket pings, 6→9 group resize, and 3 PM batch cancellation recovery.
+
+---
+
 ## Prerequisites
 
 - **Python 3.12+**
@@ -113,3 +123,12 @@ npm run build
 - **MongoDB Replica Set Error / Transaction Failure**: Ensure MongoDB is initialized as replica set `rs0` (`rs.initiate()`).
 - **Port 8000 or 5173 in use**: Stop existing processes or change `--port` / `vite.config.ts`.
 - **Voice shows `SIMULATED`**: Bolna keys are unset or `APP_MODE=SIMULATED`; recorded fallback and webhook simulation remain fully functional.
+
+---
+
+## Post-MVP / V2 Roadmap
+
+- **Payment Gateway Integration**: Collect a refundable deposit via Razorpay/Stripe during the temporary hold phase to reduce no-shows.
+- **Live Outbound Voice Calls**: Upgrade from simulated outbound outcomes to automated Bolna outbound calls for last-minute cancellation recovery.
+- **Multi-Language Support (i18n)**: Full Hindi/English/regional language switching for diverse tourist demographics.
+- **SaaS Multi-Tenancy**: Evolve from a single demo operator to multi-tenant onboarding with isolated MongoDB data and custom safety rules per operator.

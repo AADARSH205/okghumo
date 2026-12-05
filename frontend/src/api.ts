@@ -151,6 +151,12 @@ export const api = {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
     }),
+  toggleWeather: (token: string, river_status: 'OPEN' | 'WARNING_HOLD' | 'MONSOON_CLOSED') =>
+    req<{ status: string; river_status: string }>('/api/demo/weather', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ river_status }),
+    }),
   assignTriage: (token: string, triageId: string, assigned_to: string) =>
     req(`/api/triage/${triageId}/assign`, {
       method: 'POST',

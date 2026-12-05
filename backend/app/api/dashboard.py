@@ -1,9 +1,12 @@
+import csv
+import io
 import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi.responses import StreamingResponse
 
 from app.core.config import get_settings
 from app.core.security import require_owner
@@ -292,3 +295,32 @@ async def verify_claims(owner: dict = Depends(require_owner)):
     op_id = owner.get("operator_id")
     claims = await claim_service.verify_all_claims(op_id)
     return {"claims": claims}
+
+
+@router.get("/dashboard/export-csv")
+async def export_daily_report_csv(owner: dict = Depends(require_owner)):
+    db = get_db()
+    settings = get_settings()
+    op_id = owner.get("operator_id") or settings.default_operator_id
+
+    triage_items = await db.triage_items.find({"operator_id": op_id}, {"_id": 0}).to_list(length=200)
+    output = io.StringIO()
+    writer = csv.writer(output)
+    writer.writerow(["Triage ID", "Customer", "Phone", "Activity", "Group", "Status", "Reason", "Estimated Value INR"])
+    for t in triage_items:
+        writer.writerow([
+            t.get("triage_id", ""),
+            t.get("customer_name", ""),
+            t.get("customer_phone", ""),
+            t.get("requested_activity", ""),
+            t.get("group", ""),
+            t.get("status", ""),
+            t.get("reason_code", ""),
+            t.get("estimated_value_inr", 0),
+        ])
+    output.seek(0)
+    return StreamingResponse(
+        iter([output.getvalue()]),
+        media_type="text/csv",
+        headers={"Content-Disposition": "attachment; filename=okghumo_daily_report.csv"},
+    )

@@ -370,6 +370,17 @@ class ConversationOrchestrator:
             metadata={"tools_used": tools_used},
         )
 
+        # Broadcast live activity ping to Command Center WebSocket clients
+        try:
+            from app.api.ws import ws_manager
+
+            await ws_manager.broadcast(
+                "customer_activity",
+                {"lead_id": lead_id, "customer_name": customer_name, "tools_used": tools_used, "channel": channel},
+            )
+        except Exception:
+            pass
+
         return {
             "session_id": session_id,
             "lead_id": lead_id,

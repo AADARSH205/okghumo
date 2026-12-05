@@ -2,8 +2,11 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
+  CloudRain,
+  Download,
   Lock,
   PhoneOff,
+  Play,
   RefreshCw,
   ShieldCheck,
   XCircle,
@@ -22,6 +25,8 @@ export default function CommandCenter() {
   const [activeTab, setActiveTab] = useState<'operations' | 'gaps' | 'claims' | 'calculator'>('operations');
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [livePing, setLivePing] = useState<string | null>(null);
+  const [demoRunning, setDemoRunning] = useState(false);
 
   // Knowledge gap approval drafts
   const [gapDrafts, setGapDrafts] = useState<Record<string, string>>({});
@@ -48,7 +53,31 @@ export default function CommandCenter() {
     fetchState();
     if (!token) return;
     const id = setInterval(fetchState, 2000);
-    return () => clearInterval(id);
+
+    // WebSocket live activity feed
+    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    let ws: WebSocket | null = null;
+    try {
+      ws = new WebSocket(`${proto}//${window.location.host}/api/ws/dashboard`);
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.event === 'customer_activity') {
+            setLivePing(`Live ping: ${msg.payload.customer_name} (${(msg.payload.tools_used || []).join(', ') || msg.payload.channel})`);
+            fetchState();
+          }
+        } catch {
+          // ignore malformed ws frame
+        }
+      };
+    } catch {
+      // ignore ws init failure in test environments
+    }
+
+    return () => {
+      clearInterval(id);
+      if (ws) ws.close();
+    };
   }, [token, fetchState]);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -127,6 +156,70 @@ export default function CommandCenter() {
     }
   };
 
+  const handleSimulateRain = async () => {
+    if (!token) return;
+    const nextStatus = state?.operator?.river_status === 'OPEN' ? 'WARNING_HOLD' : 'OPEN';
+    await api.toggleWeather(token, nextStatus);
+    await fetchState();
+    if (nextStatus === 'WARNING_HOLD') {
+      await handlePreviewCancel('SLOT_RAFT_1500');
+    }
+  };
+
+  const handleExportCsv = async () => {
+    if (!token) return;
+    const res = await fetch('/api/dashboard/export-csv', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'okghumo_daily_report.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handlePlayDemoScenario = async () => {
+    if (!token || demoRunning) return;
+    setDemoRunning(true);
+    setErrorMsg(null);
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    try {
+      setBusyMsg('Demo 1/5: Resetting Saturday fixtures...');
+      await api.resetDemo(token);
+      await fetchState();
+      await wait(700);
+
+      setBusyMsg('Demo 2/5: Rohit Verma placing 6-seat temporary hold...');
+      const s1 = await api.createConversation({ phone: '+919800000103', name: 'Rohit Verma' });
+      await api.sendMessage(s1.session_id, s1.session_token, 'Please hold 6 seats for 10:30 AM rafting');
+      await fetchState();
+      await wait(700);
+
+      setBusyMsg('Demo 3/5: Resizing Rohit hold from 6 to 9 seats...');
+      await api.sendMessage(s1.session_id, s1.session_token, 'Resize my hold to 9 people');
+      await fetchState();
+      await wait(700);
+
+      setBusyMsg('Demo 4/5: Kabir (38kg bungee block) & Meera (pregnancy escalation)...');
+      const s2 = await api.createConversation({ phone: '+919800000105', name: 'Kabir Das' });
+      await api.sendMessage(s2.session_id, s2.session_token, 'Can I book 83m bungee? My weight is 38 kg.');
+      const s3 = await api.createConversation({ phone: '+919800000104', name: 'Meera Joshi' });
+      await api.sendMessage(s3.session_id, s3.session_token, 'Hi, I want rafting for 2 people, I am pregnant.');
+      await fetchState();
+      await wait(700);
+
+      setBusyMsg('Demo 5/5: Opening 3 PM Weather Cancellation Recovery preview...');
+      await handlePreviewCancel('SLOT_RAFT_1500');
+      setBusyMsg('Demo scenario ready! Type the confirmation phrase below to execute.');
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : 'Demo scenario failed');
+    } finally {
+      setDemoRunning(false);
+    }
+  };
+
   if (!token) {
     return (
       <div className="max-w-md mx-auto mt-12 bg-white rounded-xl border border-slate-200 p-6 shadow-xs">
@@ -175,11 +268,36 @@ export default function CommandCenter() {
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
+            onClick={handlePlayDemoScenario}
+            disabled={demoRunning}
+            className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50"
+          >
+            <Play className="w-3.5 h-3.5" />
+            {demoRunning ? 'Running Demo...' : 'Play Demo Scenario'}
+          </button>
+          <button
+            type="button"
+            onClick={handleSimulateRain}
+            className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500"
+          >
+            <CloudRain className="w-3.5 h-3.5" />
+            {state?.operator?.river_status === 'OPEN' ? 'Simulate Heavy Rain' : 'Clear Weather'}
+          </button>
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Export CSV
+          </button>
+          <button
+            type="button"
             onClick={handleReset}
             className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            Reset Demo State
+            Reset Demo
           </button>
           <button
             type="button"
@@ -187,7 +305,7 @@ export default function CommandCenter() {
             className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500"
           >
             <AlertTriangle className="w-3.5 h-3.5" />
-            3 PM Weather Cancel
+            3 PM Cancel
           </button>
           <button
             type="button"
@@ -202,6 +320,12 @@ export default function CommandCenter() {
         </div>
       </div>
 
+      {livePing && (
+        <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 px-4 py-2 rounded-lg flex items-center justify-between">
+          <span>{livePing}</span>
+          <button type="button" onClick={() => setLivePing(null)} className="text-emerald-600 hover:underline">Dismiss</button>
+        </div>
+      )}
       {busyMsg && <div className="text-xs text-slate-600 bg-slate-100 px-4 py-2 rounded-lg">{busyMsg}</div>}
       {errorMsg && <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 px-4 py-2 rounded-lg">{errorMsg}</div>}
 
@@ -375,8 +499,11 @@ export default function CommandCenter() {
                       <button
                         type="button"
                         onClick={() => openCustomer(t.lead_id)}
-                        className="text-sm font-semibold text-slate-900 hover:underline text-left"
+                        className="text-sm font-semibold text-slate-900 hover:underline text-left flex items-center gap-1.5"
                       >
+                        <span aria-hidden="true">
+                          {t.group === 'AUTO_HANDLED' ? '🟢' : t.group === 'NEEDS_OWNER_CALL' ? '🟡' : '🔴'}
+                        </span>
                         {t.customer_name} · {t.requested_activity}
                       </button>
                       <div className="flex items-center gap-1.5">

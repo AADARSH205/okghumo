@@ -33,6 +33,8 @@ export default function CustomerReceptionist() {
   const [consentGiven, setConsentGiven] = useState(false);
   const [consentPrompt, setConsentPrompt] = useState('');
   const [activeHold, setActiveHold] = useState<Record<string, unknown> | null>(null);
+  const [whatsappView, setWhatsappView] = useState(false);
+  const [isVoiceActive, setIsVoiceActive] = useState(false);
 
   useEffect(() => {
     api.voiceReadiness()
@@ -58,6 +60,7 @@ export default function CustomerReceptionist() {
         });
         setSessionId(res.session_id);
         setSessionToken(res.session_token);
+        setIsVoiceActive(true);
         setMessages([
           {
             id: 'sys_1',
@@ -126,7 +129,11 @@ export default function CustomerReceptionist() {
         },
       ]);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Message failed');
+      setError(
+        e instanceof Error
+          ? `Let me double-check that with the base camp: ${e.message}`
+          : 'Let me double-check that with the base camp. Please try again.'
+      );
     } finally {
       setLoading(false);
     }
@@ -246,12 +253,37 @@ export default function CustomerReceptionist() {
 
       {/* Right: Customer Chat Interface */}
       <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 flex flex-col h-[640px] shadow-xs">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+        <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-semibold text-slate-900">OkGhumo AI Receptionist</h2>
             <p className="text-xs text-slate-500">
               {sessionId ? `Active Session: ${sessionId}` : 'Select a caller or type a message to begin'}
             </p>
+          </div>
+          <div className="flex items-center gap-2">
+            {isVoiceActive && (
+              <div className="flex items-center gap-0.5 px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200" title="Voice active">
+                {[12, 20, 14, 22, 10, 18].map((h, i) => (
+                  <span
+                    key={i}
+                    className="w-0.5 bg-indigo-600 rounded-full animate-pulse"
+                    style={{ height: `${h}px`, animationDelay: `${i * 120}ms` }}
+                  />
+                ))}
+                <span className="text-[10px] font-medium text-indigo-700 ml-1.5">Voice Live</span>
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() => setWhatsappView((v) => !v)}
+              className={`text-xs px-2.5 py-1 rounded-md border font-medium transition ${
+                whatsappView
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {whatsappView ? 'WhatsApp View' : 'Web Chat'}
+            </button>
           </div>
           {activeHold && (
             <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium">
@@ -261,7 +293,7 @@ export default function CustomerReceptionist() {
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-slate-50/50">
+        <div className={`flex-1 overflow-y-auto p-5 space-y-3 ${whatsappView ? 'bg-[#efeae2]' : 'bg-slate-50/50'}`}>
           {messages.length === 0 && (
             <div className="text-center text-sm text-slate-400 mt-16">
               Start a session from the simulator or send a message below.
