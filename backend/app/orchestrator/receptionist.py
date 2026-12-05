@@ -325,6 +325,28 @@ class ConversationOrchestrator:
 
         reply_text = " ".join(reply_parts)
 
+        # Optional Gemini phrasing polish (strictly grounded in backend reply_text)
+        if settings.gemini_api_key.strip() and reply_text:
+            try:
+                from google import genai
+
+                client = genai.Client(api_key=settings.gemini_api_key.strip())
+                prompt = (
+                    "Rewrite this adventure receptionist reply to sound warm and natural in "
+                    f"{ctx['customer'].get('preferred_lang', 'hinglish')}, while preserving EVERY "
+                    "exact number, price, Hold ID, Booking ID, FAQ ID, safety decision, and the "
+                    "distinction between a temporary hold and a confirmed booking. Do not add new facts.\n\n"
+                    f"Reply: {reply_text}"
+                )
+                resp = client.models.generate_content(
+                    model=settings.gemini_model,
+                    contents=prompt,
+                )
+                if resp and getattr(resp, "text", None):
+                    reply_text = resp.text.strip()
+            except Exception:
+                pass
+
         # Update scoped customer memory
         active_intent.update({"activity_id": activity_id, "party_size": party_size})
         if slot_id:
