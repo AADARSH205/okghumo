@@ -1,6 +1,7 @@
 from typing import Optional
 
 from fastapi import APIRouter, Header
+from fastapi.responses import StreamingResponse
 
 from app.models.schemas import ConversationMessageRequest, CreateConversationRequest
 from app.orchestrator.receptionist import orchestrator
@@ -34,6 +35,26 @@ async def post_message(
         text=body.text,
         channel=sess.get("channel", "chat"),
         request_key=body.request_key,
+    )
+
+
+@router.post("/{session_id}/messages/stream")
+async def stream_message(
+    session_id: str,
+    body: ConversationMessageRequest,
+    x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
+):
+    sess = await session_service.validate_session(session_id, x_session_token)
+    return StreamingResponse(
+        orchestrator.stream_message(
+            operator_id=sess["operator_id"],
+            session_id=session_id,
+            lead_id=sess["lead_id"],
+            text=body.text,
+            channel=sess.get("channel", "chat"),
+            request_key=body.request_key,
+        ),
+        media_type="text/event-stream",
     )
 
 

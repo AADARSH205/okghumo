@@ -2,8 +2,10 @@ from typing import Optional
 from pydantic import BaseModel, Field
 
 from fastapi import APIRouter, Depends, Header, Query
+from fastapi.responses import StreamingResponse
 
 from app.core.security import require_owner
+from app.orchestrator.receptionist import orchestrator
 from app.services.support_chat_service import support_chat_service
 
 router = APIRouter(tags=["support_chat"])
@@ -74,6 +76,26 @@ async def post_support_message(
         chat_token=x_chat_token,
         content=body.content,
         client_msg_id=body.client_msg_id,
+    )
+
+
+@router.post("/api/support_chat/{chat_id}/messages/stream")
+async def stream_support_message(
+    chat_id: str,
+    body: SupportChatMessageIn,
+    x_chat_token: Optional[str] = Header(default=None, alias="X-Chat-Token"),
+):
+    chat = await support_chat_service.verify_user_chat(chat_id, x_chat_token)
+    return StreamingResponse(
+        orchestrator.stream_message(
+            operator_id=chat["operator_id"],
+            session_id=chat["session_id"],
+            lead_id=chat["lead_id"],
+            text=body.content,
+            channel="widget",
+            request_key=body.client_msg_id,
+        ),
+        media_type="text/event-stream",
     )
 
 

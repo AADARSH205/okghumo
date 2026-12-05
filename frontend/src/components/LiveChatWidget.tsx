@@ -4,9 +4,13 @@ import {
   CheckCircle2,
   Clock,
   MessageSquare,
+  Mic,
+  MicOff,
   Send,
   Sparkles,
+  Square,
   UserCheck,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { api, API_BASE, type SupportMessageItem } from '../api';
@@ -34,11 +38,10 @@ const STORAGE_CHAT_ID = 'okghumo_support_chat_id';
 const STORAGE_CHAT_TOKEN = 'okghumo_support_chat_token';
 
 const WIDGET_STARTERS = [
-  '16km Rafting slots & price',
-  '83m vs 117m vs 219m Bungee',
-  'Jaipur Leopard Safari & Balloon',
-  'Mount Abu 10,000ft Skydive',
-  'Talk to human operator',
+  'What adventures can I experience?',
+  'Tell me about rafting packages.',
+  'I want to book an adventure.',
+  'What activities are available?',
 ];
 
 function formatShortTime(iso: string): string {
@@ -75,10 +78,15 @@ export default function LiveChatWidget({
   const [onlineBackend, setOnlineBackend] = useState(false);
   const [sending, setSending] = useState(false);
   const [input, setInput] = useState('');
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
 
   const wsRef = useRef<WebSocket | null>(null);
   const seenIdsRef = useRef<Set<string>>(new Set(['welcome_local']));
   const endRef = useRef<HTMLDivElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const recognitionRef = useRef<{ stop: () => void } | null>(null);
 
   // Initialize or resume persistent 1-per-user support chat on mount
   useEffect(() => {
@@ -193,42 +201,154 @@ export default function LiveChatWidget({
     (m) => m.sender_type === 'admin' && !m.read_at
   ).length;
 
+  const stopSpeaking = useCallback(() => {
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    } catch {
+      // ignore
+    }
+    setSpeaking(false);
+  }, []);
+
+  const speakText = useCallback(
+    (text: string) => {
+      try {
+        if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.rate = 1.02;
+        utter.onstart = () => setSpeaking(true);
+        utter.onend = () => setSpeaking(false);
+        utter.onerror = () => setSpeaking(false);
+        window.speechSynthesis.speak(utter);
+      } catch {
+        setSpeaking(false);
+      }
+    },
+    []
+  );
+
+  const handleCancelOngoing = useCallback(() => {
+    if (abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+    stopSpeaking();
+    setSending(false);
+  }, [stopSpeaking]);
+
   const handleSend = useCallback(
-    async (overrideText?: string) => {
+    async (overrideText?: string, viaVoice = false) => {
       const content = (overrideText ?? input).trim();
-      if (!content || sending) return;
+      if (!content) return;
+
+      // Cancel any obsolete in-flight request before starting a new one
+      if (abortRef.current) {
+        abortRef.current.abort();
+      }
+      stopSpeaking();
+      const controller = new AbortController();
+      abortRef.current = controller;
 
       setSending(true);
+      setVoiceStatus(null);
       const clientMsgId = `wgt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
       if (onlineBackend && chatId && chatToken) {
         try {
-          const res = await api.sendSupportChatMessage(chatId, chatToken, content, clientMsgId);
+          const userMsgId = `u_${clientMsgId}`;
+          const streamMsgId = `s_${clientMsgId}`;
+          const nowIso = new Date().toISOString();
+          seenIdsRef.current.add(userMsgId);
+          seenIdsRef.current.add(streamMsgId);
           if (!overrideText) setInput('');
 
-          const nextMsgs: SupportMessageItem[] = [];
-          if (res.user_message && !seenIdsRef.current.has(res.user_message.id)) {
-            seenIdsRef.current.add(res.user_message.id);
-            nextMsgs.push(res.user_message);
-          }
-          if (res.assistant_message && !seenIdsRef.current.has(res.assistant_message.id)) {
-            seenIdsRef.current.add(res.assistant_message.id);
-            nextMsgs.push(res.assistant_message);
+          setMessages((prev) => [
+            ...prev,
+            { id: userMsgId, content, sender_type: 'user', read_at: nowIso, created_at: nowIso },
+            { id: streamMsgId, content: '', sender_type: 'assistant', tools_used: [], read_at: nowIso, created_at: nowIso },
+          ]);
 
-            const hold = res.assistant_message.hold_info;
-            if (hold && hold.slot_id && hold.seats) {
-              onHoldUpdate?.({
-                slotId: String(hold.slot_id),
-                seatsDelta: Number(hold.seats),
-              });
+          const resp = await fetch(`${API_BASE}/api/support_chat/${encodeURIComponent(chatId)}/messages/stream`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Chat-Token': chatToken,
+            },
+            body: JSON.stringify({ content, client_msg_id: clientMsgId }),
+            signal: controller.signal,
+          });
+
+          if (resp.ok && resp.body) {
+            const reader = resp.body.getReader();
+            const decoder = new TextDecoder();
+            let accumulated = '';
+            let buffer = '';
+            while (true) {
+              const { value, done } = await reader.read();
+              if (done) break;
+              buffer += decoder.decode(value, { stream: true });
+              const lines = buffer.split('\n');
+              buffer = lines.pop() ?? '';
+              for (const line of lines) {
+                if (!line.startsWith('data: ')) continue;
+                const payload = JSON.parse(line.slice(6));
+                if (payload.type === 'chunk' && payload.text) {
+                  accumulated += payload.text;
+                  setMessages((prev) =>
+                    prev.map((m) => (m.id === streamMsgId ? { ...m, content: accumulated } : m))
+                  );
+                } else if (payload.type === 'done' && payload.result) {
+                  const finalText = payload.result.reply || accumulated;
+                  const hold = payload.result.action_result?.hold;
+                  setMessages((prev) =>
+                    prev.map((m) =>
+                      m.id === streamMsgId
+                        ? {
+                            ...m,
+                            content: finalText,
+                            tools_used: payload.result.tools_used || [],
+                            hold_info: hold || null,
+                          }
+                        : m
+                    )
+                  );
+                  if (hold && hold.slot_id && hold.seats) {
+                    onHoldUpdate?.({ slotId: String(hold.slot_id), seatsDelta: Number(hold.seats) });
+                  }
+                  if (viaVoice && finalText) speakText(finalText);
+                }
+              }
             }
+            setSending(false);
+            return;
           }
-          if (nextMsgs.length > 0) {
-            setMessages((prev) => [...prev, ...nextMsgs]);
-          }
+
+          // Fallback to non-streaming endpoint if stream endpoint unavailable
+          const res = await api.sendSupportChatMessage(chatId, chatToken, content, clientMsgId);
+          const finalReply = res.assistant_message?.content || '';
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === streamMsgId
+                ? {
+                    ...m,
+                    content: finalReply,
+                    tools_used: res.assistant_message?.tools_used || [],
+                    hold_info: res.assistant_message?.hold_info || null,
+                  }
+                : m
+            )
+          );
+          if (viaVoice && finalReply) speakText(finalReply);
           setSending(false);
           return;
-        } catch {
+        } catch (err) {
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            setSending(false);
+            return;
+          }
           // Fall through seamlessly to grounded client-side concierge if backend unreachable
         }
       }
@@ -262,10 +382,79 @@ export default function LiveChatWidget({
           seatsDelta: botEval.holdInfo.seats,
         });
       }
+      if (viaVoice) speakText(botEval.reply);
       setSending(false);
     },
-    [input, sending, onlineBackend, chatId, chatToken, isOpen, onHoldUpdate]
+    [input, onlineBackend, chatId, chatToken, isOpen, onHoldUpdate, speakText, stopSpeaking]
   );
+
+  const toggleVoiceListen = useCallback(() => {
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+    const w = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: (e: { error: string }) => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: (e: { error: string }) => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+    const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setVoiceStatus('Voice input is not supported in this browser. Please type your message.');
+      return;
+    }
+    stopSpeaking();
+    const rec = new SpeechRec();
+    rec.lang = 'en-IN';
+    rec.interimResults = true;
+    recognitionRef.current = rec;
+    setListening(true);
+    setVoiceStatus('Listening… speak now');
+
+    let latestTranscript = '';
+    rec.onresult = (e) => {
+      const lastIdx = e.results.length - 1;
+      latestTranscript = e.results[lastIdx]?.[0]?.transcript || '';
+      setInput(latestTranscript);
+      setVoiceStatus(`Heard: "${latestTranscript}"`);
+    };
+    rec.onerror = (e) => {
+      setListening(false);
+      setVoiceStatus(
+        e.error === 'not-allowed'
+          ? 'Microphone permission denied. Please allow mic access or type instead.'
+          : 'Could not hear clearly. Please try again or type.'
+      );
+    };
+    rec.onend = () => {
+      setListening(false);
+      if (latestTranscript.trim()) {
+        handleSend(latestTranscript.trim(), true);
+      }
+    };
+    try {
+      rec.start();
+    } catch {
+      setListening(false);
+      setVoiceStatus('Unable to start microphone.');
+    }
+  }, [listening, handleSend, stopSpeaking]);
 
   return (
     <div className="chat-widget-dock" data-testid="live-chat-widget">
@@ -505,7 +694,17 @@ export default function LiveChatWidget({
             })}
 
             {sending && (
-              <div className="text-xs muted italic px-1">Checking live inventory &amp; safety rules…</div>
+              <div className="text-xs muted italic px-1 flex items-center justify-between">
+                <span>Checking live inventory &amp; safety rules…</span>
+                <button type="button" onClick={handleCancelOngoing} className="underline text-[var(--sun-ink)]">
+                  Stop
+                </button>
+              </div>
+            )}
+            {voiceStatus && (
+              <div className="text-xs px-2 py-1 rounded bg-[var(--paper2)] border border-[var(--line)]">
+                {voiceStatus}
+              </div>
             )}
             <div ref={endRef} />
           </div>
@@ -531,6 +730,29 @@ export default function LiveChatWidget({
               handleSend();
             }}
           >
+            <button
+              type="button"
+              onClick={toggleVoiceListen}
+              className="chat-send-btn"
+              aria-label={listening ? 'Stop listening' : 'Voice input'}
+              title={listening ? 'Stop listening' : 'Speak to AI Concierge'}
+              data-testid="live-chat-mic"
+              style={listening ? { background: 'var(--sun-ink)', color: '#fff' } : undefined}
+            >
+              {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+            </button>
+            {speaking && (
+              <button
+                type="button"
+                onClick={stopSpeaking}
+                className="chat-send-btn"
+                aria-label="Stop speaking"
+                title="Stop speaking"
+                data-testid="live-chat-stop-speak"
+              >
+                <VolumeX className="w-4 h-4" />
+              </button>
+            )}
             <label htmlFor="live-widget-textarea" className="sr">
               Message AI &amp; Support Concierge
             </label>
@@ -545,17 +767,29 @@ export default function LiveChatWidget({
                   handleSend();
                 }
               }}
-              placeholder="Ask prices, safety, or hold seats…"
+              placeholder={listening ? 'Listening…' : 'Ask prices, safety, or hold seats…'}
             />
-            <button
-              type="submit"
-              disabled={sending || !input.trim()}
-              className="chat-send-btn"
-              aria-label="Send message"
-              data-testid="live-chat-send"
-            >
-              <Send className="w-4 h-4" />
-            </button>
+            {sending ? (
+              <button
+                type="button"
+                onClick={handleCancelOngoing}
+                className="chat-send-btn"
+                aria-label="Stop response"
+                data-testid="live-chat-stop"
+              >
+                <Square className="w-4 h-4" />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!input.trim()}
+                className="chat-send-btn"
+                aria-label="Send message"
+                data-testid="live-chat-send"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            )}
           </form>
             </>
           )}
