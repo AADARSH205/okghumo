@@ -173,6 +173,10 @@ class ConversationOrchestrator:
             executor.action_result["faq"] = faq
             return f"{faq['answer']} (Approved FAQ: {faq['faq_id']})"
 
+        if any(k in t_lower for k in ("passport", "ready for tomorrow", "booking ready", "check-in status", "safety form")):
+            gp_res = await executor.execute("get_group_passport_status", {})
+            return gp_res["message"]
+
         if ctx["recent_bookings"] and any(k in t_lower for k in ("status", "my booking")):
             res = await executor.execute("get_booking_status", {})
             bk = res["recent_bookings"][0]
@@ -422,6 +426,19 @@ class ConversationOrchestrator:
                 active_intent=active_intent,
                 executor=executor,
             )
+
+        # 5b. Extract & record structured customer promises (never duplicates)
+        from app.services.promise_rule_service import promise_rule_service
+
+        await promise_rule_service.extract_and_record_promises(
+            operator_id=op_id,
+            lead_id=lead_id,
+            customer_name=customer_name,
+            customer_phone=customer_phone,
+            reply_text=reply_text,
+            activity_name=executor.updated_activity_id or activity_id,
+            channel=channel,
+        )
 
         # 6. Update scoped customer memory
         final_activity = executor.updated_activity_id or activity_id

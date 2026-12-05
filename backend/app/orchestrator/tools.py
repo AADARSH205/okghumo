@@ -156,6 +156,14 @@ AGENT_TOOL_DECLARATIONS: List[types.FunctionDeclaration] = [
         parameters=types.Schema(type=types.Type.OBJECT, properties={}),
     ),
     types.FunctionDeclaration(
+        name="get_group_passport_status",
+        description=(
+            "Check Pre-River Safety & Group Passport status when a guest asks if their booking is ready for tomorrow, "
+            "about their passport status, check-in status, or safety form."
+        ),
+        parameters=types.Schema(type=types.Type.OBJECT, properties={}),
+    ),
+    types.FunctionDeclaration(
         name="log_knowledge_gap",
         description=(
             "Log an unanswered business/operational question for the operator team when verified KB, catalog, and FAQs "
@@ -476,20 +484,49 @@ class AgentToolExecutor:
                 "active_holds": self.ctx.get("active_holds", [])[:3],
             }
 
+        if fn_name == "get_group_passport_status":
+            from app.services.group_passport_service import group_passport_service
+
+            self._add_tool("group_passport_status")
+            gp_res = await group_passport_service.get_passport_status_for_receptionist(
+                operator_id=self.operator_id,
+                lead_id=self.lead_id,
+            )
+            self.action_result["group_passport"] = gp_res
+            return gp_res
+
         if fn_name == "log_knowledge_gap":
+            from app.db.mongo import get_db
+
             question = args.get("question") or ""
             self._add_tool("log_unanswered")
             gap = await triage_service.log_knowledge_gap(
                 operator_id=self.operator_id,
                 question=question,
             )
+            q_lower = question.lower()
+            is_safety_q = any(
+                w in q_lower
+                for w in ("safe", "medical", "pregnant", "asthma", "knee", "injury", "doctor", "diabetes", "bp")
+            )
+            await get_db().knowledge_gaps.update_one(
+                {"operator_id": self.operator_id, "gap_id": gap["gap_id"]},
+                {
+                    "$set": {
+                        "activity_scope": self.default_activity_id,
+                        "category": "safety" if is_safety_q else "operations",
+                        "priority": "HIGH" if is_safety_q else "MEDIUM",
+                        "uncertainty_reason": "No owner-approved verified rule matched this query.",
+                    }
+                },
+            )
             self.action_result["knowledge_gap"] = gap
             return {
                 "logged": True,
                 "gap": gap,
                 "message": (
-                    "I don't have an owner-approved answer for that specific question yet. "
-                    "I have logged it for the operator team to confirm so we give you accurate details."
+                    "I want to make sure I give you the correct information. "
+                    "Let me verify this with our adventure team. We will get back to you shortly."
                 ),
             }
 
