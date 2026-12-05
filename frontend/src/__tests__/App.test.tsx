@@ -213,4 +213,45 @@ describe('OkGhumo Frontend', () => {
     expect(userMatches).toHaveLength(1);
     expect(screen.getByText(/BLOCKED/)).toBeInTheDocument();
   });
+
+  it('drives hero route drawing and postcard reveals strictly from scroll progress', async () => {
+    const { container } = render(<App />);
+    await act(async () => {});
+
+    const hero = container.querySelector('.hero') as HTMLElement;
+    const routePath = container.querySelector('.route-path') as SVGPathElement;
+    expect(hero).toBeInTheDocument();
+    expect(routePath).toBeInTheDocument();
+
+    // At initial scroll=0, drawProgress is 0.06 -> strokeDashoffset = 0.94, postcards hidden
+    expect(Number(routePath.getAttribute('stroke-dashoffset'))).toBeCloseTo(0.94, 2);
+    expect(container.querySelectorAll('.postcard.is-revealed')).toHaveLength(0);
+
+    // Simulate scrolling 85% through the sticky hero track
+    hero.getBoundingClientRect = () =>
+      ({
+        top: -850,
+        height: 2000,
+        bottom: 1150,
+        left: 0,
+        right: 1200,
+        width: 1200,
+        x: 0,
+        y: -850,
+        toJSON: () => {},
+      }) as DOMRect;
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 1000 });
+
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
+    await act(async () => {
+      fireEvent.scroll(window);
+    });
+    rafSpy.mockRestore();
+
+    expect(Number(routePath.getAttribute('stroke-dashoffset'))).toBeLessThan(0.2);
+    expect(container.querySelectorAll('.postcard.is-revealed').length).toBeGreaterThanOrEqual(4);
+  });
 });
