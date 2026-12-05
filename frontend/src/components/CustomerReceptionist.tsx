@@ -76,6 +76,7 @@ export default function CustomerReceptionist() {
         });
         setSessionId(res.session_id);
         setSessionToken(res.session_token);
+        setIsVoiceActive(false);
         setMessages([
           {
             id: 'sys_1',
@@ -140,24 +141,24 @@ export default function CustomerReceptionist() {
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+    <div className="grid grid-cols-1 lg:grid-cols-3 gap-[24px]">
       {/* Left: Synthetic Caller Simulator & Voice Consent */}
-      <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-5 shadow-xs">
+      <div className="bg-[#FFFFFF] rounded-[14px] border border-[#E6E7EC] p-[24px] space-y-[26px] shadow-[0_2px_12px_rgba(11,11,18,0.04)]">
         <div>
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-emerald-600" />
+          <h2 className="text-[12px] leading-[16px] font-semibold uppercase tracking-[0.08em] text-[#6B6F7C] flex items-center gap-[6px]">
+            <Sparkles className="w-4 h-4 text-[#FF7A26]" />
             Demo Caller Simulator
           </h2>
-          <p className="text-xs text-slate-500 mt-1">
+          <p className="text-[14px] leading-[20px] font-medium text-[#6B6F7C] mt-[6px]">
             Select a synthetic persona to test grounded AI reception, safety rules, and temporary holds.
           </p>
         </div>
 
-        <div className="space-y-2">
-          <label className="block text-xs font-medium text-slate-700">Synthetic Caller</label>
+        <div className="space-y-[14px]">
+          <label className="block text-[12px] leading-[16px] font-semibold text-[#0B0B12]">Synthetic Caller</label>
           <select
             aria-label="Synthetic Caller"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+            className="w-full rounded-[14px] border border-[#E6E7EC] px-[16px] py-[12px] text-[14px] font-medium bg-[#FFFFFF] text-[#0B0B12] focus:outline-none focus:ring-2 focus:ring-[#5C8CFF]"
             value={selectedCallerIdx}
             onChange={(e) => setSelectedCallerIdx(Number(e.target.value))}
           >
@@ -171,50 +172,58 @@ export default function CustomerReceptionist() {
             type="button"
             onClick={() => startSession(selectedCallerIdx, false)}
             disabled={loading}
-            className="w-full rounded-lg bg-slate-900 text-white py-2 px-3 text-sm font-medium hover:bg-slate-800 disabled:opacity-50"
+            className="w-full h-[48px] rounded-full bg-[#0B0B12] text-[#FFFFFF] px-[22px] text-[15px] leading-[20px] font-semibold hover:opacity-90 disabled:opacity-50 transition"
           >
             Start Chat Session
           </button>
         </div>
 
-        <div className="border-t border-slate-100 pt-4 space-y-3">
+        <div className="border-t border-[#E6E7EC] pt-[14px] space-y-[14px]">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 flex items-center gap-1.5">
-              <Mic className="w-3.5 h-3.5 text-indigo-600" />
+            <span className="text-[12px] leading-[16px] font-semibold uppercase tracking-[0.08em] text-[#6B6F7C] flex items-center gap-[6px]">
+              <Mic className="w-3.5 h-3.5 text-[#FF7A26]" />
               Voice Channel
             </span>
-            <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
+            <span className="text-[12px] leading-[16px] font-semibold px-[14px] py-[4px] rounded-full bg-[#F5F5F7] text-[#FF7A26] border border-[#E6E7EC]">
               {voiceMode}
             </span>
           </div>
 
-          <div className="flex gap-2 text-xs">
+          <div className="flex gap-[6px]">
             <button
               type="button"
               onClick={() => setConsentLang('hinglish')}
-              className={`px-2.5 py-1 rounded border ${consentLang === 'hinglish' ? 'bg-indigo-50 border-indigo-300 text-indigo-800 font-medium' : 'border-slate-200 text-slate-600'}`}
+              className={`px-[14px] py-[8px] rounded-full text-[14px] leading-[20px] font-medium border transition ${
+                consentLang === 'hinglish'
+                  ? 'bg-[#0B0B12] text-[#FFFFFF] border-[#0B0B12]'
+                  : 'bg-[#FFFFFF] text-[#0B0B12] border-[#E6E7EC] hover:bg-[#F5F5F7]'
+              }`}
             >
               Hinglish
             </button>
             <button
               type="button"
               onClick={() => setConsentLang('english')}
-              className={`px-2.5 py-1 rounded border ${consentLang === 'english' ? 'bg-indigo-50 border-indigo-300 text-indigo-800 font-medium' : 'border-slate-200 text-slate-600'}`}
+              className={`px-[14px] py-[8px] rounded-full text-[14px] leading-[20px] font-medium border transition ${
+                consentLang === 'english'
+                  ? 'bg-[#0B0B12] text-[#FFFFFF] border-[#0B0B12]'
+                  : 'bg-[#FFFFFF] text-[#0B0B12] border-[#E6E7EC] hover:bg-[#F5F5F7]'
+              }`}
             >
               English
             </button>
           </div>
 
-          <p className="text-xs text-slate-600 bg-slate-50 p-2.5 rounded-lg border border-slate-200">
+          <p className="text-[14px] leading-[20px] text-[#6B6F7C] bg-[#F5F5F7] p-[14px] rounded-[9px] border border-[#E6E7EC]">
             "{consentPrompt}"
           </p>
 
-          <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+          <label className="flex items-center gap-[8px] text-[14px] text-[#0B0B12] cursor-pointer">
             <input
               type="checkbox"
               checked={consentGiven}
               onChange={(e) => setConsentGiven(e.target.checked)}
-              className="rounded border-slate-300"
+              className="rounded border-[#E6E7EC] accent-[#0B0B12]"
             />
             Customer grants recording consent
           </label>
@@ -223,15 +232,15 @@ export default function CustomerReceptionist() {
             type="button"
             onClick={() => startSession(selectedCallerIdx, true)}
             disabled={loading}
-            className="w-full rounded-lg border border-indigo-600 text-indigo-700 py-2 px-3 text-sm font-medium hover:bg-indigo-50 disabled:opacity-50"
+            className="w-full h-[40px] rounded-full border border-[#E6E7EC] bg-[#FFFFFF] text-[#0B0B12] px-[18px] text-[15px] leading-[20px] font-semibold hover:bg-[#F5F5F7] disabled:opacity-50 transition"
           >
-            Start Voice Session (Consent Gated)
+            Start Voice Session
           </button>
         </div>
 
-        <div className="border-t border-slate-100 pt-4 space-y-2">
-          <div className="text-xs font-medium text-slate-600">Quick Scripted Prompts</div>
-          <div className="flex flex-wrap gap-1.5">
+        <div className="border-t border-[#E6E7EC] pt-[14px] space-y-[8px]">
+          <div className="text-[12px] leading-[16px] font-semibold text-[#6B6F7C]">Quick Scripted Prompts</div>
+          <div className="flex flex-wrap gap-[6px]">
             {[
               'Check rafting availability for 6 people',
               'Hold 6 seats at 10:30 AM',
@@ -242,7 +251,7 @@ export default function CustomerReceptionist() {
                 key={q}
                 type="button"
                 onClick={() => handleSend(q)}
-                className="text-xs px-2.5 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-700 text-left"
+                className="text-[12px] leading-[16px] font-medium px-[14px] py-[8px] rounded-full bg-[#FFFFFF] hover:bg-[#0B0B12] hover:text-[#FFFFFF] text-[#0B0B12] border border-[#E6E7EC] text-left transition"
               >
                 {q}
               </button>
@@ -252,50 +261,50 @@ export default function CustomerReceptionist() {
       </div>
 
       {/* Right: Customer Chat Interface */}
-      <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 flex flex-col h-[640px] shadow-xs">
-        <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+      <div className="lg:col-span-2 bg-[#FFFFFF] rounded-[14px] border border-[#E6E7EC] flex flex-col h-[660px] shadow-[0_2px_12px_rgba(11,11,18,0.04)]">
+        <div className="px-[24px] py-[14px] border-b border-[#E6E7EC] flex flex-wrap items-center justify-between gap-[14px]">
           <div>
-            <h2 className="text-base font-semibold text-slate-900">OkGhumo AI Receptionist</h2>
-            <p className="text-xs text-slate-500">
+            <h2 className="text-[23px] leading-[28px] font-semibold text-[#0B0B12]">OkGhumo AI Receptionist</h2>
+            <p className="text-[12px] leading-[16px] text-[#6B6F7C] mt-[2px]">
               {sessionId ? `Active Session: ${sessionId}` : 'Select a caller or type a message to begin'}
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-[8px]">
             {isVoiceActive && (
-              <div className="flex items-center gap-0.5 px-2.5 py-1 rounded-full bg-indigo-50 border border-indigo-200" title="Voice active">
+              <div className="flex items-center gap-0.5 px-[14px] py-[6px] rounded-full bg-[#F5F5F7] border border-[#E6E7EC]" title="Voice active">
                 {[12, 20, 14, 22, 10, 18].map((h, i) => (
                   <span
                     key={i}
-                    className="w-0.5 bg-indigo-600 rounded-full animate-pulse"
+                    className="w-0.5 bg-[#FF7A26] rounded-full animate-pulse"
                     style={{ height: `${h}px`, animationDelay: `${i * 120}ms` }}
                   />
                 ))}
-                <span className="text-[10px] font-medium text-indigo-700 ml-1.5">Voice Live</span>
+                <span className="text-[12px] font-semibold text-[#0B0B12] ml-[6px]">Voice Live</span>
               </div>
             )}
             <button
               type="button"
               onClick={() => setWhatsappView((v) => !v)}
-              className={`text-xs px-2.5 py-1 rounded-md border font-medium transition ${
+              className={`px-[14px] py-[8px] rounded-full text-[14px] leading-[20px] font-medium border transition ${
                 whatsappView
-                  ? 'bg-emerald-600 text-white border-emerald-600'
-                  : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                  ? 'bg-[#0B0B12] text-[#FFFFFF] border-[#0B0B12]'
+                  : 'bg-[#FFFFFF] text-[#0B0B12] border-[#E6E7EC] hover:bg-[#F5F5F7]'
               }`}
             >
               {whatsappView ? 'WhatsApp View' : 'Web Chat'}
             </button>
           </div>
           {activeHold && (
-            <div className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium">
-              <Clock className="w-3.5 h-3.5" />
+            <div className="flex items-center gap-[6px] px-[14px] py-[6px] rounded-full bg-[#F5F5F7] border border-[#FF7A26] text-[#0B0B12] text-[12px] font-semibold">
+              <Clock className="w-3.5 h-3.5 text-[#FF7A26]" />
               Temporary Hold: {String(activeHold.hold_id)} ({String(activeHold.seats)} seats — Not Confirmed)
             </div>
           )}
         </div>
 
-        <div className={`flex-1 overflow-y-auto p-5 space-y-3 ${whatsappView ? 'bg-[#efeae2]' : 'bg-slate-50/50'}`}>
+        <div className={`flex-1 overflow-y-auto p-[24px] space-y-[14px] ${whatsappView ? 'bg-[#F5F5F7]' : 'bg-[#FFFFFF]'}`}>
           {messages.length === 0 && (
-            <div className="text-center text-sm text-slate-400 mt-16">
+            <div className="text-center text-[14px] text-[#A7AAB8] mt-16">
               Start a session from the simulator or send a message below.
             </div>
           )}
@@ -305,26 +314,26 @@ export default function CustomerReceptionist() {
               className={`flex ${m.role === 'customer' ? 'justify-end' : m.role === 'system' ? 'justify-center' : 'justify-start'}`}
             >
               {m.role === 'system' ? (
-                <span className="text-[11px] text-slate-500 bg-slate-200/70 px-3 py-1 rounded-full">
+                <span className="text-[12px] leading-[16px] font-medium text-[#6B6F7C] bg-[#F5F5F7] border border-[#E6E7EC] px-[14px] py-[6px] rounded-full">
                   {m.text}
                 </span>
               ) : (
                 <div
-                  className={`max-w-[82%] rounded-xl px-4 py-2.5 text-sm ${
+                  className={`max-w-[82%] rounded-[14px] px-[16px] py-[12px] text-[14px] leading-[20px] ${
                     m.role === 'customer'
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-white border border-slate-200 text-slate-800 shadow-2xs'
+                      ? 'bg-[#0B0B12] text-[#FFFFFF]'
+                      : 'bg-[#F5F5F7] border border-[#E6E7EC] text-[#0B0B12]'
                   }`}
                 >
-                  <p className="whitespace-pre-wrap leading-relaxed">{m.text}</p>
+                  <p className="whitespace-pre-wrap">{m.text}</p>
                   {m.tools && m.tools.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1.5">
+                    <div className="mt-[8px] flex flex-wrap gap-[6px]">
                       {m.tools.map((t) => (
                         <span
                           key={t}
-                          className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200"
+                          className="inline-flex items-center gap-[4px] text-[12px] font-semibold px-[10px] py-[2px] rounded-full bg-[#FFFFFF] text-[#0B0B12] border border-[#E6E7EC]"
                         >
-                          <CheckCircle2 className="w-2.5 h-2.5" />
+                          <CheckCircle2 className="w-3 h-3 text-[#FF7A26]" />
                           {t}
                         </span>
                       ))}
@@ -334,11 +343,11 @@ export default function CustomerReceptionist() {
               )}
             </div>
           ))}
-          {loading && <div className="text-xs text-slate-500 italic">Checking authoritative backend state...</div>}
+          {loading && <div className="text-[12px] text-[#6B6F7C] italic">Checking authoritative backend state...</div>}
         </div>
 
         {error && (
-          <div className="mx-5 mb-2 px-3 py-2 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center gap-2">
+          <div className="mx-[24px] mb-[8px] px-[14px] py-[10px] rounded-[9px] bg-[#FFFFFF] border border-[#E5484D] text-[#E5484D] text-[12px] font-medium flex items-center gap-[8px]">
             <ShieldAlert className="w-4 h-4 shrink-0" />
             {error}
           </div>
@@ -349,21 +358,21 @@ export default function CustomerReceptionist() {
             e.preventDefault();
             handleSend();
           }}
-          className="p-4 border-t border-slate-200 flex gap-2 bg-white rounded-b-xl"
+          className="p-[14px] border-t border-[#E6E7EC] flex gap-[14px] bg-[#FFFFFF] rounded-b-[14px]"
         >
           <input
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder="Ask about availability, temporary holds, safety rules..."
-            className="flex-1 rounded-lg border border-slate-300 px-3.5 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-slate-900"
+            className="flex-1 rounded-[14px] border border-[#E6E7EC] bg-[#FFFFFF] text-[#0B0B12] placeholder-[#A7AAB8] px-[16px] py-[12px] text-[16px] leading-[24px] focus:outline-none focus:ring-2 focus:ring-[#5C8CFF]"
           />
           <button
             type="submit"
             disabled={loading || !input.trim()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 text-white px-4 py-2 text-sm font-medium hover:bg-emerald-700 disabled:opacity-50"
+            className="inline-flex items-center gap-[6px] h-[48px] rounded-full bg-[#0B0B12] text-[#FFFFFF] px-[22px] text-[15px] leading-[20px] font-semibold hover:opacity-90 disabled:opacity-50 transition"
           >
-            <Send className="w-4 h-4" />
+            <Send className="w-4 h-4 text-[#FF7A26]" />
             Send
           </button>
         </form>

@@ -21,82 +21,83 @@ export default function ImpactCalculator({ demoEnquiriesCount }: Props) {
   const illustrativeValue = Math.round(estimatedRecoveredBookings * safeValue);
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-5 shadow-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <div className="bg-[#FFFFFF] rounded-[14px] border border-[#E6E7EC] p-[24px] space-y-[26px] shadow-[0_2px_12px_rgba(11,11,18,0.04)]">
+      <div className="flex flex-wrap items-center justify-between gap-[14px]">
         <div>
-          <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-            <Calculator className="w-4 h-4 text-emerald-600" />
+          <h3 className="text-[23px] leading-[28px] font-semibold text-[#0B0B12] flex items-center gap-[8px]">
+            <Calculator className="w-5 h-5 text-[#FF7A26]" />
             Illustrative Impact Calculator
           </h3>
-          <p className="text-xs text-slate-500">
-            Demo-derived enquiry count: <span className="font-semibold text-slate-700">{demoEnquiriesCount}</span> (manual assumptions below are editable).
+          <p className="text-[14px] leading-[20px] font-medium text-[#6B6F7C] mt-[6px]">
+            Demo-derived enquiry count:{' '}
+            <span className="font-semibold text-[#0B0B12]">{demoEnquiriesCount}</span> (manual assumptions below are editable).
           </p>
         </div>
-        <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
+        <span className="text-[12px] leading-[16px] font-semibold tracking-[0.08em] px-[14px] py-[6px] rounded-full bg-[#F5F5F7] text-[#FF7A26] border border-[#E6E7EC]">
           Illustrative, not revenue.
         </span>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-3 gap-4 text-sm">
-        <label className="space-y-1">
-          <span className="text-xs font-medium text-slate-600">Enquiry Volume (count)</span>
+      <div className="grid grid-cols-2 md:grid-cols-3 gap-[14px] text-[14px]">
+        <label className="space-y-[6px]">
+          <span className="text-[12px] leading-[16px] font-semibold text-[#6B6F7C]">Enquiry Volume (count)</span>
           <input
             type="number"
             min={0}
             value={enquiryVolume}
             onChange={(e) => setEnquiryVolume(Math.max(0, Number(e.target.value)))}
-            className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
+            className="w-full rounded-[14px] border border-[#E6E7EC] bg-[#FFFFFF] text-[#0B0B12] px-[16px] py-[12px] text-[16px] focus:outline-none focus:ring-2 focus:ring-[#5C8CFF]"
           />
         </label>
-        <label className="space-y-1">
-          <span className="text-xs font-medium text-slate-600">Time Period</span>
+        <label className="space-y-[6px]">
+          <span className="text-[12px] leading-[16px] font-semibold text-[#6B6F7C]">Time Period</span>
           <select
             value={timePeriod}
             onChange={(e) => setTimePeriod(e.target.value as 'Saturday' | 'Weekly' | 'Monthly')}
-            className="w-full rounded-lg border border-slate-300 px-3 py-1.5 bg-white"
+            className="w-full rounded-[14px] border border-[#E6E7EC] bg-[#FFFFFF] text-[#0B0B12] px-[16px] py-[12px] text-[16px] focus:outline-none focus:ring-2 focus:ring-[#5C8CFF]"
           >
             <option value="Saturday">Per Saturday</option>
             <option value="Weekly">Per Week</option>
             <option value="Monthly">Per Month</option>
           </select>
         </label>
-        <label className="space-y-1">
-          <span className="text-xs font-medium text-slate-600">Missed Enquiries (manual)</span>
+        <label className="space-y-[6px]">
+          <span className="text-[12px] leading-[16px] font-semibold text-[#6B6F7C]">Missed Enquiries (manual)</span>
           <input
             type="number"
             min={0}
             value={missedEnquiries}
             onChange={(e) => setMissedEnquiries(Math.max(0, Number(e.target.value)))}
-            className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
+            className="w-full rounded-[14px] border border-[#E6E7EC] bg-[#FFFFFF] text-[#0B0B12] px-[16px] py-[12px] text-[16px] focus:outline-none focus:ring-2 focus:ring-[#5C8CFF]"
           />
         </label>
-        <label className="space-y-1">
-          <span className="text-xs font-medium text-slate-600">Recovery Rate (%)</span>
+        <label className="space-y-[6px]">
+          <span className="text-[12px] leading-[16px] font-semibold text-[#6B6F7C]">Recovery Rate (%)</span>
           <input
             type="number"
             min={0}
             max={100}
             value={recoveryRatePct}
             onChange={(e) => setRecoveryRatePct(Math.max(0, Math.min(100, Number(e.target.value))))}
-            className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
+            className="w-full rounded-[14px] border border-[#E6E7EC] bg-[#FFFFFF] text-[#0B0B12] px-[16px] py-[12px] text-[16px] focus:outline-none focus:ring-2 focus:ring-[#5C8CFF]"
           />
         </label>
-        <label className="space-y-1">
-          <span className="text-xs font-medium text-slate-600">Avg Booking Value ({currency})</span>
+        <label className="space-y-[6px]">
+          <span className="text-[12px] leading-[16px] font-semibold text-[#6B6F7C]">Avg Booking Value ({currency})</span>
           <input
             type="number"
             min={0}
             value={avgBookingValue}
             onChange={(e) => setAvgBookingValue(Math.max(0, Number(e.target.value)))}
-            className="w-full rounded-lg border border-slate-300 px-3 py-1.5"
+            className="w-full rounded-[14px] border border-[#E6E7EC] bg-[#FFFFFF] text-[#0B0B12] px-[16px] py-[12px] text-[16px] focus:outline-none focus:ring-2 focus:ring-[#5C8CFF]"
           />
         </label>
-        <label className="space-y-1">
-          <span className="text-xs font-medium text-slate-600">Currency</span>
+        <label className="space-y-[6px]">
+          <span className="text-[12px] leading-[16px] font-semibold text-[#6B6F7C]">Currency</span>
           <select
             value={currency}
             onChange={(e) => setCurrency(e.target.value as 'INR' | 'USD')}
-            className="w-full rounded-lg border border-slate-300 px-3 py-1.5 bg-white"
+            className="w-full rounded-[14px] border border-[#E6E7EC] bg-[#FFFFFF] text-[#0B0B12] px-[16px] py-[12px] text-[16px] focus:outline-none focus:ring-2 focus:ring-[#5C8CFF]"
           >
             <option value="INR">INR</option>
             <option value="USD">USD</option>
@@ -104,26 +105,32 @@ export default function ImpactCalculator({ demoEnquiriesCount }: Props) {
         </label>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 bg-slate-50 p-4 rounded-lg border border-slate-200">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-[14px] bg-[#F5F5F7] p-[24px] rounded-[14px] border border-[#E6E7EC]">
         <div>
-          <div className="text-xs text-slate-500">Estimated Recovered Bookings ({timePeriod})</div>
-          <div className="text-2xl font-bold text-slate-900">{estimatedRecoveredBookings} bookings</div>
-          <div className="text-[11px] text-slate-500 mt-1">
+          <div className="text-[12px] leading-[16px] font-semibold text-[#6B6F7C]">
+            Estimated Recovered Bookings ({timePeriod})
+          </div>
+          <div className="text-[32px] leading-[38px] font-semibold text-[#0B0B12] mt-[6px]">
+            {estimatedRecoveredBookings} bookings
+          </div>
+          <div className="text-[12px] leading-[16px] text-[#6B6F7C] mt-[6px]">
             Formula: {safeMissed} Missed Enquiries × {recoveryRatePct}% Recovery Rate
           </div>
         </div>
         <div>
-          <div className="text-xs text-slate-500">Illustrative Value ({timePeriod})</div>
-          <div className="text-2xl font-bold text-emerald-700">
+          <div className="text-[12px] leading-[16px] font-semibold text-[#6B6F7C]">
+            Illustrative Value ({timePeriod})
+          </div>
+          <div className="text-[32px] leading-[38px] font-semibold text-[#FF7A26] mt-[6px]">
             {currency} {illustrativeValue.toLocaleString()}
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">
+          <div className="text-[12px] leading-[16px] text-[#6B6F7C] mt-[6px]">
             Formula: {estimatedRecoveredBookings} × {currency} {safeValue.toLocaleString()} Avg Booking Value
           </div>
         </div>
       </div>
 
-      <p className="text-xs font-medium text-amber-800">
+      <p className="text-[12px] leading-[16px] font-medium text-[#6B6F7C]">
         Disclaimer: Illustrative, not revenue. Output reflects manual assumptions and not realized bookings or guaranteed financial impact.
       </p>
     </div>

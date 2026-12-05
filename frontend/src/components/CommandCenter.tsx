@@ -28,10 +28,7 @@ export default function CommandCenter() {
   const [livePing, setLivePing] = useState<string | null>(null);
   const [demoRunning, setDemoRunning] = useState(false);
 
-  // Knowledge gap approval drafts
   const [gapDrafts, setGapDrafts] = useState<Record<string, string>>({});
-
-  // Batch cancellation modal state
   const [previewJob, setPreviewJob] = useState<Awaited<ReturnType<typeof api.previewReschedule>> | null>(null);
   const [confirmInput, setConfirmInput] = useState('');
   const [execResult, setExecResult] = useState<Awaited<ReturnType<typeof api.executeReschedule>> | null>(null);
@@ -54,7 +51,6 @@ export default function CommandCenter() {
     if (!token) return;
     const id = setInterval(fetchState, 2000);
 
-    // WebSocket live activity feed
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     let ws: WebSocket | null = null;
     try {
@@ -63,7 +59,9 @@ export default function CommandCenter() {
         try {
           const msg = JSON.parse(ev.data);
           if (msg.event === 'customer_activity') {
-            setLivePing(`Live ping: ${msg.payload.customer_name} (${(msg.payload.tools_used || []).join(', ') || msg.payload.channel})`);
+            setLivePing(
+              `Live ping: ${msg.payload.customer_name} (${(msg.payload.tools_used || []).join(', ') || msg.payload.channel})`
+            );
             fetchState();
           }
         } catch {
@@ -222,31 +220,33 @@ export default function CommandCenter() {
 
   if (!token) {
     return (
-      <div className="max-w-md mx-auto mt-12 bg-white rounded-xl border border-slate-200 p-6 shadow-xs">
-        <div className="flex items-center gap-2 text-slate-900 font-semibold text-lg mb-1">
-          <Lock className="w-5 h-5 text-emerald-600" />
+      <div className="max-w-md mx-auto mt-[76px] bg-[#FFFFFF] rounded-[14px] border border-[#E6E7EC] p-[24px] shadow-[0_2px_12px_rgba(11,11,18,0.04)]">
+        <div className="flex items-center gap-[8px] text-[#0B0B12] font-semibold text-[23px] leading-[28px] mb-[6px]">
+          <Lock className="w-5 h-5 text-[#FF7A26]" />
           Owner Command Center Login
         </div>
-        <p className="text-xs text-slate-500 mb-4">Protected operational dashboard for Ganga Rapids Adventure Co.</p>
-        <form onSubmit={handleLogin} className="space-y-3">
+        <p className="text-[14px] leading-[20px] text-[#6B6F7C] mb-[24px]">
+          Protected operational dashboard for Ganga Rapids Adventure Co.
+        </p>
+        <form onSubmit={handleLogin} className="space-y-[14px]">
           <input
             type="text"
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder="Owner username"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            className="w-full rounded-[14px] border border-[#E6E7EC] bg-[#FFFFFF] text-[#0B0B12] placeholder-[#A7AAB8] px-[16px] py-[12px] text-[16px] focus:outline-none focus:ring-2 focus:ring-[#5C8CFF]"
           />
           <input
             type="password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="Password"
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            className="w-full rounded-[14px] border border-[#E6E7EC] bg-[#FFFFFF] text-[#0B0B12] placeholder-[#A7AAB8] px-[16px] py-[12px] text-[16px] focus:outline-none focus:ring-2 focus:ring-[#5C8CFF]"
           />
-          {authError && <div className="text-xs text-rose-600">{authError}</div>}
+          {authError && <div className="text-[12px] font-medium text-[#E5484D]">{authError}</div>}
           <button
             type="submit"
-            className="w-full rounded-lg bg-slate-900 text-white py-2 text-sm font-medium hover:bg-slate-800"
+            className="w-full h-[48px] rounded-full bg-[#0B0B12] text-[#FFFFFF] px-[22px] text-[15px] font-semibold hover:opacity-90 transition"
           >
             Sign In
           </button>
@@ -256,29 +256,31 @@ export default function CommandCenter() {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-[26px]">
       {/* DemoBar */}
-      <div className="bg-slate-900 text-white rounded-xl px-5 py-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="text-xs font-semibold uppercase tracking-wider text-emerald-400">Saturday DemoBar</span>
-          <span className="text-xs text-slate-300">
+      <div className="bg-[#FFFFFF] text-[#0B0B12] rounded-[14px] border border-[#E6E7EC] px-[24px] py-[14px] flex flex-wrap items-center justify-between gap-[14px] shadow-[0_2px_12px_rgba(11,11,18,0.04)]">
+        <div className="flex items-center gap-[14px]">
+          <span className="text-[12px] leading-[16px] font-semibold uppercase tracking-[0.08em] text-[#FF7A26]">
+            Saturday DemoBar
+          </span>
+          <span className="text-[14px] leading-[20px] font-medium text-[#6B6F7C]">
             {state?.operator?.name || 'Ganga Rapids'} · River: {state?.operator?.river_status || 'OPEN'}
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-[8px]">
           <button
             type="button"
             onClick={handlePlayDemoScenario}
             disabled={demoRunning}
-            className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50"
+            className="inline-flex items-center gap-[6px] h-[40px] px-[18px] rounded-full bg-[#0B0B12] text-[#FFFFFF] text-[14px] font-semibold hover:opacity-90 disabled:opacity-50 transition"
           >
-            <Play className="w-3.5 h-3.5" />
+            <Play className="w-3.5 h-3.5 text-[#FF7A26]" />
             {demoRunning ? 'Running Demo...' : 'Play Demo Scenario'}
           </button>
           <button
             type="button"
             onClick={handleSimulateRain}
-            className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500"
+            className="inline-flex items-center gap-[6px] h-[40px] px-[18px] rounded-full bg-[#FF7A26] text-[#FFFFFF] text-[14px] font-semibold hover:opacity-90 transition"
           >
             <CloudRain className="w-3.5 h-3.5" />
             {state?.operator?.river_status === 'OPEN' ? 'Simulate Heavy Rain' : 'Clear Weather'}
@@ -286,7 +288,7 @@ export default function CommandCenter() {
           <button
             type="button"
             onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700"
+            className="inline-flex items-center gap-[6px] h-[40px] px-[18px] rounded-full bg-[#FFFFFF] text-[#0B0B12] border border-[#E6E7EC] text-[14px] font-medium hover:bg-[#F5F5F7] transition"
           >
             <Download className="w-3.5 h-3.5" />
             Export CSV
@@ -294,7 +296,7 @@ export default function CommandCenter() {
           <button
             type="button"
             onClick={handleReset}
-            className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700"
+            className="inline-flex items-center gap-[6px] h-[40px] px-[18px] rounded-full bg-[#FFFFFF] text-[#0B0B12] border border-[#E6E7EC] text-[14px] font-medium hover:bg-[#F5F5F7] transition"
           >
             <RefreshCw className="w-3.5 h-3.5" />
             Reset Demo
@@ -302,7 +304,7 @@ export default function CommandCenter() {
           <button
             type="button"
             onClick={() => handlePreviewCancel('SLOT_RAFT_1500')}
-            className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500"
+            className="inline-flex items-center gap-[6px] h-[40px] px-[18px] rounded-full bg-[#E5484D] text-[#FFFFFF] text-[14px] font-semibold hover:opacity-90 transition"
           >
             <AlertTriangle className="w-3.5 h-3.5" />
             3 PM Cancel
@@ -313,7 +315,7 @@ export default function CommandCenter() {
               sessionStorage.removeItem('okghumo_owner_token');
               setToken(null);
             }}
-            className="text-xs text-slate-400 hover:text-white px-2"
+            className="text-[14px] font-medium text-[#6B6F7C] hover:text-[#0B0B12] px-[8px]"
           >
             Sign Out
           </button>
@@ -321,36 +323,38 @@ export default function CommandCenter() {
       </div>
 
       {livePing && (
-        <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 px-4 py-2 rounded-lg flex items-center justify-between">
-          <span>{livePing}</span>
-          <button type="button" onClick={() => setLivePing(null)} className="text-emerald-600 hover:underline">Dismiss</button>
+        <div className="text-[14px] text-[#0B0B12] bg-[#FFFFFF] border border-[#FF7A26] px-[16px] py-[12px] rounded-[14px] flex items-center justify-between">
+          <span className="font-medium">{livePing}</span>
+          <button type="button" onClick={() => setLivePing(null)} className="text-[12px] font-semibold text-[#FF7A26] hover:underline">
+            Dismiss
+          </button>
         </div>
       )}
-      {busyMsg && <div className="text-xs text-slate-600 bg-slate-100 px-4 py-2 rounded-lg">{busyMsg}</div>}
-      {errorMsg && <div className="text-xs text-rose-700 bg-rose-50 border border-rose-200 px-4 py-2 rounded-lg">{errorMsg}</div>}
+      {busyMsg && <div className="text-[14px] font-medium text-[#6B6F7C] bg-[#FFFFFF] border border-[#E6E7EC] px-[16px] py-[10px] rounded-[14px]">{busyMsg}</div>}
+      {errorMsg && <div className="text-[14px] font-medium text-[#E5484D] bg-[#FFFFFF] border border-[#E5484D] px-[16px] py-[10px] rounded-[14px]">{errorMsg}</div>}
 
       {/* 7 Operational Metrics */}
       {state && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-[14px]">
           {[
             { label: 'Total Enquiries', val: state.metrics.total_enquiries },
-            { label: 'Needs Owner Call', val: state.metrics.needs_owner_call, accent: 'text-rose-600' },
-            { label: 'Auto-Handled', val: state.metrics.auto_handled, accent: 'text-emerald-600' },
-            { label: 'Safety Blocked', val: state.metrics.safety_blocked, accent: 'text-amber-600' },
+            { label: 'Needs Owner Call', val: state.metrics.needs_owner_call, accent: 'text-[#E5484D]' },
+            { label: 'Auto-Handled', val: state.metrics.auto_handled, accent: 'text-[#0B0B12]' },
+            { label: 'Safety Blocked', val: state.metrics.safety_blocked, accent: 'text-[#FF7A26]' },
             { label: 'Active Holds', val: state.metrics.active_holds },
             { label: 'Confirmed Bookings', val: state.metrics.confirmed_bookings },
             { label: 'Seats Filled', val: `${state.metrics.seats_filled_pct}%` },
           ].map((m) => (
-            <div key={m.label} className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-2xs">
-              <div className="text-[11px] font-medium text-slate-500">{m.label}</div>
-              <div className={`text-xl font-bold mt-1 ${m.accent || 'text-slate-900'}`}>{m.val}</div>
+            <div key={m.label} className="bg-[#FFFFFF] rounded-[9px] border border-[#E6E7EC] p-[14px] shadow-[0_1px_4px_rgba(11,11,18,0.03)]">
+              <div className="text-[12px] leading-[16px] font-medium text-[#6B6F7C]">{m.label}</div>
+              <div className={`text-[23px] leading-[28px] font-semibold mt-[6px] ${m.accent || 'text-[#0B0B12]'}`}>{m.val}</div>
             </div>
           ))}
         </div>
       )}
 
-      {/* Sub-navigation */}
-      <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-2">
+      {/* Sub-navigation Chips */}
+      <div className="flex flex-wrap gap-[8px] border-b border-[#E6E7EC] pb-[14px]">
         {[
           { id: 'operations', label: 'SlotTracker & Triage' },
           { id: 'gaps', label: `Knowledge Gaps (${state?.knowledge_gaps.filter((g) => g.status === 'PENDING').length || 0})` },
@@ -361,8 +365,10 @@ export default function CommandCenter() {
             key={tab.id}
             type="button"
             onClick={() => setActiveTab(tab.id as typeof activeTab)}
-            className={`px-3.5 py-1.5 rounded-lg text-sm font-medium ${
-              activeTab === tab.id ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'
+            className={`px-[14px] py-[8px] rounded-full text-[14px] leading-[20px] font-medium border transition ${
+              activeTab === tab.id
+                ? 'bg-[#0B0B12] text-[#FFFFFF] border-[#0B0B12]'
+                : 'bg-[#FFFFFF] text-[#0B0B12] border-[#E6E7EC] hover:bg-[#F5F5F7]'
             }`}
           >
             {tab.label}
@@ -370,59 +376,67 @@ export default function CommandCenter() {
         ))}
       </div>
 
-      {/* Batch Cancellation Preview & Execute Modal/Panel */}
+      {/* Batch Cancellation Preview & Execute Panel */}
       {previewJob && (
-        <div className="bg-white rounded-xl border-2 border-rose-300 p-5 space-y-4 shadow-sm">
+        <div className="bg-[#FFFFFF] rounded-[14px] border-2 border-[#E5484D] p-[24px] space-y-[14px] shadow-[0_4px_20px_rgba(11,11,18,0.06)]">
           <div className="flex items-center justify-between">
-            <h3 className="text-base font-semibold text-slate-900">
-              Batch Cancellation Recovery — {previewJob.source_slot_label} (Dry-Run Preview v{previewJob.preview_version})
+            <h3 className="text-[18px] leading-[28px] font-semibold text-[#0B0B12]">
+              Batch Cancellation Recovery — {previewJob.source_slot_label} (Preview v{previewJob.preview_version})
             </h3>
-            <button type="button" onClick={() => setPreviewJob(null)} className="text-xs text-slate-500 hover:text-slate-800">
+            <button type="button" onClick={() => setPreviewJob(null)} className="text-[14px] font-medium text-[#6B6F7C] hover:text-[#0B0B12]">
               Close
             </button>
           </div>
-          <div className="space-y-2">
+          <div className="space-y-[6px]">
             {previewJob.plan.map((item) => (
-              <div key={item.booking_id} className="flex flex-wrap items-center justify-between gap-2 text-xs p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+              <div key={item.booking_id} className="flex flex-wrap items-center justify-between gap-[8px] text-[14px] p-[12px] rounded-[9px] bg-[#F5F5F7] border border-[#E6E7EC]">
                 <div>
-                  <span className="font-semibold text-slate-900">{item.customer_name}</span> ({item.seats} seats · {item.booking_id})
-                  {item.do_not_call && <span className="ml-2 px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-semibold">DNC</span>}
+                  <span className="font-semibold text-[#0B0B12]">{item.customer_name}</span> ({item.seats} seats · {item.booking_id})
+                  {item.do_not_call && (
+                    <span className="ml-[8px] px-[8px] py-[2px] rounded-full bg-[#FFFFFF] border border-[#E5484D] text-[#E5484D] text-[12px] font-semibold">
+                      DNC
+                    </span>
+                  )}
                 </div>
-                <div className="flex items-center gap-2">
-                  <span className={`px-2 py-0.5 rounded font-semibold ${item.action === 'MOVE_WHOLE_GROUP' ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'}`}>
-                    {item.action === 'MOVE_WHOLE_GROUP' ? `Move → ${item.target_slot_label}` : 'Needs Owner Call'}
-                  </span>
-                </div>
+                <span
+                  className={`px-[14px] py-[4px] rounded-full text-[12px] font-semibold ${
+                    item.action === 'MOVE_WHOLE_GROUP'
+                      ? 'bg-[#0B0B12] text-[#FFFFFF]'
+                      : 'bg-[#FFFFFF] text-[#E5484D] border border-[#E5484D]'
+                  }`}
+                >
+                  {item.action === 'MOVE_WHOLE_GROUP' ? `Move → ${item.target_slot_label}` : 'Needs Owner Call'}
+                </span>
               </div>
             ))}
           </div>
 
           {!execResult ? (
-            <div className="flex flex-wrap items-center gap-2 pt-2">
+            <div className="flex flex-wrap items-center gap-[8px] pt-[6px]">
               <input
                 type="text"
                 value={confirmInput}
                 onChange={(e) => setConfirmInput(e.target.value)}
                 placeholder={`Type: ${previewJob.exact_confirmation_phrase}`}
-                className="flex-1 min-w-[260px] rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                className="flex-1 min-w-[260px] rounded-[14px] border border-[#E6E7EC] bg-[#FFFFFF] text-[#0B0B12] px-[16px] py-[10px] text-[14px] focus:outline-none focus:ring-2 focus:ring-[#5C8CFF]"
               />
               <button
                 type="button"
                 onClick={handleExecuteCancel}
-                className="rounded-lg bg-rose-600 text-white px-4 py-1.5 text-sm font-medium hover:bg-rose-700"
+                className="h-[40px] rounded-full bg-[#E5484D] text-[#FFFFFF] px-[18px] text-[14px] font-semibold hover:opacity-90 transition"
               >
                 Execute Batch Recovery
               </button>
               <button
                 type="button"
                 onClick={() => token && api.stopReschedule(token, previewJob.job_id)}
-                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
+                className="h-[40px] rounded-full bg-[#FFFFFF] border border-[#E6E7EC] px-[18px] text-[14px] font-medium text-[#0B0B12] hover:bg-[#F5F5F7] transition"
               >
                 Stop
               </button>
             </div>
           ) : (
-            <div className="p-3 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 space-y-1">
+            <div className="p-[14px] rounded-[9px] bg-[#F5F5F7] border border-[#E6E7EC] text-[14px] text-[#0B0B12] space-y-[4px]">
               <div className="font-semibold">Execution Status: {execResult.status}</div>
               {execResult.results.map((r) => (
                 <div key={r.booking_id}>
@@ -435,46 +449,52 @@ export default function CommandCenter() {
       )}
 
       {activeTab === 'operations' && state && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-[24px]">
           {/* SlotTracker + TriageFeed */}
-          <div className="lg:col-span-2 space-y-6">
-            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
-              <div className="flex items-center justify-between mb-3">
-                <h3 className="text-base font-semibold text-slate-900">SlotTracker (Live 2s Polling)</h3>
-                <span className="text-[11px] text-slate-500">Backend Authoritative</span>
+          <div className="lg:col-span-2 space-y-[26px]">
+            <div className="bg-[#FFFFFF] rounded-[14px] border border-[#E6E7EC] p-[24px] shadow-[0_2px_12px_rgba(11,11,18,0.04)]">
+              <div className="flex items-center justify-between mb-[14px]">
+                <h3 className="text-[23px] leading-[28px] font-semibold text-[#0B0B12]">SlotTracker</h3>
+                <span className="text-[12px] font-medium text-[#6B6F7C]">Live 2s Polling · Backend Authoritative</span>
               </div>
               <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="text-xs text-slate-500 border-b border-slate-200">
+                <table className="w-full text-[14px] text-left">
+                  <thead className="text-[12px] font-semibold text-[#6B6F7C] border-b border-[#E6E7EC]">
                     <tr>
-                      <th className="py-2">Slot</th>
-                      <th className="py-2">Cap</th>
-                      <th className="py-2">Conf</th>
-                      <th className="py-2">Held</th>
-                      <th className="py-2">Avail</th>
-                      <th className="py-2">Status</th>
-                      <th className="py-2 text-right">Action</th>
+                      <th className="py-[10px]">Slot</th>
+                      <th className="py-[10px]">Cap</th>
+                      <th className="py-[10px]">Conf</th>
+                      <th className="py-[10px]">Held</th>
+                      <th className="py-[10px]">Avail</th>
+                      <th className="py-[10px]">Status</th>
+                      <th className="py-[10px] text-right">Action</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-[#E6E7EC]">
                     {state.slots.map((s) => (
                       <tr key={s.slot_id}>
-                        <td className="py-2.5 font-medium text-slate-900">{s.label}</td>
-                        <td className="py-2.5">{s.capacity}</td>
-                        <td className="py-2.5">{s.confirmed_seats}</td>
-                        <td className="py-2.5 text-amber-700 font-medium">{s.held_seats}</td>
-                        <td className="py-2.5 font-semibold text-emerald-700">{s.available}</td>
-                        <td className="py-2.5">
-                          <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${s.status === 'OPEN' ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
+                        <td className="py-[12px] font-semibold text-[#0B0B12]">{s.label}</td>
+                        <td className="py-[12px] text-[#6B6F7C]">{s.capacity}</td>
+                        <td className="py-[12px] text-[#6B6F7C]">{s.confirmed_seats}</td>
+                        <td className="py-[12px] text-[#FF7A26] font-semibold">{s.held_seats}</td>
+                        <td className="py-[12px] font-semibold text-[#0B0B12]">{s.available}</td>
+                        <td className="py-[12px]">
+                          <span
+                            className={`text-[12px] px-[10px] py-[2px] rounded-full font-semibold ${
+                              s.status === 'OPEN'
+                                ? 'bg-[#F5F5F7] text-[#0B0B12]'
+                                : 'bg-[#FFFFFF] text-[#E5484D] border border-[#E5484D]'
+                            }`}
+                          >
                             {s.status}
                           </span>
                         </td>
-                        <td className="py-2.5 text-right">
+                        <td className="py-[12px] text-right">
                           {s.status === 'OPEN' && s.confirmed_seats > 0 && (
                             <button
                               type="button"
                               onClick={() => handlePreviewCancel(s.slot_id)}
-                              className="text-xs text-rose-600 hover:underline font-medium"
+                              className="text-[12px] text-[#E5484D] hover:underline font-semibold"
                             >
                               Cancel Batch
                             </button>
@@ -487,61 +507,69 @@ export default function CommandCenter() {
               </div>
             </div>
 
-            <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs space-y-3">
-              <h3 className="text-base font-semibold text-slate-900">TriageFeed</h3>
-              <div className="space-y-2.5">
+            <div className="bg-[#FFFFFF] rounded-[14px] border border-[#E6E7EC] p-[24px] shadow-[0_2px_12px_rgba(11,11,18,0.04)] space-y-[14px]">
+              <h3 className="text-[23px] leading-[28px] font-semibold text-[#0B0B12]">TriageFeed</h3>
+              <div className="space-y-[14px]">
                 {state.triage_items.map((t) => (
                   <div
                     key={t.triage_id}
-                    className="p-3.5 rounded-lg border border-slate-200 hover:border-slate-300 space-y-2"
+                    className="p-[16px] rounded-[9px] border border-[#E6E7EC] hover:border-[#A7AAB8] space-y-[8px] transition"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-[8px]">
                       <button
                         type="button"
                         onClick={() => openCustomer(t.lead_id)}
-                        className="text-sm font-semibold text-slate-900 hover:underline text-left flex items-center gap-1.5"
+                        className="text-[15px] font-semibold text-[#0B0B12] hover:underline text-left flex items-center gap-[6px]"
                       >
                         <span aria-hidden="true">
                           {t.group === 'AUTO_HANDLED' ? '🟢' : t.group === 'NEEDS_OWNER_CALL' ? '🟡' : '🔴'}
                         </span>
                         {t.customer_name} · {t.requested_activity}
                       </button>
-                      <div className="flex items-center gap-1.5">
-                        <span className={`text-[10px] font-semibold px-2 py-0.5 rounded ${t.group === 'NEEDS_OWNER_CALL' ? 'bg-rose-100 text-rose-800' : t.group === 'SAFETY_BLOCKED' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'}`}>
+                      <div className="flex items-center gap-[6px]">
+                        <span
+                          className={`text-[12px] font-semibold px-[10px] py-[2px] rounded-full ${
+                            t.group === 'NEEDS_OWNER_CALL'
+                              ? 'bg-[#F5F5F7] text-[#FF7A26] border border-[#FF7A26]'
+                              : t.group === 'SAFETY_BLOCKED'
+                              ? 'bg-[#FFFFFF] text-[#E5484D] border border-[#E5484D]'
+                              : 'bg-[#0B0B12] text-[#FFFFFF]'
+                          }`}
+                        >
                           {t.group}
                         </span>
-                        <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                        <span className="text-[12px] font-medium px-[10px] py-[2px] rounded-full bg-[#F5F5F7] text-[#6B6F7C]">
                           {t.status}
                         </span>
                       </div>
                     </div>
-                    <p className="text-xs text-slate-600">{t.ai_summary}</p>
-                    <div className="flex flex-wrap gap-2 pt-1">
+                    <p className="text-[14px] leading-[20px] text-[#6B6F7C]">{t.ai_summary}</p>
+                    <div className="flex flex-wrap gap-[6px] pt-[4px]">
                       <button
                         type="button"
                         onClick={() => token && api.assignTriage(token, t.triage_id, 'owner').then(fetchState)}
-                        className="text-xs px-2.5 py-1 rounded border border-slate-200 hover:bg-slate-50"
+                        className="text-[12px] font-medium px-[14px] py-[6px] rounded-full border border-[#E6E7EC] text-[#0B0B12] hover:bg-[#F5F5F7] transition"
                       >
                         Assign to Owner
                       </button>
                       <button
                         type="button"
                         onClick={() => token && api.resolveTriage(token, t.triage_id, 'Resolved by owner').then(fetchState)}
-                        className="text-xs px-2.5 py-1 rounded border border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                        className="text-[12px] font-semibold px-[14px] py-[6px] rounded-full bg-[#0B0B12] text-[#FFFFFF] hover:opacity-90 transition"
                       >
                         Resolve
                       </button>
                       <button
                         type="button"
                         onClick={() => handleOutbound(t, 'REACHED')}
-                        className="text-xs px-2.5 py-1 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100"
+                        className="text-[12px] font-medium px-[14px] py-[6px] rounded-full border border-[#FF7A26] text-[#FF7A26] hover:bg-[#F5F5F7] transition"
                       >
                         SIMULATED: Reached
                       </button>
                       <button
                         type="button"
                         onClick={() => handleOutbound(t, 'NO_ANSWER')}
-                        className="text-xs px-2.5 py-1 rounded bg-slate-100 text-slate-700 hover:bg-slate-200"
+                        className="text-[12px] font-medium px-[14px] py-[6px] rounded-full bg-[#F5F5F7] text-[#6B6F7C] hover:text-[#0B0B12] transition"
                       >
                         SIMULATED: No Answer
                       </button>
@@ -553,10 +581,12 @@ export default function CommandCenter() {
           </div>
 
           {/* Customer Detail Panel */}
-          <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs h-fit">
-            <h3 className="text-base font-semibold text-slate-900 mb-3">Customer Detail</h3>
+          <div className="bg-[#FFFFFF] rounded-[14px] border border-[#E6E7EC] p-[24px] shadow-[0_2px_12px_rgba(11,11,18,0.04)] h-fit">
+            <h3 className="text-[23px] leading-[28px] font-semibold text-[#0B0B12] mb-[14px]">Customer Detail</h3>
             {!selectedLead ? (
-              <p className="text-xs text-slate-500">Click any customer in the TriageFeed to inspect their profile, safety screenings, holds, bookings, and interaction timeline.</p>
+              <p className="text-[14px] leading-[20px] text-[#6B6F7C]">
+                Click any customer in the TriageFeed to inspect their profile, safety screenings, holds, bookings, and interaction timeline.
+              </p>
             ) : (
               (() => {
                 const lead = selectedLead.lead as Record<string, unknown>;
@@ -565,41 +595,41 @@ export default function CommandCenter() {
                 const screenings = (selectedLead.safety_screenings as Array<Record<string, unknown>>) || [];
                 const timeline = (selectedLead.timeline as Array<Record<string, unknown>>) || [];
                 return (
-                  <div className="space-y-3 text-xs">
+                  <div className="space-y-[14px] text-[14px]">
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-bold text-slate-900">{String(lead.name)}</span>
+                      <span className="text-[16px] font-semibold text-[#0B0B12]">{String(lead.name)}</span>
                       {Boolean(lead.do_not_call) && (
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-semibold">
+                        <span className="inline-flex items-center gap-[4px] px-[10px] py-[2px] rounded-full border border-[#E5484D] text-[#E5484D] text-[12px] font-semibold">
                           <PhoneOff className="w-3 h-3" /> DNC
                         </span>
                       )}
                     </div>
-                    <div className="text-slate-600">{String(lead.phone)} · Lang: {String(lead.preferred_lang)}</div>
-                    <div className="p-2.5 rounded bg-slate-50 border border-slate-200 text-slate-700">
+                    <div className="text-[#6B6F7C] text-[12px]">{String(lead.phone)} · Lang: {String(lead.preferred_lang)}</div>
+                    <div className="p-[14px] rounded-[9px] bg-[#F5F5F7] border border-[#E6E7EC] text-[#0B0B12] text-[13px]">
                       {String(lead.rolling_profile || '')}
                     </div>
                     <div>
-                      <div className="font-semibold text-slate-700 mb-1">Bookings ({bookings.length}) · Holds ({holds.length})</div>
+                      <div className="font-semibold text-[#0B0B12] mb-[4px]">Bookings ({bookings.length}) · Holds ({holds.length})</div>
                       {bookings.map((b) => (
-                        <div key={String(b.booking_id)} className="text-slate-600">
+                        <div key={String(b.booking_id)} className="text-[#6B6F7C] text-[12px]">
                           • {String(b.booking_id)}: {String(b.seats)} seats ({String(b.status)})
                         </div>
                       ))}
                     </div>
                     <div>
-                      <div className="font-semibold text-slate-700 mb-1">Safety Screenings ({screenings.length})</div>
+                      <div className="font-semibold text-[#0B0B12] mb-[4px]">Safety Screenings ({screenings.length})</div>
                       {screenings.map((sc) => (
-                        <div key={String(sc.screening_id)} className="text-slate-600">
+                        <div key={String(sc.screening_id)} className="text-[#6B6F7C] text-[12px]">
                           • <strong>{String(sc.decision)}</strong>: {String(sc.reason)}
                         </div>
                       ))}
                     </div>
                     <div>
-                      <div className="font-semibold text-slate-700 mb-1">Interaction Timeline ({timeline.length})</div>
-                      <div className="max-h-48 overflow-y-auto space-y-1.5">
+                      <div className="font-semibold text-[#0B0B12] mb-[6px]">Interaction Timeline ({timeline.length})</div>
+                      <div className="max-h-48 overflow-y-auto space-y-[6px]">
                         {timeline.map((ev) => (
-                          <div key={String(ev.event_id)} className="p-2 rounded bg-slate-50 border border-slate-100">
-                            <span className="font-semibold text-slate-700">[{String(ev.actor)}]</span> {String(ev.content)}
+                          <div key={String(ev.event_id)} className="p-[10px] rounded-[9px] bg-[#F5F5F7] border border-[#E6E7EC] text-[12px]">
+                            <span className="font-semibold text-[#0B0B12]">[{String(ev.actor)}]</span> {String(ev.content)}
                           </div>
                         ))}
                       </div>
@@ -613,24 +643,30 @@ export default function CommandCenter() {
       )}
 
       {activeTab === 'gaps' && state && (
-        <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4 shadow-xs">
-          <h3 className="text-base font-semibold text-slate-900">Tool A — Knowledge-Gap Approval</h3>
+        <div className="bg-[#FFFFFF] rounded-[14px] border border-[#E6E7EC] p-[24px] space-y-[14px] shadow-[0_2px_12px_rgba(11,11,18,0.04)]">
+          <h3 className="text-[23px] leading-[28px] font-semibold text-[#0B0B12]">Tool A — Knowledge-Gap Approval</h3>
           {state.knowledge_gaps.map((g) => (
-            <div key={g.gap_id} className="p-4 rounded-lg border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-sm text-slate-900">{g.question}</span>
-                <span className={`text-xs px-2 py-0.5 rounded font-medium ${g.status === 'APPROVED' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}`}>
+            <div key={g.gap_id} className="p-[16px] rounded-[9px] border border-[#E6E7EC] space-y-[10px]">
+              <div className="flex items-center justify-between gap-[8px]">
+                <span className="font-semibold text-[15px] text-[#0B0B12]">{g.question}</span>
+                <span
+                  className={`text-[12px] px-[10px] py-[2px] rounded-full font-semibold ${
+                    g.status === 'APPROVED'
+                      ? 'bg-[#0B0B12] text-[#FFFFFF]'
+                      : 'bg-[#F5F5F7] text-[#FF7A26] border border-[#E6E7EC]'
+                  }`}
+                >
                   {g.status} · {g.occurrence_count}x asked
                 </span>
               </div>
               {g.status === 'PENDING' ? (
-                <div className="flex gap-2">
+                <div className="flex gap-[8px]">
                   <input
                     type="text"
                     value={gapDrafts[g.gap_id] || ''}
                     onChange={(e) => setGapDrafts((prev) => ({ ...prev, [g.gap_id]: e.target.value }))}
                     placeholder="Draft owner-approved FAQ answer..."
-                    className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm"
+                    className="flex-1 rounded-[14px] border border-[#E6E7EC] px-[16px] py-[10px] text-[14px] focus:outline-none focus:ring-2 focus:ring-[#5C8CFF]"
                   />
                   <button
                     type="button"
@@ -639,13 +675,15 @@ export default function CommandCenter() {
                       gapDrafts[g.gap_id]?.trim() &&
                       api.approveGap(token, g.gap_id, gapDrafts[g.gap_id]).then(fetchState)
                     }
-                    className="rounded-lg bg-emerald-600 text-white px-4 py-1.5 text-sm font-medium hover:bg-emerald-700"
+                    className="h-[40px] rounded-full bg-[#0B0B12] text-[#FFFFFF] px-[18px] text-[14px] font-semibold hover:opacity-90 transition"
                   >
                     Approve FAQ
                   </button>
                 </div>
               ) : (
-                <div className="text-xs text-emerald-800 bg-emerald-50 p-2 rounded">Approved Answer: {g.draft_answer}</div>
+                <div className="text-[13px] text-[#0B0B12] bg-[#F5F5F7] p-[12px] rounded-[9px]">
+                  Approved Answer: {g.draft_answer}
+                </div>
               )}
             </div>
           ))}
@@ -653,29 +691,31 @@ export default function CommandCenter() {
       )}
 
       {activeTab === 'claims' && state && (
-        <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-3 shadow-xs">
-          <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-600" />
+        <div className="bg-[#FFFFFF] rounded-[14px] border border-[#E6E7EC] p-[24px] space-y-[14px] shadow-[0_2px_12px_rgba(11,11,18,0.04)]">
+          <h3 className="text-[23px] leading-[28px] font-semibold text-[#0B0B12] flex items-center gap-[8px]">
+            <ShieldCheck className="w-5 h-5 text-[#FF7A26]" />
             Tool C — Historical Claim Verifier
           </h3>
-          <div className="space-y-2.5">
+          <div className="space-y-[10px]">
             {state.claim_evidence.map((c) => (
-              <div key={c.claim_id} className="p-3.5 rounded-lg border border-slate-200 text-xs space-y-1">
+              <div key={c.claim_id} className="p-[14px] rounded-[9px] border border-[#E6E7EC] text-[13px] space-y-[4px]">
                 <div className="flex items-center justify-between">
-                  <span className="font-semibold text-slate-800">{c.claim_id} ({c.claim_category})</span>
-                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded font-semibold ${
-                    c.verification_status === 'VERIFIED'
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : c.verification_status === 'UNSUPPORTED'
-                      ? 'bg-rose-100 text-rose-800'
-                      : 'bg-amber-100 text-amber-800'
-                  }`}>
-                    {c.verification_status === 'VERIFIED' ? <CheckCircle2 className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
+                  <span className="font-semibold text-[#0B0B12]">{c.claim_id} ({c.claim_category})</span>
+                  <span
+                    className={`inline-flex items-center gap-[4px] px-[10px] py-[2px] rounded-full text-[12px] font-semibold ${
+                      c.verification_status === 'VERIFIED'
+                        ? 'bg-[#0B0B12] text-[#FFFFFF]'
+                        : c.verification_status === 'UNSUPPORTED'
+                        ? 'bg-[#FFFFFF] text-[#E5484D] border border-[#E5484D]'
+                        : 'bg-[#F5F5F7] text-[#FF7A26]'
+                    }`}
+                  >
+                    {c.verification_status === 'VERIFIED' ? <CheckCircle2 className="w-3 h-3 text-[#FF7A26]" /> : <XCircle className="w-3 h-3" />}
                     {c.verification_status}
                   </span>
                 </div>
-                <p className="text-slate-700">"{c.claim_text}"</p>
-                <p className="text-slate-500">Evidence ({c.evidence_ref}): {c.verification_reason}</p>
+                <p className="text-[#0B0B12]">"{c.claim_text}"</p>
+                <p className="text-[#6B6F7C]">Evidence ({c.evidence_ref}): {c.verification_reason}</p>
               </div>
             ))}
           </div>

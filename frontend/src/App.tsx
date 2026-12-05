@@ -13,36 +13,42 @@ export default function App() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-950">
-      <header className="bg-white/95 backdrop-blur-xs border-b border-slate-200/80 sticky top-0 z-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-emerald-600 text-white flex items-center justify-center">
-              <Compass className="w-4 h-4" strokeWidth={1.75} />
+    <div className="min-h-screen bg-dots-subtle text-[#0B0B12]">
+      <header className="bg-[#FFFFFF]/95 backdrop-blur-xs border-b border-[#E6E7EC] sticky top-0 z-10">
+        <div className="max-w-7xl mx-auto px-[24px] py-[14px] flex flex-wrap items-center justify-between gap-[14px]">
+          <div className="flex items-center gap-[14px]">
+            <div className="w-9 h-9 rounded-[9px] bg-[#0B0B12] text-[#FFFFFF] flex items-center justify-center">
+              <Compass className="w-4 h-4 text-[#FF7A26]" strokeWidth={2} />
             </div>
             <div>
-              <h1 className="text-sm font-semibold text-slate-900 leading-tight tracking-tight">
+              <h1 className="text-[16px] leading-[20px] font-semibold text-[#0B0B12] tracking-tight">
                 OkGhumo
               </h1>
-              <p className="text-xs text-slate-500">
+              <p className="text-[12px] leading-[16px] font-medium text-[#6B6F7C]">
                 Ganga Rapids Adventure Co. · Rishikesh
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-[14px]">
             {health && (
-              <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] font-medium px-2.5 py-1 rounded-full bg-slate-100 text-slate-700">
-                <span className={`w-2 h-2 rounded-full ${health.status === 'ready' ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+              <span className="hidden sm:inline-flex items-center gap-[6px] text-[12px] leading-[16px] font-semibold px-[14px] py-[6px] rounded-full bg-[#F5F5F7] text-[#6B6F7C] border border-[#E6E7EC]">
+                <span
+                  className={`w-2 h-2 rounded-full ${
+                    health.status === 'ready' ? 'bg-[#FF7A26]' : 'bg-[#E5484D]'
+                  }`}
+                />
                 DB: {health.database.status} · Mode: {health.backend.mode}
               </span>
             )}
-            <nav className="flex bg-slate-100 p-1 rounded-lg">
+            <nav className="flex bg-[#F5F5F7] p-[6px] rounded-full border border-[#E6E7EC] gap-[6px]">
               <button
                 type="button"
                 onClick={() => setView('customer')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition ${
-                  view === 'customer' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                className={`inline-flex items-center gap-[6px] px-[14px] py-[8px] rounded-full text-[14px] leading-[20px] font-medium transition ${
+                  view === 'customer'
+                    ? 'bg-[#0B0B12] text-[#FFFFFF]'
+                    : 'bg-transparent text-[#6B6F7C] hover:text-[#0B0B12]'
                 }`}
               >
                 <MessageSquare className="w-3.5 h-3.5" />
@@ -51,8 +57,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setView('owner')}
-                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition ${
-                  view === 'owner' ? 'bg-white text-slate-900 shadow-2xs' : 'text-slate-600 hover:text-slate-900'
+                className={`inline-flex items-center gap-[6px] px-[14px] py-[8px] rounded-full text-[14px] leading-[20px] font-medium transition ${
+                  view === 'owner'
+                    ? 'bg-[#0B0B12] text-[#FFFFFF]'
+                    : 'bg-transparent text-[#6B6F7C] hover:text-[#0B0B12]'
                 }`}
               >
                 <LayoutDashboard className="w-3.5 h-3.5" />
@@ -63,7 +71,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
+      <main className="max-w-7xl mx-auto px-[24px] py-[26px]">
         {view === 'customer' ? <CustomerReceptionist /> : <CommandCenter />}
       </main>
     </div>
