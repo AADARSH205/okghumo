@@ -1,0 +1,121 @@
+import { useMemo, useRef, type CSSProperties } from 'react';
+import {
+  HERO_POSTCARDS,
+  HERO_ROUTE_POINTS,
+  HERO_WAYPOINTS,
+} from '../data/okghumoEditorial';
+import { useScrollProgress } from '../hooks/useMotionPrimitives';
+import { Compass, Contours, Graticule, smoothPath } from './TopographySvg';
+
+export interface HeroMapSectionProps {
+  openSeatsCount: number;
+  onAskReceptionist: () => void;
+  onOpenOwner: () => void;
+}
+
+export default function HeroMapSection({
+  openSeatsCount,
+  onAskReceptionist,
+  onOpenOwner,
+}: HeroMapSectionProps) {
+  const heroRef = useRef<HTMLElement>(null);
+  const progress = useScrollProgress(heroRef);
+  const routeD = useMemo(() => smoothPath(HERO_ROUTE_POINTS, 0.5), []);
+
+  return (
+    <section ref={heroRef} className="hero" aria-label="Rishikesh Ganga expedition map">
+      <div className="hero-pin">
+        <div className="hero-map">
+          <svg viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            <Contours w={1600} h={900} seed={17} peaks={6} rings={7} />
+            <Graticule w={1600} h={900} step={90} />
+            <Compass x={1440} y={760} s={1.15} color="var(--ink)" />
+
+            <path className="route-dash" d={routeD} />
+            <path
+              className="route-path"
+              d={routeD}
+              pathLength={1}
+              strokeDasharray="1"
+              strokeDashoffset={1 - (0.55 + 0.45 * progress)}
+            />
+
+            {HERO_WAYPOINTS.map((wp) => (
+              <g key={wp.id} transform={`translate(${wp.x} ${wp.y})`}>
+                {wp.major && <circle className="pin-ring" r={10} />}
+                <circle className="pin-dot" r={wp.major ? 4.5 : 3} />
+                <text className="map-label" x={10} y={-8}>
+                  {wp.label}
+                </text>
+              </g>
+            ))}
+          </svg>
+        </div>
+
+        <div className="hero-cards" aria-hidden="true">
+          {HERO_POSTCARDS.map((card) => (
+            <figure
+              key={card.id}
+              className="postcard"
+              style={
+                {
+                  left: card.left,
+                  top: card.top,
+                  '--r': card.rotate,
+                } as CSSProperties
+              }
+            >
+              <img src={card.image} alt="" />
+              <span>{card.caption}</span>
+            </figure>
+          ))}
+        </div>
+
+        <div className="hero-badge" aria-label={`${openSeatsCount} open seats across Saturday base schedule`}>
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <defs>
+              <path
+                id="hero-badge-ring"
+                d="M 60,60 m -44,0 a 44,44 0 1,1 88,0 a 44,44 0 1,1 -88,0"
+              />
+            </defs>
+            <text fill="currentColor" fontSize="8.4" fontWeight="700" letterSpacing="2.1">
+              <textPath href="#hero-badge-ring">
+                SATURDAY BASE SCHEDULE · SMALL GROUPS ·{' '}
+              </textPath>
+            </text>
+          </svg>
+          <div>
+            <strong>{openSeatsCount}</strong>
+            <small>open seats</small>
+          </div>
+        </div>
+
+        <div className="wrap hero-copy">
+          <span className="eyebrow">Ganga Rapids Adventure Co. · Rishikesh</span>
+          <h1>
+            Rapids <em>woven</em> by hand.
+          </h1>
+          <div className="hero-row">
+            <p>
+              16km Shivpuri Grade III+ runs, 83m Mohanchatti canyon jumps, and live 15-minute
+              seat holds—safety-screened honestly in Hinglish or English.
+            </p>
+            <div className="hero-actions">
+              <button type="button" className="btn sun" onClick={onAskReceptionist}>
+                Ask AI Receptionist <span className="arrow" aria-hidden="true">→</span>
+              </button>
+              <button type="button" className="btn ghost" onClick={onOpenOwner}>
+                Open Owner Console
+              </button>
+            </div>
+            <span className="scroll-cue" aria-hidden="true">
+              <i />
+              Scroll for live departures
+            </span>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+}

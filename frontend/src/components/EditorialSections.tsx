@@ -1,0 +1,653 @@
+import { useMemo, useState, type CSSProperties } from 'react';
+import {
+  CheckCircle2,
+  Clock,
+  Compass as CompassIcon,
+  Mic,
+  ShieldCheck,
+  Waves,
+} from 'lucide-react';
+import type { HealthReady } from '../api';
+import {
+  ACTIVITIES,
+  BASE_SLOTS,
+  FIELD_STORIES,
+  KEY_METRICS,
+  MOSAIC_ZONES,
+  OKGHUMO_PROMISES,
+  RIVER_CALENDAR_MONTHS,
+  RIVER_ROUTE_STOPS,
+  SAFETY_FAQS,
+  TRAVELLER_POSTCARDS,
+  TRIP_STYLES,
+} from '../data/okghumoEditorial';
+import { Compass, Contours, Graticule, smoothPath } from './TopographySvg';
+
+export interface DeparturesBoardSectionProps {
+  health: HealthReady | null;
+  slotDeltas: Record<string, number>;
+  onSelectPrompt: (prompt: string) => void;
+}
+
+export interface EditorialShowcaseProps {
+  onSelectPrompt: (prompt: string) => void;
+  onOpenOwner: () => void;
+}
+
+export function DepartureTicker() {
+  const items = [...BASE_SLOTS, ...BASE_SLOTS];
+
+  return (
+    <div className="ticker" aria-label="Live weekend departure ticker">
+      <div className="ticker-track">
+        {items.map((slot, idx) => (
+          <div key={`${slot.slot_id}-${idx}`} className="ticker-item">
+            <b>{slot.label}</b>
+            <span className="serif">{slot.activityName}</span>
+            <span>
+              {slot.available}/{slot.capacity} open
+            </span>
+            <span>₹{slot.pricePerPerson.toLocaleString('en-IN')}</span>
+            <i className="sep" aria-hidden="true" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function DeparturesBoardSection({
+  health,
+  slotDeltas,
+  onSelectPrompt,
+}: DeparturesBoardSectionProps) {
+  return (
+    <section id="departures" className="sec">
+      <div className="wrap">
+        <div className="sec-head" data-reveal="">
+          <div>
+            <span className="eyebrow">Saturday &amp; Sunday Base Schedule</span>
+            <h2>
+              Live <em>departures</em> &amp; capacity
+            </h2>
+          </div>
+          <div className="side">
+            <p>
+              Seven seeded weekend departures across 16km Shivpuri rafting and 83m Jumpin
+              Heights bungee. Seat counts adjust live when you hold or resize seats below.
+            </p>
+            <span
+              className={`pill ${
+                health ? (health.status === 'ready' ? 'ok' : 'low') : 'full'
+              }`}
+            >
+              <span className="dot pulse" aria-hidden="true" />
+              {health
+                ? `DB: ${health.database.status} · Mode: ${health.backend.mode}`
+                : 'Connecting to Rishikesh dispatch…'}
+            </span>
+          </div>
+        </div>
+
+        <div className="board" data-reveal="">
+          {BASE_SLOTS.map((slot) => {
+            const delta = slotDeltas[slot.slot_id] ?? 0;
+            const available = Math.max(0, Math.min(slot.capacity, slot.available - delta));
+            const filledPct = Math.round(((slot.capacity - available) / slot.capacity) * 100);
+            const isLow = available > 0 && available <= 3;
+
+            return (
+              <div key={slot.slot_id} className="board-row">
+                <div className="board-date">
+                  <strong>{slot.timeShort}</strong>
+                  <span>{slot.meridiem}</span>
+                </div>
+
+                <div className="board-title">
+                  <img src={slot.image} alt={slot.activityName} loading="lazy" />
+                  <div>
+                    <h3>{slot.activityName}</h3>
+                    <small>
+                      {slot.label} · {slot.dayLabel}
+                    </small>
+                  </div>
+                </div>
+
+                <div>
+                  <div className="text-sm font-semibold">
+                    {available} of {slot.capacity} open
+                  </div>
+                  <div className={`seatbar${isLow ? ' low' : ''}`} aria-hidden="true">
+                    <i style={{ width: `${filledPct}%` }} />
+                  </div>
+                </div>
+
+                <div>
+                  <span
+                    className={`pill ${
+                      available === 0 ? 'full' : isLow ? 'low' : 'ok'
+                    }`}
+                  >
+                    <span
+                      className={isLow ? 'dot pulse' : 'dot'}
+                      aria-hidden="true"
+                    />
+                    {available === 0 ? 'Full' : isLow ? 'Low seats' : 'Open'}
+                  </span>
+                </div>
+
+                <div className="price">
+                  <strong>₹{slot.pricePerPerson.toLocaleString('en-IN')}</strong>
+                  <small>per person</small>
+                </div>
+
+                <div>
+                  <button
+                    type="button"
+                    className="btn sm"
+                    disabled={available === 0}
+                    onClick={() => onSelectPrompt(slot.holdPrompt)}
+                  >
+                    Hold seats
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function PromiseIcon({ icon }: { icon: (typeof OKGHUMO_PROMISES)[number]['icon'] }) {
+  switch (icon) {
+    case 'shield':
+      return <ShieldCheck className="w-6 h-6" aria-hidden="true" />;
+    case 'clock':
+      return <Clock className="w-6 h-6" aria-hidden="true" />;
+    case 'waves':
+      return <Waves className="w-6 h-6" aria-hidden="true" />;
+    case 'mic':
+      return <Mic className="w-6 h-6" aria-hidden="true" />;
+    case 'compass':
+      return <CompassIcon className="w-6 h-6" aria-hidden="true" />;
+    case 'check':
+      return <CheckCircle2 className="w-6 h-6" aria-hidden="true" />;
+  }
+}
+
+export function EditorialShowcaseSections({
+  onSelectPrompt,
+  onOpenOwner,
+}: EditorialShowcaseProps) {
+  const [activeStop, setActiveStop] = useState(0);
+  const [openFaq, setOpenFaq] = useState<string | null>(SAFETY_FAQS[0].id);
+
+  const fullRoutePath = useMemo(
+    () =>
+      smoothPath(
+        RIVER_ROUTE_STOPS.map(({ x, y }) => ({ x, y })),
+        0.5
+      ),
+    []
+  );
+  const activeRoutePath = useMemo(
+    () =>
+      smoothPath(
+        RIVER_ROUTE_STOPS.slice(0, activeStop + 1).map(({ x, y }) => ({ x, y })),
+        0.5
+      ),
+    [activeStop]
+  );
+
+  return (
+    <>
+      <section id="expeditions" className="sec">
+        <div className="wrap">
+          <div className="sec-head" data-reveal="">
+            <div>
+              <span className="eyebrow">Rishikesh Corridor</span>
+              <h2>
+                Eight corners of the <em>canyon</em>
+              </h2>
+            </div>
+            <div className="side">
+              <p>
+                Tap any rapid zone, jump ridge, or camp sandbank to prefill a grounded question
+                in the AI receptionist above.
+              </p>
+            </div>
+          </div>
+
+          <div className="mosaic" data-reveal="">
+            {MOSAIC_ZONES.map((zone) => (
+              <button
+                key={zone.id}
+                type="button"
+                className="dcard"
+                onClick={() => onSelectPrompt(zone.prompt)}
+              >
+                <img src={zone.image} alt={zone.title} loading="lazy" />
+                <span className="dcard-cap">
+                  <span>
+                    <h3>{zone.title}</h3>
+                    <small>{zone.subtitle}</small>
+                  </span>
+                  <span className="go" aria-hidden="true">
+                    →
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+
+          <div className="grid g4 mt-10" data-reveal="">
+            {ACTIVITIES.map((act) => (
+              <article key={act.activity_id} className="pcard">
+                <div className="pcard-img">
+                  <img src={act.image} alt={act.name} loading="lazy" />
+                  <div className="pcard-tags">
+                    <span className="pill">{act.grade}</span>
+                    <span className="pill glacier">{act.groupRule}</span>
+                  </div>
+                </div>
+                <div className="pcard-body">
+                  <h3>{act.name}</h3>
+                  <p className="muted text-sm">{act.tagline}</p>
+                  <div className="pcard-meta">
+                    <span>{act.ageRange}</span>
+                    <span>{act.weightRange}</span>
+                  </div>
+                  <div className="pcard-foot">
+                    <div className="price">
+                      <small>Fixed rate</small>
+                      <strong>₹{act.pricePerPerson.toLocaleString('en-IN')}</strong>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      onClick={() => onSelectPrompt(act.prompt)}
+                    >
+                      Ask &amp; Hold
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section id="route" className="sec ink route-sec">
+        <div className="wrap">
+          <div className="sec-head" data-reveal="">
+            <div>
+              <span className="eyebrow">Shivpuri → Laxman Jhula</span>
+              <h2>
+                The 16km <em>river route</em>
+              </h2>
+            </div>
+            <div className="side">
+              <p>
+                Click or hover any waypoint to trace safety checkpoints from Tapovan gear fitting
+                through Mohanchatti canyon to NIM Beach.
+              </p>
+            </div>
+          </div>
+
+          <div className="route-grid">
+            <div className="route-map" data-reveal="">
+              <svg viewBox="0 0 600 600" aria-label="16km Shivpuri river corridor map">
+                <Contours w={600} h={600} seed={11} peaks={4} rings={6} />
+                <Graticule w={600} h={600} step={75} />
+                <Compass x={520} y={76} s={0.85} color="var(--paper)" />
+
+                <path className="route-dash" d={fullRoutePath} />
+                <path className="route-path" d={activeRoutePath} />
+
+                {RIVER_ROUTE_STOPS.map((stop, idx) => {
+                  const isActive = idx === activeStop;
+                  return (
+                    <g key={stop.id} transform={`translate(${stop.x} ${stop.y})`}>
+                      {isActive && <circle className="pin-ring" r={12} />}
+                      <circle className="pin-dot" r={isActive ? 5.5 : 3.5} />
+                      <text className="map-label" x={12} y={-8}>
+                        {stop.step} · {stop.name.split(' ')[0]}
+                      </text>
+                    </g>
+                  );
+                })}
+              </svg>
+              <span
+                className="pill glacier"
+                style={{ position: 'absolute', left: 16, bottom: 16 }}
+              >
+                STOP {activeStop + 1} / {RIVER_ROUTE_STOPS.length}
+              </span>
+            </div>
+
+            <div className="route-days" data-reveal="">
+              {RIVER_ROUTE_STOPS.map((stop, idx) => (
+                <button
+                  key={stop.id}
+                  type="button"
+                  className={`rday${activeStop === idx ? ' on' : ''} w-full bg-transparent border-t-0 border-x-0 text-left`}
+                  onClick={() => setActiveStop(idx)}
+                  onMouseEnter={() => setActiveStop(idx)}
+                >
+                  <div className="rday-n">
+                    Stop
+                    <strong>{stop.step}</strong>
+                  </div>
+                  <div>
+                    <div className="text-xs uppercase tracking-widest muted">{stop.km}</div>
+                    <h3>{stop.name}</h3>
+                    <p>{stop.summary}</p>
+                    <div className="rday-meta">
+                      {stop.tags.map((tag) => (
+                        <span key={tag} className="pill">
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="styles" className="sec">
+        <div className="wrap">
+          <div className="sec-head" data-reveal="">
+            <div>
+              <span className="eyebrow">Six Ways To Run The Gorge</span>
+              <h2>
+                Pick your <em>tempo</em>
+              </h2>
+            </div>
+            <div className="side">
+              <p>
+                From sunrise whitewater runs and 83m vertical leaps to all-ages riverside bonfires
+                and 6→9 squad holds.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="hscroll overflow-x-auto" data-reveal="">
+          <div className="hscroll-track">
+            {TRIP_STYLES.map((styleCard) => (
+              <article key={styleCard.id} className="style-card">
+                <img src={styleCard.image} alt={styleCard.title} loading="lazy" />
+                <span className="n">{styleCard.tag}</span>
+                <div className="lbl">
+                  <h3>{styleCard.title}</h3>
+                  <p>{styleCard.subtitle}</p>
+                </div>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="sec ink">
+        <div className="wrap">
+          <div className="stats" data-reveal="">
+            {KEY_METRICS.map((metric) => (
+              <div key={metric.value} className="stat">
+                <strong>{metric.value}</strong>
+                <span className="muted">{metric.label}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="sec">
+        <div className="wrap">
+          <div className="sec-head" data-reveal="">
+            <div>
+              <span className="eyebrow">Operational Guarantees</span>
+              <h2>
+                Built for <em>real</em> river desks
+              </h2>
+            </div>
+            <div className="side">
+              <p>
+                Every hold, safety block, and claim stays verifiable against MongoDB snapshots
+                instead of ungrounded chat promises.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid g3" data-reveal="">
+            {OKGHUMO_PROMISES.map((item) => (
+              <div key={item.id} className="promise">
+                <div className="ico">
+                  <PromiseIcon icon={item.icon} />
+                </div>
+                <h3>{item.title}</h3>
+                <p>{item.body}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section className="sec paper2">
+        <div className="wrap">
+          <div className="sec-head" data-reveal="">
+            <div>
+              <span className="eyebrow">Postcards From Tapovan</span>
+              <h2>
+                Synthetic callers in <em>practice</em>
+              </h2>
+            </div>
+            <div className="side">
+              <p>
+                Every seeded persona in the simulator maps to a real Saturday camp edge case—group
+                resizing, weight limits, medical escalation, and DNC recovery.
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <div className="cards-rail" data-reveal="">
+          {TRAVELLER_POSTCARDS.map((card) => (
+            <article
+              key={card.id}
+              className="rcard"
+              style={{ '--r': card.rotate } as CSSProperties}
+            >
+              <div>
+                <div className="stars" aria-hidden="true">
+                  {card.rating}
+                </div>
+                <h3>“{card.quote}”</h3>
+                <p>{card.note}</p>
+                <div className="who">
+                  <strong>{card.author}</strong>
+                  <small>{card.trip}</small>
+                </div>
+              </div>
+              <div className="stamp" aria-hidden="true">
+                <div className="stamp-in">
+                  <div>
+                    <span>{card.stampTop}</span>
+                    <b>{card.stampValue}</b>
+                  </div>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section id="stories" className="sec">
+        <div className="wrap">
+          <div className="sec-head" data-reveal="">
+            <div>
+              <span className="eyebrow">Base Camp Dispatches</span>
+              <h2>
+                Field <em>notes</em> from the ghat
+              </h2>
+            </div>
+            <div className="side">
+              <p>
+                Practical briefings from our Shivpuri and Mohanchatti crew before your weekend
+                report time.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid g3" data-reveal="">
+            {FIELD_STORIES.map((story) => (
+              <article key={story.id} className="scard">
+                <div className="img">
+                  <img src={story.image} alt={story.title} loading="lazy" />
+                </div>
+                <div className="meta">
+                  <span>{story.date}</span>
+                  <span>·</span>
+                  <span>{story.readTime}</span>
+                </div>
+                <h3>{story.title}</h3>
+                <p className="muted text-sm">{story.excerpt}</p>
+              </article>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section id="calendar" className="sec paper2">
+        <div className="wrap">
+          <div className="sec-head" data-reveal="">
+            <div>
+              <span className="eyebrow">Ganga Seasonal Window</span>
+              <h2>
+                When the <em>rapids</em> run
+              </h2>
+            </div>
+            <div className="side">
+              <p>
+                Select any open rapid month (Oct–Jun) to ask about availability. July through
+                September stays locked under <code>MONSOON_CLOSED</code>.
+              </p>
+            </div>
+          </div>
+
+          <div className="cal" data-reveal="">
+            {RIVER_CALENDAR_MONTHS.map((m) => (
+              <button
+                key={m.month}
+                type="button"
+                className={`cal-m${m.closed ? ' closed' : ''}`}
+                disabled={Boolean(m.closed)}
+                title={m.note}
+                onClick={() =>
+                  onSelectPrompt(
+                    `Check 16km Shivpuri rafting availability and river conditions for ${m.month}`
+                  )
+                }
+              >
+                <span className="bar">
+                  <i style={{ height: `${m.heightPct}%` }} />
+                </span>
+                <span className="lbl">{m.month}</span>
+                <span className="cnt">
+                  {m.closed ? '0 dep.' : `${m.departures} dep.`}
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section id="faq" className="sec">
+        <div className="wrap">
+          <div className="sec-head" data-reveal="">
+            <div>
+              <span className="eyebrow">Safety &amp; Policy Rules</span>
+              <h2>
+                Questions answered <em>honestly</em>
+              </h2>
+            </div>
+            <div className="side">
+              <p>
+                Hard physical rules verified by the server before a temporary hold can ever be
+                created.
+              </p>
+            </div>
+          </div>
+
+          <div className="faq" data-reveal="">
+            {SAFETY_FAQS.map((item) => {
+              const isOpen = openFaq === item.id;
+              return (
+                <div key={item.id} className={`faq-item${isOpen ? ' open' : ''}`}>
+                  <button
+                    type="button"
+                    className="faq-q"
+                    aria-expanded={isOpen}
+                    onClick={() => setOpenFaq(isOpen ? null : item.id)}
+                  >
+                    <span>{item.q}</span>
+                    <span className="pm" aria-hidden="true">
+                      +
+                    </span>
+                  </button>
+                  <div className="faq-a">
+                    <div>
+                      <p>{item.a}</p>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      <section className="sec tight">
+        <div className="wrap">
+          <div className="cta-band" data-reveal="">
+            <div className="txt">
+              <span className="eyebrow" style={{ color: '#fff' }}>
+                Zero-Risk Reservation
+              </span>
+              <h2>Hold seats with zero payment today</h2>
+              <p>
+                Lock live raft or bungee spots for 15 minutes while your group confirms weights and
+                arrival times—or step inside the Operator Console.
+              </p>
+              <div className="hero-actions">
+                <button
+                  type="button"
+                  className="btn light"
+                  onClick={() =>
+                    onSelectPrompt('Hold seats for Saturday 16km Shivpuri rafting')
+                  }
+                >
+                  Ask AI Receptionist
+                </button>
+                <button type="button" className="btn ghost" onClick={onOpenOwner}>
+                  Owner Console
+                </button>
+              </div>
+            </div>
+            <div className="ph">
+              <img
+                src="/media/rafting-shivpuri.svg"
+                alt="16km Shivpuri River Rafting in Rishikesh"
+                loading="lazy"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+    </>
+  );
+}
