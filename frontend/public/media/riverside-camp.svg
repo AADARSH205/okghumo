@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" role="img" aria-label="Riverside Cliff and Bonfire Camp on the Ganga Sandbank">
+  <defs>
+    <linearGradient id="dusk-camp" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1d2430"/>
+      <stop offset="55%" stop-color="#39414f"/>
+      <stop offset="100%" stop-color="#b8431f"/>
+    </linearGradient>
+    <linearGradient id="sand-camp" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f4efe6"/>
+      <stop offset="100%" stop-color="#e2d8c5"/>
+    </linearGradient>
+    <radialGradient id="fire-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f2895f" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#e8613c" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+
+  <rect width="1200" height="900" fill="url(#dusk-camp)"/>
+
+  <!-- Stars & Crescent Moon -->
+  <g fill="#f4efe6" opacity="0.8">
+    <circle cx="160" cy="110" r="2.5"/>
+    <circle cx="290" cy="80" r="2"/>
+    <circle cx="440" cy="145" r="3"/>
+    <circle cx="710" cy="95" r="2.5"/>
+    <circle cx="960" cy="130" r="3"/>
+    <circle cx="1070" cy="85" r="2"/>
+  </g>
+  <path d="M980 155 A 42 42 0 1 1 942 210 A 34 34 0 1 0 980 155 Z" fill="#fbf8f2"/>
+
+  <!-- Mountain Ridges -->
+  <path d="M0 440 L190 315 L390 390 L610 280 L840 375 L1040 295 L1200 370 L1200 590 L0 590 Z" fill="#1d2430" opacity="0.85"/>
+  <path d="M0 510 Q 300 440 600 500 T 1200 475 L1200 620 L0 620 Z" fill="#2f7a55" opacity="0.38"/>
+
+  <!-- Quiet Evening Ganga Bend -->
+  <path d="M0 545 Q 420 510 1200 580 L1200 710 Q 500 650 0 680 Z" fill="#2f6378"/>
+  <g stroke="#cfe1e8" stroke-opacity="0.45" stroke-width="3" fill="none" stroke-linecap="round">
+    <path d="M120 592 Q 280 578 440 596"/>
+    <path d="M680 612 Q 860 598 1040 620"/>
+    <path d="M360 638 Q 520 625 690 644"/>
+  </g>
+
+  <!-- White Ganga Sandbank -->
+  <path d="M0 645 Q 520 605 1200 675 L1200 900 L0 900 Z" fill="url(#sand-camp)"/>
+
+  <!-- Bonfire Glow & Flames -->
+  <circle cx="620" cy="735" r="190" fill="url(#fire-glow)"/>
+  <g transform="translate(620, 745)">
+    <ellipse cx="0" cy="22" rx="46" ry="12" fill="#1d2430"/>
+    <path d="M-24 18 C -26 -24, -4 -48, 0 -72 C 8 -46, 26 -24, 24 18 Z" fill="#e8613c"/>
+    <path d="M-12 18 C -14 -8, -2 -26, 2 -42 C 10 -22, 14 -6, 12 18 Z" fill="#f2895f"/>
+    <path d="M-5 18 C -5 4, 0 -8, 2 -16 C 6 -8, 6 4, 5 18 Z" fill="#fbf8f2"/>
+  </g>
+
+  <!-- Canvas Expedition Tents -->
+  <g transform="translate(150, 595)">
+    <polygon points="0,145 125,18 250,145" fill="#fbf8f2" stroke="#1d2430" stroke-width="4"/>
+    <polygon points="125,18 250,145 315,120 190,10" fill="#e8613c" stroke="#1d2430" stroke-width="4"/>
+    <polygon points="94,145 125,62 156,145" fill="#1d2430"/>
+    <line x1="125" y1="18" x2="125" y2="145" stroke="#1d2430" stroke-width="3" stroke-dasharray="4 4"/>
+  </g>
+  <g transform="translate(835, 615) scale(0.86)">
+    <polygon points="0,145 125,18 250,145" fill="#fbf8f2" stroke="#1d2430" stroke-width="4"/>
+    <polygon points="125,18 250,145 315,120 190,10" fill="#8fb8c9" stroke="#1d2430" stroke-width="4"/>
+    <polygon points="94,145 125,62 156,145" fill="#1d2430"/>
+  </g>
+
+  <!-- Camp Lanterns & Badge -->
+  <g transform="translate(56, 52)">
+    <rect width="262" height="44" rx="22" fill="#fbf8f2" fill-opacity="0.94"/>
+    <circle cx="24" cy="22" r="7" fill="#e8613c"/>
+    <text x="42" y="27" font-family="system-ui, sans-serif" font-size="14" font-weight="700" letter-spacing="1.4" fill="#1d2430">CLIFF &amp; SANDBANK CAMP</text>
+  </g>
+</svg>

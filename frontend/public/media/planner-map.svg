@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" role="img" aria-label="Rishikesh River Expedition Topographic Route Map">
+  <defs>
+    <linearGradient id="paper-map" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#fbf8f2"/>
+      <stop offset="100%" stop-color="#ebe3d4"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="900" fill="url(#paper-map)"/>
+
+  <!-- Coordinate Graticule -->
+  <g stroke="#1d2430" stroke-opacity="0.08" stroke-width="1.5">
+    <line x1="150" y1="0" x2="150" y2="900"/>
+    <line x1="300" y1="0" x2="300" y2="900"/>
+    <line x1="450" y1="0" x2="450" y2="900"/>
+    <line x1="600" y1="0" x2="600" y2="900"/>
+    <line x1="750" y1="0" x2="750" y2="900"/>
+    <line x1="900" y1="0" x2="900" y2="900"/>
+    <line x1="1050" y1="0" x2="1050" y2="900"/>
+    <line x1="0" y1="150" x2="1200" y2="150"/>
+    <line x1="0" y1="300" x2="1200" y2="300"/>
+    <line x1="0" y1="450" x2="1200" y2="450"/>
+    <line x1="0" y1="600" x2="1200" y2="600"/>
+    <line x1="0" y1="750" x2="1200" y2="750"/>
+  </g>
+
+  <!-- Topographic Contours -->
+  <g fill="none" stroke="#1d2430" stroke-opacity="0.11" stroke-width="1.5">
+    <ellipse cx="320" cy="280" rx="180" ry="110" transform="rotate(-18 320 280)"/>
+    <ellipse cx="320" cy="280" rx="130" ry="78" transform="rotate(-18 320 280)"/>
+    <ellipse cx="320" cy="280" rx="80" ry="48" transform="rotate(-18 320 280)"/>
+    <ellipse cx="890" cy="590" rx="220" ry="135" transform="rotate(14 890 590)"/>
+    <ellipse cx="890" cy="590" rx="160" ry="95" transform="rotate(14 890 590)"/>
+    <ellipse cx="890" cy="590" rx="100" ry="58" transform="rotate(14 890 590)"/>
+  </g>
+
+  <!-- Ganga River Channel -->
+  <path d="M1080 120 C 920 180, 860 310, 720 350 C 560 395, 520 530, 370 595 C 245 650, 180 735, 110 810" fill="none" stroke="#cfe1e8" stroke-width="46" stroke-linecap="round"/>
+  <path d="M1080 120 C 920 180, 860 310, 720 350 C 560 395, 520 530, 370 595 C 245 650, 180 735, 110 810" fill="none" stroke="#8fb8c9" stroke-width="24" stroke-linecap="round"/>
+
+  <!-- Expedition Route Dashed + Terracotta Line -->
+  <path d="M1040 140 C 890 215, 810 310, 680 355 C 540 405, 490 520, 360 585 C 250 640, 195 720, 130 790" fill="none" stroke="#e8613c" stroke-width="5" stroke-linecap="round" stroke-dasharray="14 10"/>
+
+  <!-- Waypoint Pins -->
+  <g font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#1d2430">
+    <circle cx="1040" cy="140" r="10" fill="#e8613c" stroke="#fbf8f2" stroke-width="3"/>
+    <text x="900" y="118">DEVPRAYAG · 472m</text>
+
+    <circle cx="720" cy="350" r="10" fill="#1d2430" stroke="#fbf8f2" stroke-width="3"/>
+    <text x="742" y="346">MARINE DRIVE</text>
+
+    <circle cx="520" cy="480" r="11" fill="#e8613c" stroke="#fbf8f2" stroke-width="3"/>
+    <text x="546" y="485">SHIVPURI · 16KM</text>
+
+    <circle cx="360" cy="585" r="10" fill="#1d2430" stroke="#fbf8f2" stroke-width="3"/>
+    <text x="175" y="568">JUMPIN HEIGHTS · 83M</text>
+
+    <circle cx="130" cy="790" r="11" fill="#2f7a55" stroke="#fbf8f2" stroke-width="3"/>
+    <text x="155" y="800">TAPOVAN &amp; NIM BEACH</text>
+  </g>
+
+  <!-- Compass Rose Top Left -->
+  <g transform="translate(150, 155)" fill="none" stroke="#1d2430" stroke-width="2">
+    <circle r="54" stroke-opacity="0.35"/>
+    <circle r="40" stroke-dasharray="3 6" stroke-opacity="0.5"/>
+    <path d="M0 -64 L10 0 L0 64 L-10 0 Z" fill="#e8613c" fill-opacity="0.22"/>
+    <path d="M-64 0 L0 10 L64 0 L0 -10 Z"/>
+    <text x="0" y="-74" text-anchor="middle" font-family="system-ui, sans-serif" font-size="15" font-weight="800" fill="#1d2430" stroke="none">N</text>
+  </g>
+
+  <!-- Field Card Stamp Bottom Right -->
+  <g transform="translate(765, 675)">
+    <rect width="365" height="162" rx="18" fill="#1d2430"/>
+    <text x="28" y="46" font-family="system-ui, sans-serif" font-size="12" font-weight="700" letter-spacing="2" fill="#f2895f">GANGA CORRIDOR · 30.12° N</text>
+    <text x="28" y="88" font-family="Georgia, serif" font-style="italic" font-size="28" fill="#fbf8f2">Rishikesh Dispatch</text>
+    <text x="28" y="128" font-family="system-ui, sans-serif" font-size="15" fill="#cfe1e8">7 Saturday &amp; Sunday Slots · 15-Min Hold</text>
+  </g>
+</svg>

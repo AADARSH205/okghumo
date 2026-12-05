@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" role="img" aria-label="Giant Canyon Swing Trajectory over the Himalayan Valley">
+  <defs>
+    <linearGradient id="sky-swg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#cfe1e8"/>
+      <stop offset="60%" stop-color="#f4efe6"/>
+      <stop offset="100%" stop-color="#ebe3d4"/>
+    </linearGradient>
+    <linearGradient id="valley-swg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#8fb8c9" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#39414f" stop-opacity="0.85"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="900" fill="url(#sky-swg)"/>
+
+  <!-- Morning Sun & Halo -->
+  <circle cx="910" cy="210" r="112" fill="#e8613c" opacity="0.88"/>
+  <circle cx="910" cy="210" r="158" fill="none" stroke="#f2895f" stroke-width="2" stroke-dasharray="5 9"/>
+
+  <!-- Layered Valley Ridges -->
+  <path d="M0 510 L210 340 L430 430 L660 315 L910 420 L1200 325 L1200 900 L0 900 Z" fill="url(#valley-swg)"/>
+  <path d="M0 640 L260 520 L560 620 L860 500 L1200 610 L1200 900 L0 900 Z" fill="#1d2430" opacity="0.9"/>
+
+  <!-- River Ribbon Below -->
+  <path d="M0 800 C 260 725, 580 790, 880 735 C 1020 710, 1120 730, 1200 760 L1200 840 C 1050 810, 880 825, 620 865 C 340 905, 160 855, 0 880 Z" fill="#8fb8c9"/>
+
+  <!-- Twin Steel Anchor Towers -->
+  <g stroke="#1d2430" stroke-width="10" stroke-linecap="round">
+    <line x1="210" y1="120" x2="140" y2="540"/>
+    <line x1="210" y1="120" x2="285" y2="540"/>
+    <line x1="990" y1="120" x2="915" y2="540"/>
+    <line x1="990" y1="120" x2="1060" y2="540"/>
+    <line x1="210" y1="120" x2="990" y2="120" stroke-width="8"/>
+  </g>
+
+  <!-- Giant Swing Pendulum Arc -->
+  <path d="M265 290 C 420 675, 780 675, 935 290" fill="none" stroke="#e8613c" stroke-width="4" stroke-dasharray="10 8"/>
+  <line x1="600" y1="120" x2="735" y2="515" stroke="#fbf8f2" stroke-width="4"/>
+  <line x1="600" y1="120" x2="735" y2="515" stroke="#1d2430" stroke-width="1.5"/>
+
+  <!-- Swing Harness Rider at Apex Velocity -->
+  <g transform="translate(738, 520) rotate(-24)">
+    <circle cx="-12" cy="0" r="13" fill="#fbf8f2" stroke="#1d2430" stroke-width="3"/>
+    <rect x="-6" y="-8" width="32" height="18" rx="7" fill="#e8613c" stroke="#1d2430" stroke-width="3"/>
+    <line x1="26" y1="0" x2="46" y2="6" stroke="#1d2430" stroke-width="4" stroke-linecap="round"/>
+  </g>
+
+  <g transform="translate(56, 52)">
+    <rect width="268" height="44" rx="22" fill="#fbf8f2" fill-opacity="0.92"/>
+    <circle cx="24" cy="22" r="7" fill="#e8613c"/>
+    <text x="42" y="27" font-family="system-ui, sans-serif" font-size="14" font-weight="700" letter-spacing="1.4" fill="#1d2430">GIANT CANYON SWING</text>
+  </g>
+</svg>

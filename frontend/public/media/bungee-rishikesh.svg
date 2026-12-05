@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" role="img" aria-label="83m Jumpin Heights Bungee Platform in Rishikesh">
+  <defs>
+    <linearGradient id="sky-bun" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f4efe6"/>
+      <stop offset="65%" stop-color="#ebe3d4"/>
+      <stop offset="100%" stop-color="#cfe1e8"/>
+    </linearGradient>
+    <linearGradient id="gorge-mist" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#cfe1e8" stop-opacity="0.1"/>
+      <stop offset="100%" stop-color="#8fb8c9" stop-opacity="0.65"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="900" fill="url(#sky-bun)"/>
+
+  <!-- Warm Sun Disc -->
+  <circle cx="310" cy="240" r="126" fill="#f2895f" opacity="0.88"/>
+  <circle cx="310" cy="240" r="170" fill="none" stroke="#e8613c" stroke-opacity="0.22" stroke-width="2"/>
+
+  <!-- Distant Layered Himalayan Peaks -->
+  <path d="M0 490 L190 310 L360 400 L540 270 L760 420 L980 285 L1200 410 L1200 900 L0 900 Z" fill="#8fb8c9" opacity="0.48"/>
+  <path d="M0 590 L220 430 L450 540 L700 410 L960 550 L1200 440 L1200 900 L0 900 Z" fill="#39414f" opacity="0.62"/>
+  <rect x="0" y="540" width="1200" height="360" fill="url(#gorge-mist)"/>
+
+  <!-- Deep Gorge Left & Right Cliff Walls -->
+  <path d="M0 240 L260 320 L380 560 L470 900 L0 900 Z" fill="#1d2430"/>
+  <path d="M1200 180 L940 280 L830 560 L740 900 L1200 900 Z" fill="#1d2430"/>
+
+  <!-- Tributary Stream at Bottom of Gorge -->
+  <path d="M480 900 C 520 790, 580 735, 620 680 C 660 735, 700 810, 730 900 Z" fill="#8fb8c9"/>
+  <path d="M565 760 Q 610 742 645 764" stroke="#fbf8f2" stroke-width="4" fill="none" stroke-linecap="round"/>
+  <path d="M535 835 Q 610 812 680 842" stroke="#fbf8f2" stroke-width="5" fill="none" stroke-linecap="round"/>
+
+  <!-- 83m Cantilever Bungee Platform Extending from Left Cliff -->
+  <g>
+    <!-- Support Steel Truss -->
+    <polygon points="120,310 660,310 660,334 120,360" fill="#e8613c"/>
+    <path d="M140 315 L220 352 L300 312 L380 346 L460 312 L540 340 L640 312" fill="none" stroke="#1d2430" stroke-width="5"/>
+    <line x1="160" y1="310" x2="290" y2="215" stroke="#1d2430" stroke-width="7"/>
+    <line x1="290" y1="215" x2="645" y2="310" stroke="#1d2430" stroke-width="4"/>
+    <line x1="290" y1="215" x2="465" y2="310" stroke="#1d2430" stroke-width="4"/>
+    <!-- Deck Railings -->
+    <rect x="140" y="282" width="522" height="28" fill="none" stroke="#fbf8f2" stroke-width="3"/>
+    <rect x="615" y="294" width="56" height="44" rx="8" fill="#1d2430"/>
+  </g>
+
+  <!-- Bungee Cord & Jumper Arc -->
+  <path d="M648 338 C 655 460, 620 550, 598 610" fill="none" stroke="#f2895f" stroke-width="4.5" stroke-dasharray="10 6"/>
+  <g transform="translate(594, 616) rotate(18)">
+    <circle cx="0" cy="18" r="12" fill="#fbf8f2" stroke="#1d2430" stroke-width="3"/>
+    <path d="M-12 -14 L12 -14 L8 10 L-8 10 Z" fill="#e8613c" stroke="#1d2430" stroke-width="3"/>
+    <line x1="-10" y1="-4" x2="-28" y2="10" stroke="#1d2430" stroke-width="4" stroke-linecap="round"/>
+    <line x1="10" y1="-4" x2="28" y2="10" stroke="#1d2430" stroke-width="4" stroke-linecap="round"/>
+  </g>
+
+  <!-- Elevation Marker Scale -->
+  <g stroke="#fbf8f2" stroke-opacity="0.55" stroke-width="1.5">
+    <line x1="765" y1="318" x2="765" y2="700" stroke-dasharray="4 6"/>
+    <line x1="752" y1="318" x2="778" y2="318"/>
+    <line x1="752" y1="700" x2="778" y2="700"/>
+  </g>
+  <rect x="782" y="486" width="120" height="36" rx="18" fill="#fbf8f2" fill-opacity="0.92"/>
+  <text x="842" y="509" text-anchor="middle" font-family="system-ui, sans-serif" font-size="14" font-weight="700" fill="#1d2430">83 METRES</text>
+
+  <!-- Badge -->
+  <g transform="translate(56, 52)">
+    <rect width="268" height="44" rx="22" fill="#fbf8f2" fill-opacity="0.92"/>
+    <circle cx="24" cy="22" r="7" fill="#e8613c"/>
+    <text x="42" y="27" font-family="system-ui, sans-serif" font-size="14" font-weight="700" letter-spacing="1.4" fill="#1d2430">MOHANCHATTI · 40–110 KG</text>
+  </g>
+</svg>

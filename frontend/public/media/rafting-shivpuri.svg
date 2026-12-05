@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900" role="img" aria-label="16km Shivpuri Whitewater Rafting on the Ganga">
+  <defs>
+    <linearGradient id="sky-shiv" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#cfe1e8"/>
+      <stop offset="55%" stop-color="#f4efe6"/>
+      <stop offset="100%" stop-color="#ebe3d4"/>
+    </linearGradient>
+    <linearGradient id="ganga-shiv" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#8fb8c9"/>
+      <stop offset="48%" stop-color="#5b93a8"/>
+      <stop offset="100%" stop-color="#2f6378"/>
+    </linearGradient>
+    <linearGradient id="sun-glow" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f2895f"/>
+      <stop offset="100%" stop-color="#e8613c"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="900" fill="url(#sky-shiv)"/>
+
+  <!-- Morning Himalayan Sun -->
+  <circle cx="885" cy="215" r="108" fill="url(#sun-glow)" opacity="0.92"/>
+  <circle cx="885" cy="215" r="146" fill="none" stroke="#e8613c" stroke-opacity="0.22" stroke-width="2" stroke-dasharray="6 10"/>
+
+  <!-- Subtle Topographic Contour Rings in Sky -->
+  <g fill="none" stroke="#1d2430" stroke-opacity="0.06" stroke-width="1.5">
+    <path d="M-60 220 Q 260 120 560 210 T 1260 170"/>
+    <path d="M-60 260 Q 280 160 590 250 T 1260 215"/>
+    <path d="M-60 300 Q 300 200 620 290 T 1260 260"/>
+  </g>
+
+  <!-- Far Himalayan Ridge -->
+  <path d="M0 430 L130 310 L260 365 L410 255 L560 340 L720 230 L880 310 L1030 245 L1200 330 L1200 540 L0 540 Z" fill="#8fb8c9" opacity="0.45"/>
+  <!-- Mid Ridge -->
+  <path d="M0 480 L180 365 L340 430 L510 330 L680 420 L860 335 L1060 410 L1200 360 L1200 620 L0 620 Z" fill="#39414f" opacity="0.72"/>
+  <!-- Canyon Gorge Walls -->
+  <path d="M0 390 L280 495 L420 560 L0 640 Z" fill="#1d2430"/>
+  <path d="M1200 370 L840 495 L720 570 L1200 660 Z" fill="#1d2430"/>
+
+  <!-- Pine Trees on Canyon Edges -->
+  <g fill="#2f7a55" opacity="0.88">
+    <polygon points="75,425 95,365 115,425"/>
+    <polygon points="120,440 145,372 170,440"/>
+    <polygon points="175,460 195,404 215,460"/>
+    <polygon points="1010,435 1035,368 1060,435"/>
+    <polygon points="1070,418 1095,350 1120,418"/>
+    <polygon points="1130,405 1155,342 1180,405"/>
+  </g>
+
+  <!-- Winding Ganga River -->
+  <path d="M460 520 C 560 540, 660 545, 760 530 C 890 595, 1040 720, 1200 845 L1200 900 L0 900 L0 790 C 190 675, 330 570, 460 520 Z" fill="url(#ganga-shiv)"/>
+
+  <!-- River Rapid Whitewater Foams & Ripples -->
+  <g fill="none" stroke="#fbf8f2" stroke-linecap="round">
+    <path d="M495 570 Q 595 552 685 578" stroke-width="5" opacity="0.85"/>
+    <path d="M420 625 Q 570 595 725 635" stroke-width="7" opacity="0.9"/>
+    <path d="M295 695 Q 520 650 790 710" stroke-width="8" opacity="0.78"/>
+    <path d="M170 775 Q 480 725 890 785" stroke-width="6" opacity="0.65"/>
+    <path d="M80 845 Q 440 800 990 855" stroke-width="5" opacity="0.5"/>
+  </g>
+
+  <!-- Foreground Sandbank & River Boulders -->
+  <path d="M0 780 Q 170 760 275 835 Q 190 875 0 900 Z" fill="#e2d8c5"/>
+  <ellipse cx="145" cy="835" rx="58" ry="28" fill="#39414f"/>
+  <ellipse cx="220" cy="860" rx="44" ry="22" fill="#1d2430"/>
+  <path d="M1200 760 Q 1030 765 940 850 Q 1045 888 1200 900 Z" fill="#ebe3d4"/>
+  <ellipse cx="1055" cy="830" rx="64" ry="30" fill="#39414f"/>
+
+  <!-- 6-Seat Terracotta Expedition Raft Cresting Rapid -->
+  <g transform="translate(465, 595) rotate(-7)">
+    <!-- Water Splash -->
+    <path d="M-28 72 Q 40 42 140 68 Q 225 48 310 74 Q 200 95 70 92 Z" fill="#fbf8f2" opacity="0.95"/>
+    <!-- Raft Hull -->
+    <rect x="0" y="18" width="278" height="68" rx="34" fill="#e8613c" stroke="#1d2430" stroke-width="5"/>
+    <rect x="24" y="28" width="230" height="44" rx="22" fill="#b8431f"/>
+    <line x1="88" y1="22" x2="88" y2="78" stroke="#f2895f" stroke-width="10" stroke-linecap="round"/>
+    <line x1="186" y1="22" x2="186" y2="78" stroke="#f2895f" stroke-width="10" stroke-linecap="round"/>
+    <!-- Paddlers & Helmets -->
+    <g>
+      <circle cx="54" cy="14" r="14" fill="#fbf8f2" stroke="#1d2430" stroke-width="3.5"/>
+      <path d="M38 30 C 40 16, 68 16, 70 30" fill="#1d2430"/>
+      <circle cx="122" cy="10" r="14" fill="#f2895f" stroke="#1d2430" stroke-width="3.5"/>
+      <path d="M106 28 C 108 14, 136 14, 138 28" fill="#1d2430"/>
+      <circle cx="190" cy="12" r="14" fill="#fbf8f2" stroke="#1d2430" stroke-width="3.5"/>
+      <path d="M174 28 C 176 14, 204 14, 206 28" fill="#1d2430"/>
+      <!-- Guide at Stern -->
+      <circle cx="242" cy="22" r="14" fill="#2f7a55" stroke="#1d2430" stroke-width="3.5"/>
+      <path d="M226 38 C 228 24, 256 24, 258 38" fill="#1d2430"/>
+    </g>
+    <!-- Paddles -->
+    <g stroke="#1d2430" stroke-width="4" stroke-linecap="round">
+      <line x1="56" y1="26" x2="16" y2="96"/>
+      <line x1="126" y1="26" x2="96" y2="102"/>
+      <line x1="194" y1="26" x2="178" y2="102"/>
+      <line x1="250" y1="34" x2="288" y2="104"/>
+    </g>
+    <g fill="#f2895f" stroke="#1d2430" stroke-width="2.5">
+      <ellipse cx="13" cy="100" rx="8" ry="15" transform="rotate(24 13 100)"/>
+      <ellipse cx="94" cy="105" rx="8" ry="15" transform="rotate(16 94 105)"/>
+      <ellipse cx="176" cy="106" rx="8" ry="15" transform="rotate(8 176 106)"/>
+    </g>
+  </g>
+
+  <!-- Subtle Editorial Frame Stamp -->
+  <g transform="translate(56, 52)">
+    <rect x="0" y="0" width="236" height="44" rx="22" fill="#fbf8f2" fill-opacity="0.9"/>
+    <circle cx="24" cy="22" r="7" fill="#e8613c"/>
+    <text x="42" y="27" font-family="system-ui, sans-serif" font-size="14" font-weight="700" letter-spacing="1.5" fill="#1d2430">SHIVPURI · GRADE III+</text>
+  </g>
+</svg>
