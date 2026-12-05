@@ -991,6 +991,7 @@
   .postcard img {
     aspect-ratio: 4 / 3;
     object-fit: cover;
+    object-position: top center;
     border-radius: 3px;
     width: 100%;
   }
@@ -1318,6 +1319,7 @@
 
   .dcard img {
     object-fit: cover;
+    object-position: top center;
     width: 100%;
     height: 100%;
     transition: transform 1.1s var(--ease);
