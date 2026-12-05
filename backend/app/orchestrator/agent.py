@@ -30,6 +30,7 @@ def _build_system_instruction(
     active_intent: Dict[str, Any],
     active_holds: List[Dict[str, Any]],
     recent_bookings: List[Dict[str, Any]],
+    safety_note: Optional[str] = None,
 ) -> str:
     depth_rule = (
         "Provide a clear, structured comparison or breakdown with concise bullet points."
@@ -75,17 +76,23 @@ def _build_system_instruction(
         f"Style Rule: {depth_rule}\n"
         f"Active Intent Memory: {json.dumps(active_intent)}\n"
         f"Active Temporary Holds: {holds_summary}\n"
-        f"Recent Confirmed/Rescheduled Bookings: {bookings_summary}\n\n"
+        f"Recent Confirmed/Rescheduled Bookings: {bookings_summary}\n"
+        f"{f'Pre-flight Safety Check Already Verified: {safety_note}\\n' if safety_note else ''}\n"
         "CORE BEHAVIOR RULES:\n"
         "1. CASUAL GREETINGS: If the guest says 'hi', 'hello', 'namaste', 'hey', or 'thanks', greet them warmly by name, "
         "briefly mention how you can help (exploring 252+ adventures, checking live slots, safety checks, or 15-minute seat holds), "
         "and ask what they'd like to plan. Do NOT call check_availability or dump slot prices for a simple greeting.\n"
-        "2. USE TOOLS FOR FACTS: Never guess prices, slot counts, inclusions, or safety limits. Always call the appropriate tool "
+        "2. USE TOOLS FOR FACTS: Never guess prices, slot counts, inclusions, or safety limits, and NEVER repeat policy, safety, or pricing answers from prior conversation history without calling retrieve_knowledge on the current turn (owner rules can expire or change). Always call the appropriate tool "
         "(retrieve_knowledge for overviews/destinations/packages/policies/FAQs, search_catalog_experiences for budget/weight/comparisons, "
-        "check_availability for live slots, evaluate_safety for weight/age/medical, get_booking_status for existing bookings).\n"
-        "3. SAFETY FIRST: Whenever a guest mentions weight (kg), age, or a medical condition (pregnancy, heart, epilepsy, asthma, spinal), "
-        "you MUST call evaluate_safety before recommending or holding.\n"
+        "check_availability for live slots, evaluate_safety for weight/age/medical, get_booking_status for existing bookings). "
+        "When retrieve_knowledge returns an approved_faq, ALWAYS include `(Approved FAQ: <faq_id>)` in your reply.\n"
+        "3. SAFETY FIRST: Whenever a guest mentions weight (kg) or one of the 5 tracked medical conditions "
+        "(pregnancy, heart_condition, epilepsy, asthma_severe, spinal_injury), call evaluate_safety before recommending or holding. "
+        "For any other medical/injury question (e.g. knee replacement, diabetes, BP, recent surgery), call retrieve_knowledge first, "
+        "and if no owner-approved FAQ covers it, call log_knowledge_gap.\n"
         "4. BOOKING & HOLDS: If the guest wants to book/hold but hasn't given a party size, call ask_booking_party_size and ask how many people are joining. "
+        "If the guest gave a party size WITHOUT a specific slot/time (e.g. '4 people'), call check_availability first and ask which slot they prefer. "
+        "If the guest explicitly asks to hold/reserve/book AND gives BOTH party size AND a time/slot (e.g. '10:30 AM'), call create_temporary_hold DIRECTLY without calling check_availability first. "
         "When create_temporary_hold succeeds, ALWAYS include the exact Hold ID, seats, slot, INR total, and explicitly state it is a "
         "'temporary 15-minute hold, not a confirmed booking yet'.\n"
         "5. BIR BILLING: Bir Billing is Coming Soon—never create a hold for it; suggest Mussoorie or Tehri Lake paragliding instead.\n"
@@ -196,6 +203,7 @@ async def run_agentic_turn(
     executor: AgentToolExecutor,
     max_rounds: int = 3,
     total_budget_s: float = 4.6,
+    safety_note: Optional[str] = None,
 ) -> Optional[str]:
     settings = get_settings()
     api_key = settings.gemini_api_key.strip()
@@ -210,6 +218,7 @@ async def run_agentic_turn(
         active_intent=active_intent,
         active_holds=executor.ctx.get("active_holds", []),
         recent_bookings=executor.ctx.get("recent_bookings", []),
+        safety_note=safety_note,
     )
 
     contents: List[types.Content] = []
@@ -221,9 +230,9 @@ async def run_agentic_turn(
         role = "model" if actor == "assistant" else "user"
         # Ensure alternating/valid roles by merging or appending cleanly
         if contents and contents[-1].role == role:
-            contents[-1].parts.append(types.Part.from_text(text=msg[:300]))
+            contents[-1].parts.append(types.Part.from_text(text=msg[:500]))
         else:
-            contents.append(types.Content(role=role, parts=[types.Part.from_text(text=msg[:300])]))
+            contents.append(types.Content(role=role, parts=[types.Part.from_text(text=msg[:500])]))
 
     if contents and contents[-1].role == "user":
         contents[-1].parts.append(types.Part.from_text(text=user_text[:800]))
@@ -234,7 +243,7 @@ async def run_agentic_turn(
         system_instruction=sys_instruction,
         tools=[types.Tool(function_declarations=AGENT_TOOL_DECLARATIONS)],
         temperature=0.25,
-        max_output_tokens=360,
+        max_output_tokens=640 if response_depth == "detailed" else 440,
     )
 
     started = time.monotonic()

@@ -68,7 +68,8 @@ _HINGLISH_HINTS = (
 _PURE_GREETING_RE = re.compile(
     r"^(?:hi+|hii+|hey+|helo+|hello+|namaste|namaskar|hola|yo|sup|"
     r"good\s*(?:morning|afternoon|evening)|how\s+are\s+you|"
-    r"kya\s+haal(?:\s+hai)?|kaise\s+ho)\s*[!?.',\"-]*$",
+    r"kya\s+haal(?:\s+hai)?|kaise\s+ho)"
+    r"(?:\s+(?:there|ji|sir|ma'?am|team|okghumo))?\s*[!?.',\"-]*$",
     re.IGNORECASE,
 )
 
@@ -121,20 +122,25 @@ def extract_party_size(text: str) -> Optional[int]:
         "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
     }
     t_clean = text.strip().lower()
-    if t_clean.isdigit() and 1 <= int(t_clean) <= 50:
-        return int(t_clean)
+    t_bare = re.sub(r"[!?.',\"-]+$", "", t_clean).strip()
+    if t_bare.isdigit() and 1 <= int(t_bare) <= 50:
+        return int(t_bare)
     for w, n in word_nums.items():
-        if re.search(rf"\b{w}\b", t_clean):
+        if (
+            t_bare == w
+            or re.search(rf"\b{w}\s*(?:people|persons|pax|seats|guests|friends|log|members|jan|adults?|kids?)\b", t_clean)
+            or re.search(rf"\b(?:for|group of|party of|resize to|make it|change to|update to|seats to)\s+{w}\b", t_clean)
+        ):
             return n
     hindi_nums = {"ek": 1, "do": 2, "teen": 3, "char": 4, "paanch": 5, "chhe": 6}
     for w, n in hindi_nums.items():
-        if re.search(rf"\b{w}\s+(?:log|jan|people|seats|guests)\b", t_clean) or t_clean == w:
+        if re.search(rf"\b{w}\s+(?:log|jan|people|seats|guests)\b", t_clean) or t_bare == w:
             return n
     return None
 
 
 def extract_weight(text: str) -> Optional[float]:
-    m = re.search(r"\b(\d{2,3}(?:\.\d+)?)\s*kg\b", text, re.I)
+    m = re.search(r"\b(\d{2,3}(?:\.\d+)?)\s*kgs?\b", text, re.I)
     if m:
         return float(m.group(1))
     m2 = re.search(r"\bweight\s*(?:is|:)?\s*(\d{2,3}(?:\.\d+)?)\b", text, re.I)
@@ -173,15 +179,15 @@ def extract_response_depth(text: str) -> str:
 
 def extract_activity_id(text: str, default_id: Optional[str] = None) -> Optional[str]:
     t = text.lower()
-    if "219" in t or "maa ganga" in t:
+    if re.search(r"\b219\s*(?:m|meters?|metres?)\b", t) or "maa ganga" in t:
         return "ACT_MAA_GANGA_219M"
-    if "117" in t:
+    if re.search(r"\b117\s*(?:m|meters?|metres?)\b", t) or ("117" in t and "bungee" in t):
         return "ACT_BUNGEE_117M"
-    if "109" in t or "splash" in t:
+    if re.search(r"\b109\s*(?:m|meters?|metres?)\b", t) or "splash" in t:
         return "ACT_SPLASH_109M"
-    if "54" in t or "freestyle" in t:
+    if re.search(r"\b54\s*(?:m|meters?|metres?)\b", t) or "freestyle" in t:
         return "ACT_THRILL_FACTORY_54M"
-    if "147" in t or "corbett" in t:
+    if re.search(r"\b147\s*(?:m|meters?|metres?)\b", t) or "corbett" in t:
         return "ACT_CORBETT_BUNGEE"
     if "bungee" in t or "bungy" in t:
         if "goa" in t:
@@ -199,6 +205,8 @@ def extract_activity_id(text: str, default_id: Optional[str] = None) -> Optional
         return "ACT_PARAMOTORING"
     if "skydive" in t or "skydiving" in t or "mount abu" in t:
         return "ACT_MOUNT_ABU_SKYDIVE"
+    if "raft" in t:
+        return "ACT_RAFTING_24KM" if ("drone" in t or "24" in t) else "ACT_RAFTING_16KM"
     if "paragliding" in t or "mussoorie" in t:
         return "ACT_MUSSOORIE_PARAGLIDING"
     if "safari" in t or "leopard" in t or "ranthambore" in t:
@@ -211,8 +219,6 @@ def extract_activity_id(text: str, default_id: Optional[str] = None) -> Optional
         return "ACT_TEHRI_WATERSPORTS"
     if "aarti" in t or "camp" in t or "cliff" in t:
         return "ACT_CLIFF_CAMP"
-    if "raft" in t:
-        return "ACT_RAFTING_24KM" if ("drone" in t or "24" in t) else "ACT_RAFTING_16KM"
     return default_id
 
 

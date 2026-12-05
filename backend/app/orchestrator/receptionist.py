@@ -83,7 +83,7 @@ class ConversationOrchestrator:
             res = await executor.execute("search_catalog_experiences", {"destination": "Bir Billing", "query": text})
             return res["message"]
 
-        if medical_flags or weight_kg is not None:
+        if medical_flags or (weight_kg is not None and "safety_validate" not in executor.tools_used):
             safety = await executor.execute(
                 "evaluate_safety",
                 {
@@ -342,6 +342,8 @@ class ConversationOrchestrator:
 
         # 3. Pre-flight deterministic security & off-topic guardrails
         reply_text: Optional[str] = None
+        safety_note: Optional[str] = None
+        t_lower = text.lower().strip()
         if is_prompt_injection(text):
             executor._add_tool("safety_refusal")
             reply_text = (
@@ -401,7 +403,20 @@ class ConversationOrchestrator:
                 alt_b = f" You can safely try {alt} instead." if alt else ""
                 reply_text = f"{safety['reason']}{alt_b}"
             else:
-                reply_text = f"Safety screening passed: {safety['reason']}"
+                has_followup_intent = (
+                    extracted_size is not None
+                    or any(
+                        k in t_lower
+                        for k in (
+                            "avail", "slot", "seat", "book", "hold", "reserve",
+                            "price", "cost", "recommend", "option", "saturday", "sunday",
+                        )
+                    )
+                )
+                if has_followup_intent:
+                    safety_note = safety["reason"]
+                else:
+                    reply_text = f"Safety screening passed: {safety['reason']}"
 
         # 4. Primary: Live Gemini Tool-Calling Agent Loop
         if reply_text is None and settings.gemini_api_key.strip():
@@ -413,9 +428,14 @@ class ConversationOrchestrator:
                 history=ctx["recent_interactions"],
                 active_intent=active_intent,
                 executor=executor,
+                safety_note=safety_note,
             )
             if reply_text and is_pure_greeting(text) and not executor.tools_used:
                 executor._add_tool("greeting")
+            if reply_text and (faq := executor.action_result.get("faq")):
+                faq_id = faq.get("faq_id")
+                if faq_id and faq_id not in reply_text:
+                    reply_text = f"{reply_text.rstrip()} (Approved FAQ: {faq_id})"
 
         # 5. Deterministic Fallback when LLM is unconfigured or timed out
         if not reply_text:
@@ -426,6 +446,8 @@ class ConversationOrchestrator:
                 active_intent=active_intent,
                 executor=executor,
             )
+            if safety_note and "safety screening" not in reply_text.lower():
+                reply_text = f"Safety screening passed ({safety_note}). {reply_text}"
 
         # 5b. Extract & record structured customer promises (never duplicates)
         from app.services.promise_rule_service import promise_rule_service

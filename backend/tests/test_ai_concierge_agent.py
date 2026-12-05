@@ -92,5 +92,51 @@ async def test_support_chat_stream_and_autopilot_pause():
             )
             assert s_paused.status_code == 200
             assert '"ai_paused": true' in s_paused.text
+
+            # 5. Whitespace-only message rejected cleanly
+            s_blank = await client.post(
+                f"/api/support_chat/{cid}/messages/stream",
+                headers={"X-Chat-Token": tok},
+                json={"content": "   "},
+            )
+            assert s_blank.status_code == 400
+    finally:
+        await mongo.close()
+
+
+def test_guardrails_do_not_misclassify_weight_or_word_one():
+    from app.orchestrator.guardrails import extract_activity_id, extract_party_size, is_pure_greeting
+
+    assert extract_activity_id("My weight is 54 kg, can I do rafting?") == "ACT_RAFTING_16KM"
+    assert extract_activity_id("Can we do rafting in Mussoorie?") == "ACT_RAFTING_16KM"
+    assert extract_activity_id("Tell me about 54m bungee") == "ACT_THRILL_FACTORY_54M"
+    assert extract_party_size("Which one is better for rafting?") is None
+    assert extract_party_size("for four people") == 4
+    assert extract_party_size("Six.") == 6
+    assert is_pure_greeting("hi there!") is True
+
+
+@pytest.mark.asyncio
+async def test_composite_weight_and_availability_runs_both():
+    await mongo.connect()
+    try:
+        await reset_and_seed_demo_data()
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            sess = (
+                await client.post(
+                    "/api/conversations",
+                    json={"phone": "+919800000102", "name": "Priya Nair", "channel": "chat"},
+                )
+            ).json()
+            resp = await client.post(
+                f"/api/conversations/{sess['session_id']}/messages",
+                headers={"X-Session-Token": sess["session_token"]},
+                json={"text": "My weight is 65 kg, can you check availability for 83m bungee for 3 people?"},
+            )
+            assert resp.status_code == 200
+            data = resp.json()
+            assert "safety_validate" in data["tools_used"]
+            assert "availability" in data["tools_used"]
+            assert "11:30" in data["reply"] or "seats" in data["reply"].lower()
     finally:
         await mongo.close()

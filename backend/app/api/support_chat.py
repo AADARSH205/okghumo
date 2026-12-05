@@ -1,13 +1,15 @@
 from typing import Optional
 from pydantic import BaseModel, Field
 
-from fastapi import APIRouter, Depends, Header, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 
+from app.core.logging import get_logger
 from app.core.security import require_owner
 from app.orchestrator.receptionist import orchestrator
 from app.services.support_chat_service import support_chat_service
 
+_logger = get_logger("okghumo.support_chat_api")
 router = APIRouter(tags=["support_chat"])
 
 
@@ -95,6 +97,8 @@ async def stream_support_message(
     db = get_db()
     op_id = chat["operator_id"]
     text = (body.content or "").strip()
+    if not text:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Message content cannot be empty.")
     now = datetime.now(timezone.utc)
 
     if body.client_msg_id:
@@ -207,8 +211,8 @@ async def stream_support_message(
                         payload["result"]["assistant_message_id"] = asst_id
                         yield f"data: {json.dumps(payload)}\n\n"
                         continue
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _logger.warning("Failed to persist streamed assistant message: %s", exc)
             yield frame
 
     return StreamingResponse(_persisted_stream(), media_type="text/event-stream")

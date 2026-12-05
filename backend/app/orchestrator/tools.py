@@ -97,8 +97,9 @@ AGENT_TOOL_DECLARATIONS: List[types.FunctionDeclaration] = [
     types.FunctionDeclaration(
         name="create_temporary_hold",
         description=(
-            "Place a temporary 15-minute seat hold on a specific slot when the guest explicitly asks to hold/reserve/book "
-            "AND party size is known. Never call this for Bir Billing or if safety is BLOCKED/REVIEW."
+            "Place a temporary 15-minute seat hold on a specific slot ONLY when the guest has specified BOTH party size AND a slot/time "
+            "(or confirmed a slot from check_availability). Call this DIRECTLY without calling check_availability first when slot & seats are given. "
+            "Never call this for Bir Billing or if safety is BLOCKED/REVIEW."
         ),
         parameters=types.Schema(
             type=types.Type.OBJECT,
@@ -224,7 +225,7 @@ class AgentToolExecutor:
     async def execute(self, fn_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
         if fn_name == "check_availability":
             activity_id = args.get("activity_id") or self.default_activity_id
-            party_size = int(args.get("party_size") or self.default_party_size or 2)
+            party_size = max(1, min(30, int(args.get("party_size") or self.default_party_size or 2)))
             self.updated_activity_id = activity_id
             self.updated_party_size = party_size
             self._add_tool("availability")
@@ -334,9 +335,21 @@ class AgentToolExecutor:
 
         if fn_name == "evaluate_safety":
             activity_id = args.get("activity_id") or self.default_activity_id
-            seats = int(args.get("seats") or self.default_party_size or 2)
+            seats = max(1, min(30, int(args.get("seats") or self.default_party_size or 2)))
             weight_kg = args.get("weight_kg")
-            medical_flags = args.get("medical_flags") or []
+            medical_flags = [str(f).strip().lower().replace(" ", "_").replace("-", "_") for f in (args.get("medical_flags") or []) if str(f).strip()]
+            known_flags = {"pregnancy", "heart_condition", "epilepsy", "asthma_severe", "spinal_injury"}
+            unknown_flags = [f for f in medical_flags if f not in known_flags]
+            if (weight_kg is None and not medical_flags) or unknown_flags:
+                return {
+                    "decision": "UNKNOWN_CONDITION",
+                    "unknown_flags": unknown_flags,
+                    "reason": (
+                        "Automated safety screening only covers weight (kg) and the 5 standard flags "
+                        "(pregnancy, heart_condition, epilepsy, asthma_severe, spinal_injury). "
+                        "Call retrieve_knowledge first, and if no owner-approved FAQ covers this condition, call log_knowledge_gap."
+                    ),
+                }
             self.updated_activity_id = activity_id
             self._add_tool("safety_validate")
             safety = await safety_service.evaluate(
@@ -368,7 +381,7 @@ class AgentToolExecutor:
             slot_id = args.get("slot_id") or (
                 "SLOT_BUNGEE_1130" if activity_id == "ACT_BUNGEE_83M" else "SLOT_RAFT_1030"
             )
-            seats = int(args.get("seats") or self.default_party_size or 2)
+            seats = max(1, min(30, int(args.get("seats") or self.default_party_size or 2)))
             self.updated_activity_id = activity_id
             self.updated_slot_id = slot_id
             self.updated_party_size = seats
