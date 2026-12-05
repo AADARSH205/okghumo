@@ -51,6 +51,12 @@ const QUICK_PROMPTS = [
   'Talk to human team for custom request',
 ];
 
+const isSyntheticDemoPhone = (phone: string) =>
+  phone.replace(/\D/g, '').startsWith('919800000');
+
+const isBolnaTrialLimitError = (message: string) =>
+  /trial accounts|verified (?:phone )?numbers/i.test(message);
+
 export default function CustomerReceptionist({
   prefillPrompt = null,
   onHoldUpdate,
@@ -630,6 +636,12 @@ export default function CustomerReceptionist({
                   setError('Please enter a valid 10-digit phone number (e.g. +9198XXXXXXXX) for the Bolna AI call.');
                   return;
                 }
+                if (!bolnaPhoneOverride.trim() && isSyntheticDemoPhone(targetPhone)) {
+                  const msg = 'Bolna trial accounts can only call verified phone numbers. Enter your real phone number above, or use the Browser Voice Orb.';
+                  setError(msg);
+                  setBolnaCall({ call_id: 'ERROR', status: 'BLOCKED', mode: voiceMode, error: msg });
+                  return;
+                }
                 setBolnaCalling(true);
                 setError(null);
                 try {
@@ -648,8 +660,18 @@ export default function CustomerReceptionist({
                   }, 4000);
                 } catch (err) {
                   const msg = err instanceof Error ? err.message : 'Bolna call initiation failed.';
-                  setError(msg);
-                  setBolnaCall({ call_id: 'ERROR', status: 'FAILED', mode: voiceMode, error: msg });
+                  if (isBolnaTrialLimitError(msg)) {
+                    setError(null);
+                    setBolnaCall({
+                      call_id: 'ERROR',
+                      status: 'TRIAL_LIMIT_BLOCKED',
+                      mode: voiceMode,
+                      error: 'Bolna Trial Limit: Trial accounts can only call verified phone numbers.',
+                    });
+                  } else {
+                    setError(msg);
+                    setBolnaCall({ call_id: 'ERROR', status: 'FAILED', mode: voiceMode, error: msg });
+                  }
                 } finally {
                   setBolnaCalling(false);
                 }
@@ -673,13 +695,17 @@ export default function CustomerReceptionist({
           {bolnaCall && (
             <div className="text-xs p-2.5 rounded-xl border border-[var(--line)]" style={{ background: 'var(--card)' }} data-testid="bolna-call-status">
               <div className="flex items-center justify-between gap-2">
-                <strong>Call Status: {bolnaCall.status}</strong>
+                <strong>Call Status: {bolnaCall.status === 'TRIAL_LIMIT_BLOCKED' ? 'NOT STARTED' : bolnaCall.status}</strong>
                 <span className="pill">{bolnaCall.mode}</span>
               </div>
               {bolnaCall.error && (
                 <div className="mt-1 space-y-1.5">
-                  <p style={{ color: 'var(--bad)' }}>{bolnaCall.error}</p>
-                  {/trial accounts|verified phone numbers/i.test(bolnaCall.error) && (
+                  {isBolnaTrialLimitError(bolnaCall.error) ? (
+                    <p style={{ color: 'var(--bad)' }}>Bolna Trial Limit: this account can only call phone numbers verified in the Bolna dashboard.</p>
+                  ) : (
+                    <p style={{ color: 'var(--bad)' }}>{bolnaCall.error}</p>
+                  )}
+                  {isBolnaTrialLimitError(bolnaCall.error) && (
                     <div className="p-2 rounded-lg border border-[var(--line)] space-y-1.5" style={{ background: 'var(--paper)' }}>
                       <p className="text-[11px] text-[var(--ink-2)]">
                         <strong>Bolna Trial Limit:</strong> Verify this phone number in your Bolna dashboard (or upgrade/add credits in Bolna) to place live outbound calls to any number.

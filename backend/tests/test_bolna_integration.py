@@ -124,8 +124,12 @@ async def test_bolna_call_lifecycle_consent_and_webhook():
                     "/api/voice/call",
                     json={"phone": "+919800000103", "name": "Rohit", "consent_given": True},
                 )
-                assert err_resp.status_code == 502
-                assert "Trial accounts can only call verified numbers" in err_resp.json()["detail"]
+                assert err_resp.status_code == 200
+                err_data = err_resp.json()
+                assert err_data["status"] == "TRIAL_LIMIT_BLOCKED"
+                assert err_data["bolna_dispatched"] is False
+                assert "Bolna Trial Limit" in err_data["error"]
+                assert "Trial accounts can only call verified phone numbers" in err_data["error"]
                 assert mock_client.post.call_args.kwargs["json"]["from_phone_number"] == "+918035737900"
     finally:
         await mongo.close()

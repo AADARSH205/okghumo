@@ -162,6 +162,7 @@ class VoiceService:
 
         last_err: Optional[str] = None
         resp_data: Optional[Dict[str, Any]] = None
+        trial_limit_blocked = False
         for attempt in range(2):
             try:
                 async with httpx.AsyncClient(timeout=10.0) as client:
@@ -183,11 +184,25 @@ class VoiceService:
                     err_detail = ""
                 if not err_detail and getattr(resp, "text", ""):
                     err_detail = str(resp.text).strip()[:240]
-                last_err = (
-                    f"Bolna API returned HTTP {resp.status_code}: {err_detail}"
-                    if err_detail
-                    else f"Bolna API returned HTTP {resp.status_code}"
+                trial_limit = resp.status_code == 400 and bool(
+                    err_detail and (
+                        "trial account" in err_detail.lower()
+                        or "verified phone" in err_detail.lower()
+                        or "verified number" in err_detail.lower()
+                    )
                 )
+                if trial_limit:
+                    trial_limit_blocked = True
+                    last_err = (
+                        "Bolna Trial Limit: Trial accounts can only call verified phone numbers. "
+                        "Verify this phone number in the Bolna dashboard or upgrade the Bolna plan."
+                    )
+                else:
+                    last_err = (
+                        f"Bolna API returned HTTP {resp.status_code}: {err_detail}"
+                        if err_detail
+                        else f"Bolna API returned HTTP {resp.status_code}"
+                    )
                 logger.warning(
                     "bolna_call_failed",
                     extra={
@@ -202,7 +217,7 @@ class VoiceService:
                 last_err = f"Bolna API request failed: {type(exc).__name__}"
 
         if resp_data is None:
-            await db.voice_calls.insert_one({
+            call_doc = {
                 "operator_id": op_id,
                 "call_id": call_id,
                 "bolna_execution_id": None,
@@ -211,7 +226,7 @@ class VoiceService:
                 "lead_id": sess["lead_id"],
                 "phone": norm_phone,
                 "customer_name": name or "Voice Guest",
-                "status": "FAILED",
+                "status": "TRIAL_LIMIT_BLOCKED" if trial_limit_blocked else "FAILED",
                 "mode": "LIVE",
                 "bolna_dispatched": False,
                 "transcript": "",
@@ -219,7 +234,13 @@ class VoiceService:
                 "error": last_err or "Bolna dispatch failed.",
                 "created_at": now,
                 "updated_at": now,
-            })
+            }
+            await db.voice_calls.insert_one(call_doc)
+            if trial_limit_blocked:
+                call_doc.pop("_id", None)
+                call_doc["created_at"] = now.isoformat()
+                call_doc["updated_at"] = now.isoformat()
+                return call_doc
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail=last_err or "Unable to initiate Bolna voice call.",

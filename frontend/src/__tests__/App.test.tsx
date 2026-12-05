@@ -3,6 +3,7 @@ import { act, render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import App from '../App';
 import ImpactCalculator from '../components/ImpactCalculator';
+import CustomerReceptionist from '../components/CustomerReceptionist';
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -36,6 +37,20 @@ beforeEach(() => {
 });
 
 describe('OkGhumo Frontend', () => {
+  it('blocks synthetic demo numbers and offers the browser voice fallback', async () => {
+    render(<CustomerReceptionist />);
+    await act(async () => {});
+
+    fireEvent.click(screen.getByRole('checkbox', {
+      name: /I agree to voice recording/i,
+    }));
+    fireEvent.click(screen.getByTestId('bolna-call-btn'));
+
+    expect(await screen.findByTestId('bolna-call-status')).toHaveTextContent('Call Status: BLOCKED');
+    expect(screen.getByText(/Bolna Trial Limit: this account/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Try Browser Voice Orb Instead/i })).toBeInTheDocument();
+  });
+
   it('renders Customer AI Receptionist and switches to Saturday Command Center login', async () => {
     render(<App />);
     await act(async () => {});
