@@ -656,8 +656,17 @@ export default function CustomerReceptionist({
                   setIsVoiceActive(true);
                 } catch (err) {
                   const msg = err instanceof Error ? err.message : 'LiveKit room connection failed.';
-                  setError(msg);
-                  setLivekitRoom({ room_name: 'UNAVAILABLE', livekit_url: '', mode: voiceMode, error: msg });
+                  if (/not configured/i.test(msg)) {
+                    await startSession(selectedCallerIdx, 'voice');
+                    setLivekitRoom({
+                      room_name: `browser-voice-${selectedCallerIdx}`,
+                      livekit_url: 'Browser Web Speech + OkGhumo AI',
+                      mode: 'SIMULATED',
+                    });
+                  } else {
+                    setError(msg);
+                    setLivekitRoom({ room_name: 'UNAVAILABLE', livekit_url: '', mode: voiceMode, error: msg });
+                  }
                 } finally {
                   setLivekitConnecting(false);
                 }
