@@ -63,15 +63,31 @@ describe('OkGhumo Frontend', () => {
     expect(await screen.findByText(/BLOCKED/)).toBeInTheDocument();
   });
 
-  it('renders WhatsApp floating desk, click-to-WhatsApp links, and receptionist WhatsApp channel', () => {
+  it('renders single bottom-right AI Concierge with WhatsApp inside, click-to-WhatsApp links, and receptionist WhatsApp channel', () => {
     render(<App />);
-    const fab = screen.getByTestId('whatsapp-fab');
-    expect(fab).toBeInTheDocument();
 
+    // Only one floating chatbot widget exists (no separate WhatsApp floating widget)
+    expect(screen.getByTestId('live-chat-widget')).toHaveClass('chat-widget-dock');
+    expect(screen.queryByTestId('whatsapp-dock')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('whatsapp-fab')).not.toBeInTheDocument();
+
+    // Open the single AI Concierge and switch to WhatsApp inside it
+    const fab = screen.getByTestId('live-chat-fab');
     fireEvent.click(fab);
+    expect(screen.getByTestId('live-chat-panel')).toBeInTheDocument();
+
+    const waTab = screen.getByTestId('concierge-tab-whatsapp');
+    fireEvent.click(waTab);
+    expect(waTab).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByTestId('whatsapp-drawer')).toBeInTheDocument();
     const directLink = screen.getByTestId('whatsapp-open-direct');
     expect(directLink).toHaveAttribute('href', expect.stringContaining('https://wa.me/918511838237'));
+
+    // Switching back to Web Chat restores the chat composer inside the same AI Concierge
+    const chatTab = screen.getByTestId('concierge-tab-chat');
+    fireEvent.click(chatTab);
+    expect(chatTab).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByLabelText(/Message AI & Support Concierge/i)).toBeInTheDocument();
 
     expect(screen.getByTestId('hero-whatsapp')).toHaveAttribute(
       'href',

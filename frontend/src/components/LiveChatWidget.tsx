@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ArrowUpRight,
   CheckCircle2,
   Clock,
   MessageSquare,
@@ -12,12 +13,33 @@ import { api, API_BASE, type SupportMessageItem } from '../api';
 import type { HoldUpdatePayload } from './CustomerReceptionist';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { evaluateOfflineConcierge } from '../utils/offlineConcierge';
-import { buildHoldShareMessage, buildWhatsAppUrl } from '../utils/whatsapp';
+import { buildHoldShareMessage, buildWhatsAppUrl, formatWhatsAppDisplay } from '../utils/whatsapp';
 
 export interface LiveChatWidgetProps {
   businessNumber?: string | null;
+  openSeatsCount?: number;
   onHoldUpdate?: (update: HoldUpdatePayload) => void;
+  onSimulateInPage?: (prompt: string) => void;
 }
+
+const WA_QUICK_ACTIONS = [
+  {
+    label: 'Hold Saturday Rafting Seats',
+    prompt: 'Hi OkGhumo! Please hold 4 seats for Saturday 10:30 AM 16km Shivpuri rafting.',
+  },
+  {
+    label: '83m Bungee Weight & Slot Check',
+    prompt: 'Hi OkGhumo! Can I check Saturday 11:30 AM 83m Jumpin Heights bungee eligibility and slots?',
+  },
+  {
+    label: 'Resize Group (6 → 9 Seats)',
+    prompt: 'Hi OkGhumo! Our group grew—can we resize our rafting hold from 6 to 9 seats?',
+  },
+  {
+    label: 'Tapovan Reporting Pin & Gear FAQ',
+    prompt: 'Hi OkGhumo! Please share the Tapovan reporting location pin and dry-bag details.',
+  },
+];
 
 function safeStorage(): Storage | null {
   try {
@@ -46,8 +68,15 @@ function formatShortTime(iso: string): string {
   }
 }
 
-export default function LiveChatWidget({ businessNumber, onHoldUpdate }: LiveChatWidgetProps) {
+export default function LiveChatWidget({
+  businessNumber,
+  openSeatsCount = 39,
+  onHoldUpdate,
+  onSimulateInPage,
+}: LiveChatWidgetProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<'chat' | 'whatsapp'>('chat');
+  const displayPhone = formatWhatsAppDisplay(businessNumber);
   const [chatId, setChatId] = useState<string | null>(() => safeStorage()?.getItem(STORAGE_CHAT_ID) ?? null);
   const [chatToken, setChatToken] = useState<string | null>(() => safeStorage()?.getItem(STORAGE_CHAT_TOKEN) ?? null);
   const [messages, setMessages] = useState<SupportMessageItem[]>([
@@ -254,51 +283,169 @@ export default function LiveChatWidget({ businessNumber, onHoldUpdate }: LiveCha
           aria-label="Live AI & Support Concierge"
           data-testid="live-chat-panel"
         >
-          <header className="chat-widget-head">
-            <div className="flex items-center gap-2.5">
-              <span className="chat-widget-avatar">
-                <Sparkles className="w-4 h-4" />
-              </span>
-              <div>
-                <div className="font-semibold text-sm leading-tight flex items-center gap-1.5">
-                  AI &amp; Live Concierge
+          <header
+            className="chat-widget-head"
+            style={{
+              flexDirection: 'column',
+              alignItems: 'stretch',
+              gap: '10px',
+              background: activeTab === 'whatsapp' ? '#075E54' : undefined,
+            }}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="chat-widget-avatar"
+                  style={activeTab === 'whatsapp' ? { background: '#25D366', color: '#0b2b1a' } : undefined}
+                >
+                  {activeTab === 'whatsapp' ? (
+                    <WhatsAppIcon className="w-4 h-4" />
+                  ) : (
+                    <Sparkles className="w-4 h-4" />
+                  )}
+                </span>
+                <div>
+                  <div className="font-semibold text-sm leading-tight flex items-center gap-1.5">
+                    {activeTab === 'whatsapp' ? 'OkGhumo WhatsApp Desk' : 'AI & Live Concierge'}
+                  </div>
+                  <div className="text-[11px] opacity-80 flex items-center gap-1.5 mt-0.5">
+                    <span
+                      className={`w-2 h-2 rounded-full inline-block ${
+                        activeTab === 'whatsapp' || connected ? 'bg-[#4ade80]' : 'bg-[#fbbf24]'
+                      }`}
+                      data-testid="chat-connection-dot"
+                    />
+                    {activeTab === 'whatsapp'
+                      ? `24×7 Hinglish & English · ${displayPhone}`
+                      : onlineBackend
+                      ? 'Live Socket · AI + Staff'
+                      : 'Instant AI · 9 Cities'}
+                  </div>
                 </div>
-                <div className="text-[11px] opacity-80 flex items-center gap-1.5 mt-0.5">
-                  <span
-                    className={`w-2 h-2 rounded-full inline-block ${
-                      connected ? 'bg-[#4ade80]' : 'bg-[#fbbf24]'
-                    }`}
-                    data-testid="chat-connection-dot"
-                  />
-                  {onlineBackend ? 'Live Socket · AI + Staff' : 'Instant AI · 9 Cities'}
-                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  className="wa-close"
+                  aria-label="Close live chat"
+                  onClick={() => setIsOpen(false)}
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5">
-              <a
-                href={buildWhatsAppUrl(
-                  'Hi! Switching from website live chat for booking assistance.',
-                  businessNumber
-                )}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="wa-close"
-                title="Switch to WhatsApp"
-                aria-label="Switch to WhatsApp"
-              >
-                <WhatsAppIcon className="w-3.5 h-3.5 text-[#6ee7b7]" />
-              </a>
+            <div
+              className="flex items-center gap-1.5"
+              role="group"
+              aria-label="AI Concierge channel"
+            >
               <button
                 type="button"
-                className="wa-close"
-                aria-label="Close live chat"
-                onClick={() => setIsOpen(false)}
+                data-testid="concierge-tab-chat"
+                aria-pressed={activeTab === 'chat'}
+                onClick={() => setActiveTab('chat')}
+                className="flex-1 py-1 px-2.5 rounded-full text-xs font-medium cursor-pointer transition-colors"
+                style={
+                  activeTab === 'chat'
+                    ? { background: 'var(--sun)', color: '#fff' }
+                    : { background: 'rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.85)' }
+                }
               >
-                <X className="w-4 h-4" />
+                Web Chat
+              </button>
+              <button
+                type="button"
+                data-testid="concierge-tab-whatsapp"
+                aria-pressed={activeTab === 'whatsapp'}
+                onClick={() => setActiveTab('whatsapp')}
+                className="flex-1 py-1 px-2.5 rounded-full text-xs font-medium cursor-pointer inline-flex items-center justify-center gap-1.5 transition-colors"
+                style={
+                  activeTab === 'whatsapp'
+                    ? { background: '#25D366', color: '#0b2b1a', fontWeight: 600 }
+                    : { background: 'rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.85)' }
+                }
+              >
+                <WhatsAppIcon className="w-3.5 h-3.5" />
+                WhatsApp
               </button>
             </div>
           </header>
+
+          {activeTab === 'whatsapp' ? (
+            <div
+              className="wa-card-body flex-1 overflow-y-auto flex flex-col justify-between"
+              data-testid="whatsapp-drawer"
+              role="region"
+              aria-label="OkGhumo WhatsApp Base Camp Desk"
+            >
+              <div>
+                <div className="wa-bubble">
+                  Namaste! Tapovan river desk is online ({openSeatsCount} weekend seats open). Lock a
+                  15-minute provisional hold or ask safety questions directly on WhatsApp—zero spam calls.
+                </div>
+
+                <div className="space-y-1.5 mt-3">
+                  <div className="text-[11px] font-semibold uppercase tracking-[0.12em] muted">
+                    Start Pre-Filled WhatsApp Chat
+                  </div>
+                  {WA_QUICK_ACTIONS.map((item) => (
+                    <a
+                      key={item.label}
+                      href={buildWhatsAppUrl(item.prompt, businessNumber)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="wa-action"
+                    >
+                      <span>{item.label}</span>
+                      <ArrowUpRight className="w-3.5 h-3.5 shrink-0 opacity-70" />
+                    </a>
+                  ))}
+                </div>
+
+                <div className="wa-meta-row">
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="w-3 h-3" /> 15-min holds
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <CheckCircle2 className="w-3 h-3" /> DNC-safe alerts
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex gap-2 mt-4 pt-2 border-t border-[var(--line)]">
+                <a
+                  href={buildWhatsAppUrl(
+                    'Hi OkGhumo! I would like to check Saturday rafting & bungee availability in Rishikesh.',
+                    businessNumber
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn wa sm flex-1"
+                  data-testid="whatsapp-open-direct"
+                >
+                  <WhatsAppIcon className="w-4 h-4" />
+                  Open WhatsApp
+                </a>
+                {onSimulateInPage && (
+                  <button
+                    type="button"
+                    className="btn ghost sm"
+                    onClick={() => {
+                      setIsOpen(false);
+                      onSimulateInPage('Hold 4 seats for Saturday 10:30 AM rafting');
+                    }}
+                    title="Test the live WhatsApp AI webhook right on this page"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    Try Bot
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            <>
 
           <div className="chat-widget-messages">
             {messages.map((m) => {
@@ -417,6 +564,8 @@ export default function LiveChatWidget({ businessNumber, onHoldUpdate }: LiveCha
               <Send className="w-4 h-4" />
             </button>
           </form>
+            </>
+          )}
         </div>
       )}
 

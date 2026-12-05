@@ -10,7 +10,6 @@ import {
 import HeroMapSection from './components/HeroMapSection';
 import SiteFooter from './components/SiteFooter';
 import SiteHeader, { type AppView } from './components/SiteHeader';
-import WhatsAppFloat from './components/WhatsAppFloat';
 import LiveChatWidget from './components/LiveChatWidget';
 import { BASE_SLOTS } from './data/okghumoEditorial';
 import { useRevealObserver } from './hooks/useMotionPrimitives';
@@ -142,10 +141,10 @@ export default function App() {
         onSelectPrompt={handleSelectPrompt}
         businessNumber={businessNumber}
       />
-      <LiveChatWidget businessNumber={businessNumber} onHoldUpdate={handleHoldUpdate} />
-      <WhatsAppFloat
+      <LiveChatWidget
         businessNumber={businessNumber}
         openSeatsCount={openSeatsCount}
+        onHoldUpdate={handleHoldUpdate}
         onSimulateInPage={(prompt) => handleSelectPrompt(prompt, 'whatsapp')}
       />
     </div>
