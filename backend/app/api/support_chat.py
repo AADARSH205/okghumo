@@ -89,6 +89,7 @@ async def stream_support_message(
     import uuid
     from datetime import datetime, timezone
     from app.db.mongo import get_db
+    from app.services.support_chat_service import _serialize_message
 
     chat = await support_chat_service.verify_user_chat(chat_id, x_chat_token)
     db = get_db()
@@ -96,8 +97,17 @@ async def stream_support_message(
     text = (body.content or "").strip()
     now = datetime.now(timezone.utc)
 
+    if body.client_msg_id:
+        existing_msg = await db.support_messages.find_one(
+            {"operator_id": op_id, "chat_id": chat_id, "client_msg_id": body.client_msg_id}
+        )
+        if existing_msg:
+            async def _dedup_stream():
+                yield f"data: {json.dumps({'type': 'done', 'result': {'reply': '', 'tools_used': [], 'deduplicated': True, 'user_message_id': existing_msg['message_id']}})}\n\n"
+            return StreamingResponse(_dedup_stream(), media_type="text/event-stream")
+
     user_msg_id = f"SMSG_{uuid.uuid4().hex[:12].upper()}"
-    await db.support_messages.insert_one({
+    user_doc = {
         "operator_id": op_id,
         "message_id": user_msg_id,
         "chat_id": chat_id,
@@ -109,14 +119,54 @@ async def stream_support_message(
         "read_at": None,
         "created_at": now,
         "updated_at": now,
-    })
+    }
+    await db.support_messages.insert_one(user_doc)
     await db.support_chats.update_one(
         {"_id": chat["_id"]},
         {"$set": {"last_message_at": now, "archived_at": None, "updated_at": now}},
     )
+    await support_chat_service._broadcast_chat_event(op_id, chat_id, _serialize_message(user_doc), chat)
+
+    wants_human = any(
+        phrase in text.lower()
+        for phrase in ("talk to human", "human agent", "live agent", "speak to owner", "call me")
+    )
 
     async def _persisted_stream():
-        final_result = None
+        if wants_human:
+            handoff_text = (
+                "I have alerted our live Base Camp operator in the Saturday Command Center! "
+                "An admin can reply right here in real time, or you can tap WhatsApp (+91 85118 38237) for instant call/chat."
+            )
+            reply_now = datetime.now(timezone.utc)
+            asst_id = f"SMSG_{uuid.uuid4().hex[:12].upper()}"
+            asst_doc = {
+                "operator_id": op_id,
+                "message_id": asst_id,
+                "chat_id": chat_id,
+                "client_msg_id": f"ai_{uuid.uuid4().hex[:10]}",
+                "content": handoff_text,
+                "sender_type": "assistant",
+                "tools_used": ["human_handoff"],
+                "hold_info": None,
+                "read_at": None,
+                "created_at": reply_now,
+                "updated_at": reply_now,
+            }
+            await db.support_messages.insert_one(asst_doc)
+            await db.support_chats.update_one(
+                {"_id": chat["_id"]},
+                {"$set": {"last_message_at": reply_now, "updated_at": reply_now}},
+            )
+            await support_chat_service._broadcast_chat_event(op_id, chat_id, _serialize_message(asst_doc), chat)
+            yield f"data: {json.dumps({'type': 'chunk', 'text': handoff_text})}\n\n"
+            yield f"data: {json.dumps({'type': 'done', 'result': {'reply': handoff_text, 'tools_used': ['human_handoff'], 'user_message_id': user_msg_id, 'assistant_message_id': asst_id}})}\n\n"
+            return
+
+        if not chat.get("ai_autopilot", True):
+            yield f"data: {json.dumps({'type': 'done', 'result': {'reply': '', 'tools_used': [], 'ai_paused': True, 'user_message_id': user_msg_id}})}\n\n"
+            return
+
         async for frame in orchestrator.stream_message(
             operator_id=op_id,
             session_id=chat["session_id"],
@@ -132,9 +182,9 @@ async def stream_support_message(
                         final_result = payload["result"]
                         asst_id = f"SMSG_{uuid.uuid4().hex[:12].upper()}"
                         hold = (final_result.get("action_result") or {}).get("hold")
-                        hold_info = hold if (hold and hold.get("hold_created")) else None
+                        hold_info = hold if (hold and (hold.get("hold_created") or hold.get("modified"))) else None
                         reply_now = datetime.now(timezone.utc)
-                        await db.support_messages.insert_one({
+                        asst_doc = {
                             "operator_id": op_id,
                             "message_id": asst_id,
                             "chat_id": chat_id,
@@ -146,7 +196,13 @@ async def stream_support_message(
                             "read_at": None,
                             "created_at": reply_now,
                             "updated_at": reply_now,
-                        })
+                        }
+                        await db.support_messages.insert_one(asst_doc)
+                        await db.support_chats.update_one(
+                            {"_id": chat["_id"]},
+                            {"$set": {"last_message_at": reply_now, "updated_at": reply_now}},
+                        )
+                        await support_chat_service._broadcast_chat_event(op_id, chat_id, _serialize_message(asst_doc), chat)
                         payload["result"]["user_message_id"] = user_msg_id
                         payload["result"]["assistant_message_id"] = asst_id
                         yield f"data: {json.dumps(payload)}\n\n"

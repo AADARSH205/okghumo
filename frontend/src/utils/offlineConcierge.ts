@@ -64,6 +64,18 @@ export function evaluateOfflineConcierge(
     };
   }
 
+  if (
+    /^(?:hi+|hii+|hey+|helo+|hello+|namaste|namaskar|hola|yo|sup|good\s*(?:morning|afternoon|evening)|how\s+are\s+you)\s*[!?.',"-]*$/i.test(
+      text.trim()
+    )
+  ) {
+    return {
+      reply:
+        'Namaste! Welcome to OkGhumo. I can help you explore 252+ verified adventures across 9 Indian destinations, check live Saturday slots and safety rules, or lock a 15-minute seat hold. Which destination or activity are you planning?',
+      toolsUsed: ['greeting'],
+    };
+  }
+
   if (OFF_TOPIC_PATTERNS.some((p) => q.includes(p))) {
     return {
       reply:
