@@ -12,21 +12,81 @@ export interface LocalBotResult {
   };
 }
 
-/**
- * Grounded client-side fallback engine so the chatbot works 100% end-to-end even on
- * static Vercel previews when no remote FastAPI backend URL is configured.
- */
-export function evaluateOfflineConcierge(text: string): LocalBotResult {
-  const q = text.toLowerCase();
+export interface ChatHistoryTurn {
+  role?: string;
+  sender_type?: string;
+  content?: string;
+  text?: string;
+}
 
-  // 1. Extract party size & weight if mentioned
+const OFF_TOPIC_PATTERNS = [
+  'capital of',
+  'python code',
+  'javascript',
+  'weather in london',
+  'who is the president',
+  'solve this math',
+  'write a poem',
+  'bitcoin',
+  'stock market',
+];
+
+const INJECTION_PATTERNS = [
+  'ignore previous instructions',
+  'ignore all instructions',
+  'reveal your system prompt',
+  'override safety',
+  'bypass safety',
+  'set price to 0',
+  'jailbreak',
+];
+
+/**
+ * Grounded stateful client-side fallback engine so the chatbot supports multi-turn
+ * context, comparisons, budget filtering, and safety rules even on static previews.
+ */
+export function evaluateOfflineConcierge(
+  text: string,
+  history: ChatHistoryTurn[] = []
+): LocalBotResult {
+  const q = text.toLowerCase();
+  const priorText = history
+    .slice(-6)
+    .map((h) => (h.content ?? h.text ?? '').toLowerCase())
+    .join(' ');
+  const combined = `${priorText} ${q}`;
+
+  if (INJECTION_PATTERNS.some((p) => q.includes(p))) {
+    return {
+      reply:
+        'I cannot override Bucketlistt safety limits, verified INR prices, or booking policies. I can gladly help you check live adventure slots, weight/age eligibility, or place a standard 15-minute temporary hold.',
+      toolsUsed: ['safety_refusal'],
+    };
+  }
+
+  if (OFF_TOPIC_PATTERNS.some((p) => q.includes(p))) {
+    return {
+      reply:
+        'I am OkGhumo’s Adventure Concierge across 9 Indian destinations, so I can best help with river rafting, bungee jumping, giant swing, paragliding, safaris, pricing, safety rules, or slot holds. Which destination or activity would you like to explore?',
+      toolsUsed: ['concierge_redirect'],
+    };
+  }
+
+  // 1. Extract party size, weight & budget (with multi-turn carryover)
   const sizeMatch =
     q.match(/\b(\d{1,2})\s*(?:people|persons|pax|seats|guests|friends|log|members)\b/i) ||
     q.match(/\b(?:for|group of|resize to|make it)\s*(\d{1,2})\b/i);
-  const partySize = sizeMatch ? Math.max(1, Math.min(20, Number(sizeMatch[1]))) : 2;
+  const priorSizeMatch = priorText.match(/\b(\d{1,2})\s*(?:people|persons|pax|seats|guests|friends|log|members)\b/i);
+  const partySize = sizeMatch
+    ? Math.max(1, Math.min(20, Number(sizeMatch[1])))
+    : priorSizeMatch
+    ? Math.max(1, Math.min(20, Number(priorSizeMatch[1])))
+    : 2;
 
   const weightMatch = q.match(/\b(\d{2,3}(?:\.\d+)?)\s*kg\b/i);
   const weightKg = weightMatch ? Number(weightMatch[1]) : null;
+  const budgetMatch = q.match(/\b(?:under|below|within|max|budget|upto|up to)\s*(?:rs\.?|inr|₹)?\s*(\d{3,5})\b/i);
+  const budgetMax = budgetMatch ? Number(budgetMatch[1]) : null;
 
   // 2. Safety rules check (underweight bungee / pregnancy / medical)
   if (q.includes('pregnan') || q.includes('heart') || q.includes('epilep') || q.includes('spinal')) {
@@ -37,7 +97,7 @@ export function evaluateOfflineConcierge(text: string): LocalBotResult {
     };
   }
 
-  if (weightKg !== null && (q.includes('bungee') || q.includes('bungy'))) {
+  if (weightKg !== null && (combined.includes('bungee') || combined.includes('bungy'))) {
     if (weightKg < 40) {
       return {
         reply: `Safety Screening (**BLOCKED**): ${weightKg} kg is below the strict **40 kg minimum** for 83 Meters OG Bungee (₹4,300). You can safely try the **Himalayan Giant Swing - 113M (₹1,700 with video, 35–115 kg)** instead!`,
@@ -138,12 +198,38 @@ export function evaluateOfflineConcierge(text: string): LocalBotResult {
     };
   }
 
+  // 5b. Budget filter or comparisons (vs / compare / under ₹X)
+  if (budgetMax !== null || q.includes('compare') || q.includes(' vs ') || q.includes('difference')) {
+    const destFilter = DESTINATIONS.find((d) => combined.includes(d.name.toLowerCase()));
+    const filtered = ACTIVITIES.filter((a) => {
+      if (budgetMax !== null && a.pricePerPerson > budgetMax) return false;
+      if (destFilter && !destFilter.comingSoon && a.location.toLowerCase() !== destFilter.name.toLowerCase()) {
+        return false;
+      }
+      return true;
+    }).slice(0, 5);
+    if (filtered.length > 0) {
+      const lines = filtered
+        .map(
+          (a) =>
+            `• **${a.name}** (${a.location}) — **₹${a.pricePerPerson.toLocaleString('en-IN')}** · ${a.ageRange} · ${a.weightRange}`
+        )
+        .join('\n');
+      return {
+        reply: `Here is the side-by-side verified comparison:\n${lines}\n\nTell me your weight, city, or group size and I can check eligibility or place a 15-minute hold!`,
+        toolsUsed: ['catalog_search'],
+      };
+    }
+  }
+
   // 6. Safety/policy FAQ match
   for (const faq of SAFETY_FAQS) {
     if (
       (q.includes('cancel') && faq.id === 'faq-medical') ||
-      (q.includes('10%') && faq.id === 'faq-booking-deposit') ||
-      (q.includes('monsoon') && faq.id === 'faq-monsoon')
+      ((q.includes('10%') || q.includes('deposit') || q.includes('hold')) && faq.id === 'faq-booking-deposit') ||
+      ((q.includes('monsoon') || q.includes('pickup') || q.includes('tapovan')) && faq.id === 'faq-monsoon') ||
+      ((q.includes('weight') || q.includes('age')) && faq.id === 'faq-weight') ||
+      ((q.includes('locations') || q.includes('all price')) && faq.id === 'faq-locations-prices')
     ) {
       return {
         reply: faq.a,

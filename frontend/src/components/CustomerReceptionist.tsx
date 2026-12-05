@@ -246,7 +246,7 @@ export default function CustomerReceptionist({
         },
       ]);
     } catch {
-      const localRes = evaluateOfflineConcierge(text);
+      const localRes = evaluateOfflineConcierge(text, messages);
       if (localRes.holdInfo) {
         setActiveHold(localRes.holdInfo);
         onHoldUpdate?.({

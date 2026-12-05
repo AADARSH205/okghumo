@@ -383,7 +383,7 @@ export default function LiveChatWidget({
       // Grounded client-side concierge execution
       if (!overrideText) setInput('');
       const nowIso = new Date().toISOString();
-      const botEval = evaluateOfflineConcierge(content);
+      const botEval = evaluateOfflineConcierge(content, messages);
       const botMsg: SupportMessageItem = {
         id: optimisticAdded ? streamMsgId : `b_${clientMsgId}`,
         content: botEval.reply,
