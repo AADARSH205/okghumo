@@ -656,7 +656,7 @@ export default function CustomerReceptionist({
                   setIsVoiceActive(true);
                 } catch (err) {
                   const msg = err instanceof Error ? err.message : 'LiveKit room connection failed.';
-                  if (/not configured/i.test(msg)) {
+                  if (/not configured|failed to fetch|networkerror|load failed|unexpected response|503/i.test(msg)) {
                     await startSession(selectedCallerIdx, 'voice');
                     setLivekitRoom({
                       room_name: `browser-voice-${selectedCallerIdx}`,
