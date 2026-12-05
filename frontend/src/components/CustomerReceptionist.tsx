@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, Send, ShieldAlert, Clock, CheckCircle2, Sparkles, ArrowUpRight, Square, Volume2 } from 'lucide-react';
-import { api } from '../api';
+import { api, ApiError } from '../api';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildHoldShareMessage, buildWhatsAppUrl } from '../utils/whatsapp';
 import { evaluateOfflineConcierge } from '../utils/offlineConcierge';
@@ -45,10 +45,10 @@ const SYNTHETIC_CALLERS = [
 ];
 
 const QUICK_PROMPTS = [
-  'River rafting ka price kya hai?',
-  '4 logon ke liye Saturday 10:30 AM hold kar do',
-  'Resize my hold to 9 people',
-  'Talk to human team for custom request',
+  'River rafting ka price aur timing kya hai?',
+  '4 logon ke liye Saturday 10:30 AM rafting hold kar do',
+  'My weight is 38 kg, can I do 83m bungee?',
+  'Please connect me with human staff for a 12-person corporate trip',
 ];
 
 const isSyntheticDemoPhone = (phone: string) =>
@@ -223,6 +223,7 @@ export default function CustomerReceptionist({
 
     const requestKey = `req_${now}_${Math.random().toString(36).slice(2, 8)}`;
     const assistantMsgId = `a_${now}`;
+    let streamBubbleAdded = false;
 
     setError(null);
     setLoading(true);
@@ -244,6 +245,7 @@ export default function CustomerReceptionist({
           from_phone: caller.phone,
           profile_name: caller.name,
           text,
+          message_id: requestKey,
         });
         setSessionId(waRes.session_id);
         res = waRes;
@@ -272,16 +274,16 @@ export default function CustomerReceptionist({
           setSessionToken(tok);
         }
 
-        let streamBubbleAdded = false;
         if (typeof api.streamMessage === 'function') {
           res = await api.streamMessage(
             sid,
             tok,
             text,
             (partialReply) => {
+              const wasAdded = streamBubbleAdded;
+              streamBubbleAdded = true;
               setMessages((prev) => {
-                if (!streamBubbleAdded) {
-                  streamBubbleAdded = true;
+                if (!wasAdded && !prev.some((m) => m.id === assistantMsgId)) {
                   return [
                     ...prev,
                     { id: assistantMsgId, role: 'assistant', text: partialReply },
@@ -345,11 +347,31 @@ export default function CustomerReceptionist({
 
       if (fromVoice || isVoiceActive) speakVoiceReply(res.reply);
     } catch (err) {
+      const status = err instanceof ApiError ? err.status : undefined;
       const errMsg = err instanceof Error ? err.message : '';
-      if (errMsg.includes('Too many messages') || errMsg.includes('429')) {
-        setError(errMsg);
+
+      if (status === 429 || errMsg.includes('Too many messages')) {
+        if (streamBubbleAdded) {
+          setMessages((prev) => prev.filter((m) => m.id !== assistantMsgId));
+        }
+        setError(errMsg || 'Too many messages in a short time. Please wait a few seconds.');
         return;
       }
+
+      if (status === 401 || status === 403 || status === 404) {
+        if (streamBubbleAdded) {
+          setMessages((prev) => prev.filter((m) => m.id !== assistantMsgId));
+        }
+        setSessionId(null);
+        setSessionToken(null);
+        lastSubmitRef.current = { text: '', at: 0 };
+        setError('Your session expired or could not be found. Session reset — please send your message again.');
+        return;
+      }
+
+      setError(
+        'Live backend desk is temporarily unavailable — showing verified offline catalog info. Live slot holds and booking capture require server connection.'
+      );
       const localRes = evaluateOfflineConcierge(text, messages);
       if (localRes.holdInfo) {
         setActiveHold(localRes.holdInfo);
@@ -358,16 +380,20 @@ export default function CustomerReceptionist({
           seatsDelta: localRes.holdInfo.seats,
         });
       }
-      setMessages((prev) => [
-        ...prev,
-        {
+      setMessages((prev) => {
+        const exists = prev.some((m) => m.id === assistantMsgId);
+        const nextBubble: ChatMessage = {
           id: assistantMsgId,
           role: 'assistant',
           text: localRes.reply,
           tools: localRes.toolsUsed,
           isHold: Boolean(localRes.holdInfo),
-        },
-      ]);
+        };
+        if (exists) {
+          return prev.map((m) => (m.id === assistantMsgId ? nextBubble : m));
+        }
+        return [...prev, nextBubble];
+      });
       if (fromVoice || isVoiceActive) speakVoiceReply(localRes.reply);
     } finally {
       inFlightRef.current = false;
@@ -476,7 +502,8 @@ export default function CustomerReceptionist({
             1. Choose Guest &amp; Channel
           </h2>
           <p className="text-sm text-[var(--ink-2)]">
-            Pick a sample guest profile or start typing directly in English or Hinglish.
+            Test 24×7 English &amp; Hinglish enquiries—verified packages, after-hours booking
+            capture, 15-minute seat holds, and human staff escalation.
           </p>
         </div>
 
@@ -487,7 +514,17 @@ export default function CustomerReceptionist({
               id="synthetic-caller-select"
               aria-label="Synthetic Caller"
               value={selectedCallerIdx}
-              onChange={(e) => setSelectedCallerIdx(Number(e.target.value))}
+              onChange={(e) => {
+                setSelectedCallerIdx(Number(e.target.value));
+                setSessionId(null);
+                setSessionToken(null);
+                setActiveHold(null);
+                setError(null);
+                setMessages([]);
+                setIsVoiceActive(false);
+                lastSubmitRef.current = { text: '', at: 0 };
+                stopVoiceReply();
+              }}
             >
               {SYNTHETIC_CALLERS.map((c, idx) => (
                 <option key={c.phone} value={idx}>
@@ -871,23 +908,10 @@ export default function CustomerReceptionist({
             </div>
           )}
           {messages.length === 0 && (
-            <div className="empty mt-6 space-y-3">
-              <p>
-                <strong>Namaste!</strong> Ask in English or Hinglish about prices, live Saturday/Sunday slots,
-                weight/safety rules, or 15-minute holds—or tap a question below to start:
-              </p>
-              <div className="flex flex-wrap justify-center gap-2 pt-1">
-                {QUICK_PROMPTS.slice(0, 4).map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => handleSend(q)}
-                    className="chip text-xs"
-                  >
-                    {q}
-                  </button>
-                ))}
-              </div>
+            <div className="empty mt-10">
+              Namaste! Ask 24×7 in English or Hinglish about verified packages like 16km Rafting
+              (INR 1,000) or 83m Bungee (INR 4,300). Share your activity, group size, and timing
+              to check live slots, place a 15-minute hold, or escalate to human staff.
             </div>
           )}
 

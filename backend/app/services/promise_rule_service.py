@@ -11,9 +11,32 @@ from app.db.mongo import get_db, run_transaction
 from app.services.triage_service import triage_service
 
 _PROMISE_PATTERNS = (
-    ("CALLBACK", re.compile(r"\b(?:call you back|owner can personally review|reach out|callback|get back to you)\b", re.I)),
-    ("AVAILABILITY_CHECK", re.compile(r"\b(?:confirm seat availability|check availability|check.*slots)\b", re.I)),
-    ("SAFETY_CHECK", re.compile(r"\b(?:check the safety|verify.*safety|medical clearance|safety review)\b", re.I)),
+    (
+        "CALLBACK",
+        re.compile(
+            r"(?:\b(?:call you back|owner can personally review|reach out|callback|get back to you|"
+            r"sampark|baat karenge|connect karenge|jaldi.*update|personal review)\b|"
+            r"(?:संपर्क|बात करेंगे|कॉल बैक|अपडेट देंगे))",
+            re.I,
+        ),
+    ),
+    (
+        "AVAILABILITY_CHECK",
+        re.compile(
+            r"(?:\b(?:confirm seat availability|check availability|check.*slots|slots check|seat.*check)\b|"
+            r"(?:उपलब्धता|स्लॉट्स? चेक))",
+            re.I,
+        ),
+    ),
+    (
+        "SAFETY_CHECK",
+        re.compile(
+            r"(?:\b(?:check the safety|verify.*safety|medical clearance|safety review|"
+            r"verify karke|review karke|operator.*review)\b|"
+            r"(?:समीक्षा|सुरक्षा\s+जांच|मेडिकल.*क्लीयरेंस|सत्यापित\s+कर(?:के|ने)))",
+            re.I,
+        ),
+    ),
     ("BOOKING_CONFIRMATION", re.compile(r"\b(?:send.*booking confirmation|confirm.*booking)\b", re.I)),
     ("RESCHEDULE_ARRANGEMENT", re.compile(r"\b(?:arrange another batch|reschedul|move to 9 am)\b", re.I)),
 )
@@ -370,6 +393,22 @@ class PromiseRuleService:
             return {"booking_id": booking_id, "seats": seats}
 
         res = await run_transaction(_txn)
+        call_id = str(hold.get("call_id") or "")
+        or_clauses: List[Dict[str, Any]] = [{"hold_id": hold_id}]
+        if call_id:
+            or_clauses.append({"enquiry_id": f"ENQ_{call_id}"})
+        await db.enquiries.update_one(
+            {"operator_id": op_id, "$or": or_clauses},
+            {
+                "$set": {
+                    "status": "CONVERTED",
+                    "intent_stage": "CONFIRMED",
+                    "booking_id": booking_id,
+                    "hold_id": hold_id,
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            },
+        )
         from app.services.group_passport_service import group_passport_service
 
         passport = await group_passport_service.ensure_group_passport(

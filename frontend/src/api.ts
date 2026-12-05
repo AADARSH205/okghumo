@@ -341,6 +341,14 @@ export interface AdminSupportChatListItem {
   archived: boolean;
 }
 
+export interface ConversionFunnel {
+  captured_leads: number;
+  total_enquiries_tracked: number;
+  holds_created: number;
+  converted_bookings: number;
+  conversion_rate_pct: number;
+}
+
 export interface DashboardState {
   operator: { operator_id: string; name: string; hub_city: string; river_status: string };
   metrics: {
@@ -352,11 +360,22 @@ export interface DashboardState {
     confirmed_bookings: number;
     seats_filled_pct: number;
   };
+  conversion_funnel?: ConversionFunnel;
   slots: SlotItem[];
   triage_items: TriageItem[];
   knowledge_gaps: KnowledgeGap[];
   approved_faqs: ApprovedFAQ[];
   claim_evidence: ClaimEvidence[];
+}
+
+export class ApiError extends Error {
+  status?: number;
+
+  constructor(message: string, status?: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
 }
 
 export const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
@@ -374,13 +393,13 @@ async function req<T>(url: string, options: RequestInit = {}): Promise<T> {
   }
   const contentType = res.headers.get('content-type') || '';
   if (!contentType.includes('application/json')) {
-    throw new Error(`Unexpected response type (${res.status})`);
+    throw new ApiError(`Unexpected response type (${res.status})`, res.status);
   }
   const data = await res.json().catch(() => {
-    throw new Error(`Invalid JSON response (${res.status})`);
+    throw new ApiError(`Invalid JSON response (${res.status})`, res.status);
   });
   if (!res.ok) {
-    throw new Error(data.detail || data.message || `Request failed (${res.status})`);
+    throw new ApiError(data.detail || data.message || `Request failed (${res.status})`, res.status);
   }
   return data as T;
 }
@@ -504,7 +523,7 @@ export const api = {
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.detail || errData.message || `Stream failed (${res.status})`);
+      throw new ApiError(errData.detail || errData.message || `Stream failed (${res.status})`, res.status);
     }
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('text/event-stream') || !res.body) {
@@ -515,13 +534,47 @@ export const api = {
     const decoder = new TextDecoder();
     let buffer = '';
     let assembled = '';
-    let finalMeta: {
+    type StreamMeta = {
       session_id?: string;
       lead_id?: string;
+      reply?: string;
       tools_used?: string[];
       action_result?: Record<string, unknown>;
       claim_recorded?: ClaimEvidence | null;
-    } = {};
+    };
+    let finalMeta: StreamMeta = {};
+
+    const processLines = (lines: string[]) => {
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith('data:')) continue;
+        const payloadText = line.slice(5).trim();
+        if (!payloadText) continue;
+        let evt: {
+          type?: string;
+          text?: string;
+          status?: number;
+          detail?: string;
+          message?: string;
+          result?: StreamMeta;
+        } & StreamMeta;
+        try {
+          evt = JSON.parse(payloadText) as typeof evt;
+        } catch {
+          // Ignore malformed SSE frame
+          continue;
+        }
+        if (evt.type === 'error') {
+          throw new ApiError(evt.detail || evt.message || 'Stream error', evt.status ?? 500);
+        }
+        if (evt.type === 'chunk' && evt.text) {
+          assembled += evt.text;
+          onChunk(assembled);
+        } else if (evt.type === 'done') {
+          finalMeta = evt.result ?? evt;
+        }
+      }
+    };
 
     while (true) {
       const { value, done } = await reader.read();
@@ -529,37 +582,23 @@ export const api = {
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
-      for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line.startsWith('data:')) continue;
-        const payloadText = line.slice(5).trim();
-        if (!payloadText) continue;
-        try {
-          const evt = JSON.parse(payloadText) as {
-            type?: string;
-            text?: string;
-            session_id?: string;
-            lead_id?: string;
-            tools_used?: string[];
-            action_result?: Record<string, unknown>;
-            claim_recorded?: ClaimEvidence | null;
-          };
-          if (evt.type === 'chunk' && evt.text) {
-            assembled += evt.text;
-            onChunk(assembled);
-          } else if (evt.type === 'done') {
-            finalMeta = evt;
-          }
-        } catch {
-          // Ignore malformed SSE frame
-        }
-      }
+      processLines(lines);
+    }
+
+    buffer += decoder.decode();
+    if (buffer.trim()) {
+      processLines(buffer.split('\n'));
+    }
+
+    const finalReply = assembled.trim() || (finalMeta.reply || '').trim();
+    if (!finalReply) {
+      throw new ApiError('Empty streamed reply', 502);
     }
 
     return {
       session_id: finalMeta.session_id || sessionId,
       lead_id: finalMeta.lead_id || '',
-      reply: assembled.trim(),
+      reply: finalReply,
       tools_used: finalMeta.tools_used || [],
       action_result: finalMeta.action_result || {},
       claim_recorded: finalMeta.claim_recorded ?? null,

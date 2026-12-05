@@ -1,8 +1,9 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Optional
 
 import httpx
+import jwt
 from fastapi import HTTPException, status
 
 from app.core.config import get_settings
@@ -31,7 +32,8 @@ def _iso(val: Any) -> Any:
 class VoiceService:
     def get_readiness(self) -> Dict[str, Any]:
         settings = get_settings()
-        if settings.bolna_configured and settings.app_mode.upper() == "LIVE":
+        any_live_provider = settings.livekit_configured or settings.bolna_configured
+        if any_live_provider and settings.app_mode.upper() == "LIVE":
             mode = "LIVE"
         elif settings.app_mode.upper() == "SIMULATED":
             mode = "SIMULATED"
@@ -40,10 +42,71 @@ class VoiceService:
 
         return {
             "mode": mode,
+            "voice_provider": settings.voice_provider,
+            "livekit_configured": settings.livekit_configured,
+            "deepgram_configured": bool(settings.deepgram_api_key.strip()),
+            "cartesia_configured": bool(settings.cartesia_api_key.strip()),
+            "gemini_live_configured": bool(settings.gemini_api_key.strip()),
             "bolna_configured": settings.bolna_configured,
             "app_mode": settings.app_mode,
             "consent_prompts": CONSENT_PROMPTS,
             "recorded_fallback_available": True,
+        }
+
+    async def create_livekit_room_token(
+        self,
+        *,
+        operator_id: Optional[str] = None,
+        phone: Optional[str] = None,
+        name: Optional[str] = None,
+        consent_given: bool,
+        consent_lang: str = "hinglish",
+    ) -> Dict[str, Any]:
+        """Start a consent-gated voice session and mint a LiveKit participant JWT."""
+        settings = get_settings()
+        sess = await self.start_voice_session(
+            operator_id=operator_id,
+            phone=phone,
+            name=name,
+            consent_given=consent_given,
+            consent_lang=consent_lang,
+        )
+        if not settings.livekit_configured:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="LiveKit is not configured. Set LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET.",
+            )
+
+        now = datetime.now(timezone.utc)
+        room_name = f"okghumo-{sess['session_id'].lower()}"
+        identity = sess["lead_id"]
+        payload = {
+            "iss": settings.livekit_api_key.strip(),
+            "sub": identity,
+            "name": name or "OkGhumo Guest",
+            "nbf": int(now.timestamp()),
+            "exp": int((now + timedelta(hours=2)).timestamp()),
+            "metadata": f'{{"session_id":"{sess["session_id"]}","lang":"{consent_lang}"}}',
+            "video": {
+                "roomJoin": True,
+                "room": room_name,
+                "canPublish": True,
+                "canSubscribe": True,
+                "canPublishData": True,
+            },
+        }
+        participant_token = jwt.encode(
+            payload,
+            settings.livekit_api_secret.strip(),
+            algorithm="HS256",
+        )
+        return {
+            **sess,
+            "voice_provider": "LIVEKIT",
+            "livekit_url": settings.livekit_url.strip(),
+            "room_name": room_name,
+            "participant_identity": identity,
+            "participant_token": participant_token,
         }
 
     async def start_voice_session(

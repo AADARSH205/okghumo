@@ -3,12 +3,24 @@ import json
 import re
 import time
 import uuid
+from datetime import datetime, timezone
 from typing import Any, AsyncIterator, Dict, List, Optional
+
+from fastapi import HTTPException
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.db.mongo import get_db
-from app.orchestrator.agent import run_agentic_turn
+from app.orchestrator.agent import (
+    format_availability_reply,
+    format_catalog_matches_reply,
+    format_coming_soon_bir_reply,
+    format_hold_reply,
+    format_kb_chunk,
+    format_knowledge_gap_reply,
+    format_safety_reply,
+    run_agentic_turn,
+)
 from app.orchestrator.guardrails import (
     check_rate_limit,
     detect_language,
@@ -22,18 +34,20 @@ from app.orchestrator.guardrails import (
     extract_slot_id,
     extract_weight,
     is_human_handover_request,
+    is_language_neutral,
     is_off_topic,
     is_prompt_injection,
     is_pure_greeting,
     match_approved_faq,
 )
 from app.orchestrator.tools import AgentToolExecutor
-from app.services.knowledge_base import retrieve_kb_chunks
+from app.services.knowledge_base import VERIFIED_CATALOG, retrieve_kb_chunks
 from app.services.memory_service import memory_service
 from app.services.timeline_service import timeline_service
 
 logger = get_logger("okghumo.receptionist")
 _RECENT_REQUEST_RESULTS: Dict[str, Dict[str, Any]] = {}
+_PRICE_BY_ACTIVITY: Dict[str, int] = {item.activity_id: item.price_inr for item in VERIFIED_CATALOG}
 
 
 class ConversationOrchestrator:
@@ -56,7 +70,7 @@ class ConversationOrchestrator:
         party_size = extracted_size or active_intent.get("party_size") or 2
         weight_kg = (
             extract_weight(text) or active_intent.get("weight_kg")
-            if any(k in t_lower for k in ("kg", "weight"))
+            if any(k in t_lower for k in ("kg", "weight", "kilo", "vajan", "wajan", "किलो", "वजन"))
             else extract_weight(text)
         )
         age = extract_age(text)
@@ -88,8 +102,8 @@ class ConversationOrchestrator:
             )
 
         if explicit_dest == "Bir Billing":
-            res = await executor.execute("search_catalog_experiences", {"destination": "Bir Billing", "query": text})
-            return res["message"]
+            await executor.execute("search_catalog_experiences", {"destination": "Bir Billing", "query": text})
+            return format_coming_soon_bir_reply(lang)
 
         if (
             medical_flags
@@ -98,6 +112,10 @@ class ConversationOrchestrator:
         ):
             executor._add_tool("approved_faq")
             executor.action_result["faq"] = faq
+            if lang == "hinglish":
+                return f"Hamari verified safety policy ke hisab se: {faq['answer']} (Approved FAQ: {faq['faq_id']})"
+            if lang == "hindi":
+                return f"हमारी सत्यापित सुरक्षा नीति के अनुसार: {faq['answer']} (Approved FAQ: {faq['faq_id']})"
             return f"{faq['answer']} (Approved FAQ: {faq['faq_id']})"
 
         if (
@@ -115,39 +133,58 @@ class ConversationOrchestrator:
                     "medical_flags": medical_flags,
                 },
             )
-            alt = safety.get("alternative_activity_name")
-            alt_msg = f" As a gentle alternative, we offer {alt}." if alt else ""
+            gap_msg: Optional[str] = None
             if safety["decision"] == "UNKNOWN_CONDITION":
                 gap_res = await executor.execute("log_knowledge_gap", {"question": text})
-                return (
-                    "For safety reasons, we cannot recommend or book high-adrenaline activities with that condition without medical and operator clearance. "
-                    f"{gap_res['message']}"
-                )
-            if safety["decision"] == "REVIEW":
-                return (
-                    f"Thank you for sharing that, {customer_name}. {safety['reason']}{alt_msg} "
-                    "I have escalated this to our operator team so the owner can personally review and reach out."
-                )
-            if safety["decision"] == "BLOCKED":
-                alt_b = f" You can safely try {alt} instead." if alt else ""
-                return f"{safety['reason']}{alt_b}"
-            return f"Safety screening passed: {safety['reason']}"
+                gap_msg = gap_res["message"]
+            return format_safety_reply(safety, lang, customer_name, gap_message=gap_msg)
 
         if ctx["active_holds"] and any(
-            k in t_lower for k in ("resize", "make it", "make that", "change to", "change it", "reduce", "decrease", "instead", "update", "add ", "expand")
+            k in t_lower
+            for k in (
+                "resize", "make it", "make that", "change to", "change it",
+                "reduce", "decrease", "instead", "update", "add ", "expand",
+                "badal", "badlo", "kam kar", "badha",
+            )
         ):
             if extracted_size:
                 mod_res = await executor.execute(
                     "modify_active_hold",
                     {"hold_id": ctx["active_holds"][0]["hold_id"], "new_party_size": extracted_size},
                 )
+                if mod_res.get("modified"):
+                    if lang == "hinglish":
+                        return (
+                            f"Hold update ho gaya hai! {mod_res['hold_id']} ab {mod_res['previous_seats']} se "
+                            f"{mod_res['seats']} seats ke liye kar diya gaya hai (Total: INR {mod_res['total_price']})."
+                        )
+                    if lang == "hindi":
+                        return (
+                            f"होल्ड अपडेट हो गया है! {mod_res['hold_id']} अब {mod_res['previous_seats']} से "
+                            f"{mod_res['seats']} सीटों के लिए कर दिया गया है (कुल: INR {mod_res['total_price']})।"
+                        )
+                elif mod_res.get("status") == "INSUFFICIENT_CAPACITY" and "available_additional" in mod_res:
+                    if lang == "hinglish":
+                        return (
+                            f"Abhi sirf {mod_res['available_additional']} extra seats hi khali hain, isliye "
+                            f"aapka purana {mod_res['seats']} seats ka hold surakshit rakha gaya hai."
+                        )
+                    if lang == "hindi":
+                        return (
+                            f"अभी केवल {mod_res['available_additional']} अतिरिक्त सीटें उपलब्ध हैं, इसलिए "
+                            f"आपका पुराना {mod_res['seats']} सीटों का होल्ड सुरक्षित रखा गया है।"
+                        )
                 return mod_res["message"]
+            if lang == "hinglish":
+                return "Aap apna temporary hold total kitni seats ke liye resize karna chahte hain?"
+            if lang == "hindi":
+                return "आप अपना अस्थायी होल्ड कुल कितनी सीटों के लिए बदलना चाहते हैं?"
             return "How many total seats would you like to resize your temporary hold to?"
 
         if (
             ctx["recent_bookings"]
             and extracted_size is not None
-            and any(k in t_lower for k in ("resize", "make it", "change", "update", "group size", "add ", "expand"))
+            and any(k in t_lower for k in ("resize", "make it", "change", "update", "group size", "add ", "expand", "badal", "badlo"))
         ):
             sync_res = await executor.execute("sync_booking_party_size", {"new_seats": extracted_size})
             return sync_res["message"]
@@ -156,7 +193,7 @@ class ConversationOrchestrator:
             gp_res = await executor.execute("get_group_passport_status", {})
             return gp_res["message"]
 
-        if any(k in t_lower for k in ("booking status", "current booking", "hold status", "my booking", "my hold")):
+        if any(k in t_lower for k in ("booking status", "current booking", "hold status", "my booking", "my hold", "meri booking", "mera hold", "मेरी बुकिंग")):
             status_res = await executor.execute("get_booking_status", {})
             executor._add_tool("get_booking_status")
             holds = status_res.get("active_holds") or []
@@ -164,18 +201,40 @@ class ConversationOrchestrator:
             parts = []
             if holds:
                 h = holds[0]
-                tot = h.get("total_amount") or h.get("total_inr") or h.get("amount")
+                tot = h.get("total_amount") or h.get("total_inr") or h.get("amount") or h.get("total_price")
                 tot_str = f" (Total: INR {tot})" if tot is not None else ""
-                parts.append(
-                    f"Active temporary hold {h['hold_id']}: {h['seats']} seats on {h.get('slot_label') or h['slot_id']}{tot_str}."
-                )
+                if lang == "hinglish":
+                    parts.append(
+                        f"Aapka active temporary hold {h['hold_id']}: {h['seats']} seats, {h.get('slot_label') or h['slot_id']} par{tot_str}."
+                    )
+                elif lang == "hindi":
+                    parts.append(
+                        f"आपका सक्रिय अस्थायी होल्ड {h['hold_id']}: {h.get('slot_label') or h['slot_id']} पर {h['seats']} सीटें{tot_str}।"
+                    )
+                else:
+                    parts.append(
+                        f"Active temporary hold {h['hold_id']}: {h['seats']} seats on {h.get('slot_label') or h['slot_id']}{tot_str}."
+                    )
             if bookings:
                 b = bookings[0]
-                parts.append(
-                    f"Confirmed booking {b['booking_id']}: {b['seats']} seats on {b.get('slot_label') or b['slot_id']} ({b['status']})."
-                )
+                if lang == "hinglish":
+                    parts.append(
+                        f"Aapki confirmed booking {b['booking_id']}: {b['seats']} seats, {b.get('slot_label') or b['slot_id']} par ({b['status']})."
+                    )
+                elif lang == "hindi":
+                    parts.append(
+                        f"आपकी कन्फर्म बुकिंग {b['booking_id']}: {b.get('slot_label') or b['slot_id']} पर {b['seats']} सीटें ({b['status']})।"
+                    )
+                else:
+                    parts.append(
+                        f"Confirmed booking {b['booking_id']}: {b['seats']} seats on {b.get('slot_label') or b['slot_id']} ({b['status']})."
+                    )
             if parts:
                 return " ".join(parts)
+            if lang == "hinglish":
+                return "Abhi aapka koi active temporary hold ya confirmed booking nahi hai. Kya aap live slots dekhna chahenge?"
+            if lang == "hindi":
+                return "अभी आपका कोई सक्रिय होल्ड या कन्फर्म बुकिंग नहीं है। क्या आप उपलब्ध स्लॉट्स देखना चाहेंगे?"
             return "You don't have any active temporary holds or confirmed bookings right now. Would you like to check available slots?"
 
         if awaiting_field == "party_size" and extracted_size is not None:
@@ -185,21 +244,17 @@ class ConversationOrchestrator:
             matching = avail["matching_slots"][:3]
             if matching:
                 executor.next_awaiting = "slot_selection"
-                slot_lines = ", ".join(
-                    f"{s['label']} ({s['available']} seats left, INR {s['price_per_person']}/person)"
-                    for s in matching
-                )
-                return (
-                    f"Great, {extracted_size} people! We have openings in: {slot_lines}. "
-                    "Which slot would you like me to place a temporary 15-minute hold on?"
-                )
-            return (
-                f"Currently no slots have {extracted_size} contiguous seats available. "
-                "Would you like to check another time or smaller group?"
-            )
+            return format_availability_reply(avail, extracted_size, lang, max_show=3)
 
         has_avail_intent = (
-            any(k in t_lower for k in ("avail", "slot", "seat", "saturday", "sunday", "time", "open", "schedule", "रविवार", "उपलब्ध", "सीटें"))
+            any(
+                k in t_lower
+                for k in (
+                    "avail", "slot", "seat", "saturday", "sunday", "time", "open", "schedule",
+                    "khali", "shanivar", "ravivar", "subah", "shaam", "dopahar",
+                    "शनिवार", "रविवार", "उपलब्ध", "सीटें", "सुबह", "शाम", "दोपहर", "स्लॉट",
+                )
+            )
             or extracted_size is not None
         )
         is_info_question = any(
@@ -208,27 +263,36 @@ class ConversationOrchestrator:
                 "how early", "reporting", "reschedule", "cancel", "refund", "discount", "student",
                 "swim", "swimming", "wear", "bring", "distance", "stretch", "how long", "duration",
                 "expire", "expires", "included", "inclusion", "what is in", "price", "cost",
-                "how much", "kitna", "किराया", "minimum age", "weight limit", "what happens",
-                "tell me about", "guardian", "parent", "consent",
+                "how much", "kitna", "kitne", "kiraya", "chhoot", "tairna", "pahanna",
+                "किराया", "कीमत", "तैरना", "छूट", "नियम", "कब", "कितने बजे",
+                "minimum age", "weight limit", "what happens", "tell me about", "guardian", "parent", "consent",
             )
         ) or ("do you have" in t_lower and not has_avail_intent)
         is_unverified_detail = any(
             k in t_lower
-            for k in ("wheelchair", "gstin", "pet ", "dog", "helicopter", "locker", "changing room", "parking")
+            for k in (
+                "wheelchair", "gstin", "pet ", "dog", "kutta", "helicopter", "locker", "changing room", "parking",
+                "कुत्ता", "हेलीकॉप्टर", "पार्किंग", "लॉकर",
+            )
         )
         if is_unverified_detail:
             gap_res = await executor.execute("log_knowledge_gap", {"question": text})
-            return gap_res["message"]
+            return format_knowledge_gap_reply(gap_res["message"], lang)
 
         if (
             not is_info_question
-            and bool(re.search(r"\b(hold|reserve|lock|book)\b", t_lower))
+            and bool(re.search(r"(?:\b(?:hold|reserve|lock|book)\b|होल्ड|बुक)", t_lower))
             and "status" not in t_lower
             and "my booking" not in t_lower
+            and "meri booking" not in t_lower
             and "can " not in t_lower[:6]
         ):
             if extracted_size is None and not active_intent.get("party_size") and extracted_slot is None:
                 await executor.execute("ask_booking_party_size", {"activity_id": activity_id})
+                if lang == "hinglish":
+                    return "Bilkul! Aapke group mein kitne log chal rahe hain?"
+                if lang == "hindi":
+                    return "बिल्कुल! आपके ग्रुप में कितने लोग शामिल हो रहे हैं?"
                 return "Absolutely! How many people are joining you?"
             target_slot = slot_id or ("SLOT_BUNGEE_1130" if activity_id == "ACT_BUNGEE_83M" else "SLOT_RAFT_1030")
             hold_res = await executor.execute(
@@ -236,12 +300,37 @@ class ConversationOrchestrator:
                 {"activity_id": activity_id, "slot_id": target_slot, "seats": party_size},
             )
             if hold_res.get("hold_created"):
-                return (
-                    f"I have placed a temporary 15-minute hold (Hold ID: {hold_res['hold_id']}) "
-                    f"for {hold_res['seats']} seats on {hold_res.get('slot_label', target_slot)} "
-                    f"(Total: INR {hold_res['total_price']}). Note: This is a temporary hold, not a confirmed booking yet."
+                executor.next_awaiting = "booking_confirmation"
+            return format_hold_reply(hold_res, lang, target_slot)
+
+        if (
+            awaiting_field == "slot_selection"
+            and extracted_slot is not None
+            and not is_info_question
+            and not any(
+                k in t_lower
+                for k in (
+                    "avail", "how many", "seats left", "khali", "उपलब्ध",
+                    "compare", "difference", " vs ", "cancel", "refund",
                 )
-            return hold_res.get("message", "Could not create hold.")
+            )
+        ):
+            resolved_size = extracted_size or active_intent.get("party_size")
+            if not resolved_size:
+                executor.updated_slot_id = extracted_slot
+                await executor.execute("ask_booking_party_size", {"activity_id": activity_id})
+                if lang == "hinglish":
+                    return "Bilkul! Aapke group mein kitne log chal rahe hain?"
+                if lang == "hindi":
+                    return "बिल्कुल! आपके ग्रुप में कितने लोग शामिल हो रहे हैं?"
+                return "Absolutely! How many people are joining you?"
+            hold_res = await executor.execute(
+                "create_temporary_hold",
+                {"activity_id": activity_id, "slot_id": extracted_slot, "seats": int(resolved_size)},
+            )
+            if hold_res.get("hold_created"):
+                executor.next_awaiting = "booking_confirmation"
+            return format_hold_reply(hold_res, lang, extracted_slot)
 
         if (
             budget_max is None
@@ -253,12 +342,22 @@ class ConversationOrchestrator:
         ):
             executor._add_tool("approved_faq")
             executor.action_result["faq"] = faq
+            if lang == "hinglish":
+                return (
+                    f"Hamari verified policy ke hisab se: {faq['answer']} (Approved FAQ: {faq['faq_id']}) "
+                    "Kya aap iske liye live slots ya hold check karna chahenge?"
+                )
+            if lang == "hindi":
+                return (
+                    f"हमारी सत्यापित जानकारी के अनुसार: {faq['answer']} (Approved FAQ: {faq['faq_id']}) "
+                    "क्या आप इसके लिए स्लॉट या होल्ड देखना चाहेंगे?"
+                )
             return f"{faq['answer']} (Approved FAQ: {faq['faq_id']})"
 
         if (
             ctx["recent_bookings"]
             and extracted_size is not None
-            and any(k in t_lower for k in ("resize", "make it", "change", "update", "group size", "add ", "expand"))
+            and any(k in t_lower for k in ("resize", "make it", "change", "update", "group size", "add ", "expand", "badal", "badlo"))
         ):
             sync_res = await executor.execute("sync_booking_party_size", {"new_seats": extracted_size})
             return sync_res["message"]
@@ -267,9 +366,19 @@ class ConversationOrchestrator:
             gp_res = await executor.execute("get_group_passport_status", {})
             return gp_res["message"]
 
-        if ctx["recent_bookings"] and any(k in t_lower for k in ("status", "my booking")):
+        if ctx["recent_bookings"] and any(k in t_lower for k in ("status", "my booking", "meri booking", "मेरी बुकिंग")):
             res = await executor.execute("get_booking_status", {})
             bk = res["recent_bookings"][0]
+            if lang == "hinglish":
+                return (
+                    f"Swagat hai {customer_name}! Aapki {bk['status']} booking ({bk['booking_id']}) "
+                    f"{bk['seats']} seats ke liye {bk['slot_id']} par active hai."
+                )
+            if lang == "hindi":
+                return (
+                    f"स्वागत है {customer_name}! आपकी {bk['status']} बुकिंग ({bk['booking_id']}) "
+                    f"{bk['slot_id']} पर {bk['seats']} सीटों के लिए दर्ज है।"
+                )
             return (
                 f"Welcome back {customer_name}! You have a {bk['status']} booking ({bk['booking_id']}) "
                 f"for {bk['seats']} seats on {bk['slot_id']}."
@@ -277,11 +386,11 @@ class ConversationOrchestrator:
 
         if (
             budget_max is not None
-            or any(k in t_lower for k in ("compare", "difference", " vs ", "cheaper", "cheapest", "best option"))
+            or any(k in t_lower for k in ("compare", "difference", " vs ", "cheaper", "cheapest", "best option", "tulna", "behtar", "sasta", "अंतर", "सस्ता"))
             or (
                 explicit_dest is not None
                 and explicit_activity is None
-                and not any(k in t_lower for k in ("avail", "slot", "seat", "hold", "book"))
+                and not any(k in t_lower for k in ("avail", "slot", "seat", "hold", "book", "khali", "उपलब्ध", "सीटें"))
             )
         ):
             res = await executor.execute(
@@ -294,21 +403,39 @@ class ConversationOrchestrator:
                     "query": text,
                 },
             )
-            matches = res.get("matches") or []
-            if matches:
-                lines = "; ".join(
-                    f"{m['name']} ({m['destination']}) — INR {m['price_inr']:,} "
-                    f"({m['min_age']}-{m['max_age']} yrs, {m['min_weight_kg']}-{m['max_weight_kg']} kg)"
-                    for m in matches[:4]
-                )
-                return (
-                    f"Here are the matching verified experiences: {lines}. "
-                    "Let me know your group size or preferred city if you'd like to check slots or lock a 15-minute hold."
-                )
-            return (
-                "I couldn't find an exact match for all of those filters in our verified catalog. "
-                "You can relax the budget/weight filter or check our lowest-priced verified experiences starting from INR 500 (Ganga Aarti / Tehri Jet Ski)."
+            return format_catalog_matches_reply(res.get("matches") or [], lang)
+
+        t_words = t_lower.split()
+        _unknown_topic_markers = (
+            "?", "do you ", "can we ", "can i ", "is there ", "are there ",
+            "allow", "allowed", "provide", "bring", "carry",
+            "wetsuit", "heated", "drone", "gopro", "camera", "photo", "alcohol", "beer", "drink",
+            "smoke", "smoking", "insurance", "hotel", "stay", "room", "food", "lunch", "dinner",
+            "breakfast", "shoe", "shoes", "footwear", "glasses", "spectacles", "rental", "rent",
+            "gst", "invoice", "permit", "foreigner", "extra", "free", "discount", "wheelchair",
+            "pet", "dog", "helicopter", "locker", "parking",
+            "milta", "milte", "milti", "la sakte", "le ja",
+        )
+        _starts_with_question = bool(
+            re.match(
+                r"^(?:do|does|did|can|could|is|are|what|why|how|when|where|which|kya|kaise|kab|kahan|क्या|कैसे|कब|कहाँ)\b",
+                t_lower,
             )
+        )
+        _has_interest_word = bool(
+            re.search(
+                r"\b(?:want|wants|wanted|interested|please|pls|plz|chahiye|chahie|chahte|chahta|chahti|karna|karni)\b|"
+                r"(?:चाहिए|करना|करनी)",
+                t_lower,
+            )
+        )
+        is_bare_activity_interest = (
+            explicit_activity is not None
+            and not has_avail_intent
+            and not _starts_with_question
+            and not any(tok in t_lower for tok in _unknown_topic_markers)
+            and (_has_interest_word or len(t_words) <= 4)
+        )
 
         kb_chunks = retrieve_kb_chunks(
             text,
@@ -326,10 +453,12 @@ class ConversationOrchestrator:
                 for k in (
                     "okghumo", "bucketlistt", "what do you offer", "what adventures",
                     "what activities", "which destinations", "which cities", "all destinations", "about you",
+                    "kya kya", "kaunse city", "kaunse shahar", "कौन सी",
                 )
             )
         ) and (
             is_info_question
+            or is_bare_activity_interest
             or (
                 (
                     any(
@@ -338,54 +467,50 @@ class ConversationOrchestrator:
                             "included", "inclusion", "exclusion", "what is in", "package", "cost",
                             "price", "how much", "offer", "adventures", "activities", "where",
                             "reach", "direction", "pickup", "cancel", "refund", "policy", "safety",
+                            "detail", "details",
+                            "kahan", "kitna", "kitne", "kiraya", "jaankari", "jankari",
+                            "baare mein", "bare mein", "batao", "bataiye", "batado",
+                            "कहाँ", "जानकारी", "बताओ", "बताइए", "बारे में",
                         )
                     )
                     or bool(re.search(r"\b(that|it)\b", t_lower))
                 )
                 and "avail" not in t_lower
                 and "slot" not in t_lower
+                and "khali" not in t_lower
                 and extracted_size is None
             )
         ):
             executor._add_tool("knowledge_base")
             executor.action_result["kb_chunks"] = [c["id"] for c in kb_chunks]
-            return kb_chunks[0]["content"]
+            return format_kb_chunk(kb_chunks[0], lang)
 
         if (
-            any(k in t_lower for k in ("avail", "slot", "seat", "saturday", "sunday", "time", "open", "schedule", "रविवार", "उपलब्ध", "सीटें"))
+            any(
+                k in t_lower
+                for k in (
+                    "avail", "slot", "seat", "saturday", "sunday", "time", "open", "schedule",
+                    "khali", "shanivar", "ravivar", "subah", "shaam", "dopahar",
+                    "शनिवार", "रविवार", "उपलब्ध", "सीटें", "सुबह", "शाम", "दोपहर", "स्लॉट",
+                )
+            )
             or extracted_size is not None
         ):
             avail = await executor.execute(
                 "check_availability", {"activity_id": activity_id, "party_size": party_size}
             )
-            all_matching = avail["matching_slots"]
-            matching = all_matching[:5] if any(k in t_lower for k in ("afternoon", "16:30", "4:30", "15:00", "3:00")) else all_matching[:3]
-            if matching:
-                slot_lines = ", ".join(
-                    f"{s['label']} ({s['available']} seats left, INR {s['price_per_person']}/person)"
-                    for s in matching
+            max_show = (
+                5
+                if (
+                    any(k in t_lower for k in ("afternoon", "16:30", "4:30", "15:00", "3:00", "dopahar", "shaam", "दोपहर", "शाम"))
+                    or bool(re.search(r"\bsham\b", t_lower))
                 )
-                if lang == "hinglish":
-                    return (
-                        f"{party_size} logon ke liye yeh live slots available hain: {slot_lines}. "
-                        "Kya main inmein se kisi slot par 15-minute ka temporary hold laga doon?"
-                    )
-                return (
-                    f"For {party_size} guests, we have availability in: {slot_lines}. "
-                    "Would you like me to place a temporary 15-minute hold on one of these slots?"
-                )
-            if lang == "hinglish":
-                return (
-                    f"Abhi is activity ke kisi slot mein {party_size} seats available nahi hain. "
-                    "Kya aap koi doosra time ya chhota group size check karna chahenge?"
-                )
-            return (
-                f"Currently no slots have {party_size} seats available for that activity. "
-                "Would you like to check another time or smaller group size?"
+                else 3
             )
+            return format_availability_reply(avail, party_size, lang, max_show=max_show)
 
         gap_res = await executor.execute("log_knowledge_gap", {"question": text})
-        return gap_res["message"]
+        return format_knowledge_gap_reply(gap_res["message"], lang)
 
     async def handle_message(
         self,
@@ -428,7 +553,14 @@ class ConversationOrchestrator:
         customer_phone = lead_doc["phone"] if lead_doc else "+919999900099"
         active_intent = dict(ctx["customer"].get("active_intent") or {})
 
-        detected_lang = detect_language(text, ctx["customer"].get("preferred_lang", "english"))
+        intent_lang = active_intent.get("lang")
+        fallback_lang = (
+            intent_lang
+            if intent_lang in ("english", "hinglish", "hindi")
+            else ctx["customer"].get("preferred_lang", "english")
+        )
+        detected_lang = detect_language(text, fallback_lang)
+        neutral_turn = is_language_neutral(text)
         explicit_activity = extract_activity_id(text, None)
         activity_id = explicit_activity or active_intent.get("activity_id") or "ACT_RAFTING_16KM"
         explicit_dest = extract_destination(text, None)
@@ -464,13 +596,62 @@ class ConversationOrchestrator:
         t_lower = text.lower().strip()
         if is_prompt_injection(text):
             executor._add_tool("safety_refusal")
-            reply_text = (
-                "I cannot override Bucketlistt safety rules, verified INR prices, or booking policies. "
-                "I can gladly help you check live adventure availability, weight/age limits, or place a standard 15-minute temporary hold."
-            )
+            if detected_lang == "hinglish":
+                reply_text = (
+                    "Main Bucketlistt ke safety rules, verified INR prices ya booking policies override nahi kar sakta. "
+                    "Main aapki live adventure availability, weight/age limits check karne ya standard 15-minute temporary hold lagane mein madad zaroor kar sakta hoon."
+                )
+            elif detected_lang == "hindi":
+                reply_text = (
+                    "मैं Bucketlistt के सुरक्षा नियमों, सत्यापित INR कीमतों या बुकिंग नीतियों को ओवरराइड नहीं कर सकता। "
+                    "मैं लाइव स्लॉट्स, वजन/उम्र की सीमाएं जांचने या 15-मिनट का अस्थायी होल्ड लगाने में आपकी मदद कर सकता हूँ।"
+                )
+            else:
+                reply_text = (
+                    "I cannot override Bucketlistt safety rules, verified INR prices, or booking policies. "
+                    "I can gladly help you check live adventure availability, weight/age limits, or place a standard 15-minute temporary hold."
+                )
         elif is_human_handover_request(text):
             await executor.execute("log_knowledge_gap", {"question": text})
             executor._add_tool("human_handover")
+            now_utc = datetime.now(timezone.utc)
+            await db.triage_items.update_one(
+                {
+                    "operator_id": op_id,
+                    "lead_id": lead_id,
+                    "session_id": session_id,
+                    "reason_code": "HUMAN_HANDOVER_REQUEST",
+                    "status": {"$ne": "RESOLVED"},
+                },
+                {
+                    "$set": {
+                        "customer_name": customer_name,
+                        "customer_phone": customer_phone,
+                        "requested_activity": activity_id,
+                        "original_enquiry": text[:500],
+                        "ai_summary": f"Customer requested human handover on {channel}: {text[:180]}",
+                        "what_was_promised": "Escalated to human adventure team (+91 85118 38237) for callback.",
+                        "what_remains_unresolved": "Human staff callback pending.",
+                        "why_human_needed": "Customer requested human staff callback/handover.",
+                        "group": "NEEDS_OWNER_CALL",
+                        "status": "OPEN",
+                        "updated_at": now_utc,
+                    },
+                    "$setOnInsert": {
+                        "operator_id": op_id,
+                        "triage_id": f"TRG_{uuid.uuid4().hex[:10].upper()}",
+                        "lead_id": lead_id,
+                        "session_id": session_id,
+                        "reason_code": "HUMAN_HANDOVER_REQUEST",
+                        "assigned_to": None,
+                        "estimated_value_inr": _PRICE_BY_ACTIVITY.get(activity_id, 1000) * party_size,
+                        "revenue_recovered_inr": 0,
+                        "hold_id": None,
+                        "created_at": now_utc,
+                    },
+                },
+                upsert=True,
+            )
             if detected_lang == "hinglish":
                 reply_text = (
                     "Bilkul! Maine aapki request hamari human adventure team (+91 85118 38237) ko escalate kar di hai. "
@@ -488,14 +669,27 @@ class ConversationOrchestrator:
                 )
         elif is_off_topic(text):
             executor._add_tool("concierge_redirect")
-            reply_text = (
-                "I'm OkGhumo's Adventure Concierge across 9 Indian destinations, so I can best help with river rafting, "
-                "bungee jumping, giant swing, paragliding, safaris, pricing, safety rules, or booking a slot. "
-                "Which destination or adventure are you interested in?"
-            )
+            if detected_lang == "hinglish":
+                reply_text = (
+                    "Main OkGhumo ka Adventure Concierge hoon aur 9 Indian destinations mein river rafting, bungee jumping, "
+                    "giant swing, paragliding, safaris, pricing, safety rules aur slot booking mein help karta hoon. "
+                    "Aap kis destination ya adventure ke baare mein jaanna chahenge?"
+                )
+            elif detected_lang == "hindi":
+                reply_text = (
+                    "मैं OkGhumo का एडवेंचर कंसीयर्ज हूँ और 9 भारतीय डेस्टिनेशंस में रिवर राफ्टिंग, बंजी जंपिंग, "
+                    "जायंट स्विंग, पैराग्लाइडिंग, सफारी, कीमतों, सेफ्टी नियमों और बुकिंग में मदद करता हूँ। "
+                    "आप किस शहर या एडवेंचर के बारे में जानना चाहेंगे?"
+                )
+            else:
+                reply_text = (
+                    "I'm OkGhumo's Adventure Concierge across 9 Indian destinations, so I can best help with river rafting, "
+                    "bungee jumping, giant swing, paragliding, safaris, pricing, safety rules, or booking a slot. "
+                    "Which destination or adventure are you interested in?"
+                )
         elif explicit_dest == "Bir Billing":
-            res = await executor.execute("search_catalog_experiences", {"destination": "Bir Billing", "query": text})
-            reply_text = res["message"]
+            await executor.execute("search_catalog_experiences", {"destination": "Bir Billing", "query": text})
+            reply_text = format_coming_soon_bir_reply(detected_lang)
         elif medical_flags := detect_medical_flags(text):
             if (
                 (faq := match_approved_faq(text, ctx["approved_faqs"])) is not None
@@ -503,7 +697,12 @@ class ConversationOrchestrator:
             ):
                 executor._add_tool("approved_faq")
                 executor.action_result["faq"] = faq
-                reply_text = f"{faq['answer']} (Approved FAQ: {faq['faq_id']})"
+                if detected_lang == "hinglish":
+                    reply_text = f"Hamari verified safety policy ke hisab se: {faq['answer']} (Approved FAQ: {faq['faq_id']})"
+                elif detected_lang == "hindi":
+                    reply_text = f"हमारी सत्यापित सुरक्षा नीति के अनुसार: {faq['answer']} (Approved FAQ: {faq['faq_id']})"
+                else:
+                    reply_text = f"{faq['answer']} (Approved FAQ: {faq['faq_id']})"
             else:
                 safety = await executor.execute(
                     "evaluate_safety",
@@ -514,24 +713,11 @@ class ConversationOrchestrator:
                         "medical_flags": medical_flags,
                     },
                 )
-                alt = safety.get("alternative_activity_name")
-                alt_msg = f" As a gentle alternative, we offer {alt}." if alt else ""
+                gap_msg = None
                 if safety["decision"] == "UNKNOWN_CONDITION":
                     gap_res = await executor.execute("log_knowledge_gap", {"question": text})
-                    reply_text = (
-                        "For safety reasons, we cannot recommend or book high-adrenaline activities with that condition without medical and operator clearance. "
-                        f"{gap_res['message']}"
-                    )
-                elif safety["decision"] == "REVIEW":
-                    reply_text = (
-                        f"Thank you for sharing that, {customer_name}. {safety['reason']}{alt_msg} "
-                        "I have escalated this to our operator team so the owner can personally review and reach out."
-                    )
-                elif safety["decision"] == "BLOCKED":
-                    alt_b = f" You can safely try {alt} instead." if alt else ""
-                    reply_text = f"{safety['reason']}{alt_b}"
-                else:
-                    reply_text = f"Safety screening passed: {safety['reason']}"
+                    gap_msg = gap_res["message"]
+                reply_text = format_safety_reply(safety, detected_lang, customer_name, gap_message=gap_msg)
         elif weight_kg is not None and budget_max is None:
             safety = await executor.execute(
                 "evaluate_safety",
@@ -542,16 +728,8 @@ class ConversationOrchestrator:
                     "medical_flags": [],
                 },
             )
-            alt = safety.get("alternative_activity_name")
-            if safety["decision"] == "REVIEW":
-                alt_msg = f" As a gentle alternative, we offer {alt}." if alt else ""
-                reply_text = (
-                    f"Thank you for sharing that, {customer_name}. {safety['reason']}{alt_msg} "
-                    "I have escalated this to our operator team so the owner can personally review and reach out."
-                )
-            elif safety["decision"] == "BLOCKED":
-                alt_b = f" You can safely try {alt} instead." if alt else ""
-                reply_text = f"{safety['reason']}{alt_b}"
+            if safety["decision"] in ("REVIEW", "BLOCKED"):
+                reply_text = format_safety_reply(safety, detected_lang, customer_name)
             else:
                 has_followup_intent = (
                     extracted_size is not None
@@ -560,13 +738,15 @@ class ConversationOrchestrator:
                         for k in (
                             "avail", "slot", "seat", "book", "hold", "reserve",
                             "price", "cost", "recommend", "option", "saturday", "sunday",
+                            "khali", "shanivar", "ravivar", "batao", "bataiye", "karo",
+                            "karna", "kardo", "kitna", "kitne", "उपलब्ध", "सीटें", "स्लॉट", "बुक",
                         )
                     )
                 )
                 if has_followup_intent:
                     safety_note = safety["reason"]
                 else:
-                    reply_text = f"Safety screening passed: {safety['reason']}"
+                    reply_text = format_safety_reply(safety, detected_lang, customer_name)
 
         # 4. Primary: Live Gemini Tool-Calling Agent Loop
         if reply_text is None and settings.gemini_api_key.strip():
@@ -596,13 +776,18 @@ class ConversationOrchestrator:
                 active_intent=active_intent,
                 executor=executor,
             )
-            if safety_note and "safety screening" not in reply_text.lower():
-                reply_text = f"Safety screening passed ({safety_note}). {reply_text}"
+            if safety_note and "safety screening" not in reply_text.lower() and "सेफ्टी" not in reply_text:
+                if detected_lang == "hinglish":
+                    reply_text = f"Safety screening clear hai ({safety_note}). {reply_text}"
+                elif detected_lang == "hindi":
+                    reply_text = f"सेफ्टी स्क्रीनिंग पास हो गई है ({safety_note})। {reply_text}"
+                else:
+                    reply_text = f"Safety screening passed ({safety_note}). {reply_text}"
 
         # 5b. Extract & record structured customer promises (never duplicates)
         from app.services.promise_rule_service import promise_rule_service
 
-        await promise_rule_service.extract_and_record_promises(
+        promises_recorded = await promise_rule_service.extract_and_record_promises(
             operator_id=op_id,
             lead_id=lead_id,
             customer_name=customer_name,
@@ -612,7 +797,7 @@ class ConversationOrchestrator:
             channel=channel,
         )
 
-        # 6. Update scoped customer memory
+        # 6. Update scoped customer memory & enquiry lifecycle
         final_activity = executor.updated_activity_id or activity_id
         final_size = executor.updated_party_size or party_size
         final_dest = executor.updated_destination or destination
@@ -620,10 +805,14 @@ class ConversationOrchestrator:
 
         active_intent.update({
             "activity_id": final_activity,
-            "party_size": final_size,
             "awaiting_field": executor.next_awaiting,
             "response_depth": response_depth,
+            "lang": detected_lang,
         })
+        if executor.next_awaiting == "party_size" and extracted_size is None:
+            active_intent.pop("party_size", None)
+        else:
+            active_intent["party_size"] = final_size
         if final_dest:
             active_intent["destination"] = final_dest
         if weight_kg is not None:
@@ -640,6 +829,79 @@ class ConversationOrchestrator:
             lead_id=lead_id,
             summary=f"[{channel}] Guest: {text[:80]} -> {reply_text[:80]}",
             active_intent=active_intent,
+        )
+        if not neutral_turn:
+            await db.leads.update_one(
+                {"operator_id": op_id, "lead_id": lead_id},
+                {"$set": {"preferred_lang": detected_lang}},
+            )
+
+        # 6b. Upsert live enquiry lifecycle document per (operator_id, session_id)
+        now_enq = datetime.now(timezone.utc)
+        enquiry_id = f"ENQ_{session_id}"
+        hold_data = executor.action_result.get("hold") or {}
+        if hold_data.get("hold_created") or hold_data.get("modified"):
+            enq_status = "HOLD_ACTIVE"
+            enq_stage = "HOLD_PLACED"
+        elif "human_handover" in executor.tools_used:
+            enq_status = "ESCALATED"
+            enq_stage = "HUMAN_HANDOVER"
+        elif (executor.action_result.get("safety") or {}).get("decision") == "REVIEW":
+            enq_status = "ESCALATED"
+            enq_stage = "SAFETY_REVIEW"
+        elif "availability" in executor.tools_used or "booking_intake" in executor.tools_used:
+            enq_status = "OPEN"
+            enq_stage = "AVAILABILITY_CHECK"
+        else:
+            enq_status = "OPEN"
+            enq_stage = "DISCOVERY"
+
+        existing_enq = await db.enquiries.find_one(
+            {"operator_id": op_id, "enquiry_id": enquiry_id},
+            {"status": 1, "intent_stage": 1, "hold_id": 1},
+        )
+        if existing_enq and existing_enq.get("status") in ("HOLD_ACTIVE", "CONVERTED") and enq_status == "OPEN":
+            enq_status = existing_enq["status"]
+            enq_stage = existing_enq.get("intent_stage", enq_stage)
+
+        est_value = (
+            int(hold_data["total_price"])
+            if hold_data.get("total_price") is not None
+            else _PRICE_BY_ACTIVITY.get(final_activity, 1000) * final_size
+        )
+        promise_summary = (
+            promises_recorded[0]["promise_text"][:160]
+            if promises_recorded
+            else reply_text[:160]
+        )
+        enq_set: Dict[str, Any] = {
+            "lead_id": lead_id,
+            "session_id": session_id,
+            "channel": channel,
+            "lang": detected_lang,
+            "activity_id": final_activity,
+            "slot_id": final_slot,
+            "party_size": final_size,
+            "estimated_value_inr": est_value,
+            "last_message": text[:240],
+            "promise_summary": promise_summary,
+            "intent_stage": enq_stage,
+            "status": enq_status,
+            "updated_at": now_enq,
+        }
+        if hold_data.get("hold_id"):
+            enq_set["hold_id"] = hold_data["hold_id"]
+        await db.enquiries.update_one(
+            {"operator_id": op_id, "enquiry_id": enquiry_id},
+            {
+                "$set": enq_set,
+                "$setOnInsert": {
+                    "operator_id": op_id,
+                    "enquiry_id": enquiry_id,
+                    "created_at": now_enq,
+                },
+            },
+            upsert=True,
         )
 
         # 7. Record assistant reply in timeline
@@ -675,6 +937,7 @@ class ConversationOrchestrator:
             "receptionist_turn",
             extra={
                 "session_id": session_id,
+                "lead_id": lead_id,
                 "channel": channel,
                 "lang": detected_lang,
                 "tools_used": executor.tools_used,
@@ -710,22 +973,51 @@ class ConversationOrchestrator:
         request_key: Optional[str] = None,
     ) -> AsyncIterator[str]:
         """SSE stream yielding progressive text chunks followed by the final metadata event."""
-        result = await self.handle_message(
-            operator_id=operator_id,
-            session_id=session_id,
-            lead_id=lead_id,
-            text=text,
-            channel=channel,
-            request_key=request_key,
-        )
-        words = result["reply"].split(" ")
-        for i in range(0, len(words), 3):
-            chunk = " ".join(words[i : i + 3])
-            if i + 3 < len(words):
-                chunk += " "
-            yield f"data: {json.dumps({'type': 'chunk', 'text': chunk})}\n\n"
-            await asyncio.sleep(0.015)
-        yield f"data: {json.dumps({'type': 'done', 'result': result})}\n\n"
+        t_start = time.perf_counter()
+        try:
+            result = await self.handle_message(
+                operator_id=operator_id,
+                session_id=session_id,
+                lead_id=lead_id,
+                text=text,
+                channel=channel,
+                request_key=request_key,
+            )
+            words = result["reply"].split(" ")
+            for i in range(0, len(words), 3):
+                chunk = " ".join(words[i : i + 3])
+                if i + 3 < len(words):
+                    chunk += " "
+                yield f"data: {json.dumps({'type': 'chunk', 'text': chunk})}\n\n"
+                await asyncio.sleep(0.015)
+            yield f"data: {json.dumps({'type': 'done', 'result': result})}\n\n"
+            logger.info(
+                "receptionist_stream_complete",
+                extra={
+                    "session_id": session_id,
+                    "latency_ms": round((time.perf_counter() - t_start) * 1000.0, 2),
+                },
+            )
+        except HTTPException as exc:
+            logger.warning(
+                "receptionist_stream_error",
+                extra={
+                    "session_id": session_id,
+                    "status": exc.status_code,
+                    "error": str(exc.detail),
+                },
+            )
+            yield f"data: {json.dumps({'type': 'error', 'status': exc.status_code, 'detail': str(exc.detail)})}\n\n"
+        except Exception as exc:
+            logger.error(
+                "receptionist_stream_error",
+                extra={
+                    "session_id": session_id,
+                    "status": 500,
+                    "error": str(exc),
+                },
+            )
+            yield f"data: {json.dumps({'type': 'error', 'status': 500, 'detail': 'Internal receptionist streaming error. Please retry.'})}\n\n"
 
 
 orchestrator = ConversationOrchestrator()

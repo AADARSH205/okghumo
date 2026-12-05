@@ -130,16 +130,18 @@ export default function App() {
               <div className="wrap">
                 <div className="sec-head" data-reveal="">
                   <div>
-                    <span className="eyebrow">24×7 Hinglish &amp; English Desk</span>
+                    <span className="eyebrow">24×7 Hinglish &amp; English AI Receptionist</span>
                     <h2>
                       Never miss an <em>enquiry</em>, day or night
                     </h2>
                   </div>
                   <div className="side">
                     <p>
-                      OkGhumo&apos;s AI receptionist answers verified package &amp; pricing questions in
-                      English and Hinglish, captures 15-minute seat holds after hours, and escalates
-                      special requests to human staff via Web Chat, Voice, or WhatsApp.
+                      OkGhumo&apos;s AI receptionist answers customer questions in English and Hinglish,
+                      explains verified activity packages &amp; pricing, supports guests after business
+                      hours, captures booking requirements (activity, group size, slot &amp; safety checks)
+                      to convert enquiries into 15-minute seat holds, and escalates special requests to
+                      human staff across Web Chat, Voice, and WhatsApp.
                     </p>
                   </div>
                 </div>

@@ -76,9 +76,19 @@ async def get_dashboard_state(owner: dict = Depends(require_owner)):
     total_used = sum(int(s["confirmed_seats"]) + int(s["held_seats"]) for s in slots)
     enquiries_count = await db.enquiries.count_documents({"operator_id": op_id})
     leads_count = await db.leads.count_documents({"operator_id": op_id})
+    holds_created_count = await db.holds.count_documents({"operator_id": op_id})
+    converted_bookings_count = await db.bookings.count_documents(
+        {"operator_id": op_id, "status": {"$in": ["CONFIRMED", "RESCHEDULED"]}}
+    )
+    total_enquiries_val = max(enquiries_count, leads_count)
+    conversion_rate_pct = (
+        0.0
+        if total_enquiries_val == 0
+        else min(100.0, round(((len(active_holds) + converted_bookings_count) / max(total_enquiries_val, 1)) * 100, 1))
+    )
 
     metrics = {
-        "total_enquiries": max(enquiries_count, leads_count),
+        "total_enquiries": total_enquiries_val,
         "needs_owner_call": sum(
             1 for t in triage_items if t["group"] == "NEEDS_OWNER_CALL" and t["status"] != "RESOLVED"
         ),
@@ -89,9 +99,18 @@ async def get_dashboard_state(owner: dict = Depends(require_owner)):
         "seats_filled_pct": round((total_used / total_cap) * 100, 1),
     }
 
+    conversion_funnel = {
+        "captured_leads": leads_count,
+        "total_enquiries_tracked": enquiries_count,
+        "holds_created": holds_created_count,
+        "converted_bookings": converted_bookings_count,
+        "conversion_rate_pct": conversion_rate_pct,
+    }
+
     return {
         "operator": operator,
         "metrics": metrics,
+        "conversion_funnel": conversion_funnel,
         "slots": slots,
         "triage_items": triage_items,
         "active_holds": active_holds,

@@ -84,6 +84,7 @@ AGENT_TOOL_DECLARATIONS: List[types.FunctionDeclaration] = [
             properties={
                 "activity_id": types.Schema(type=types.Type.STRING, description="Activity ID to screen."),
                 "seats": types.Schema(type=types.Type.INTEGER, description="Party size."),
+                "age": types.Schema(type=types.Type.INTEGER, description="Guest age in years if disclosed."),
                 "weight_kg": types.Schema(type=types.Type.NUMBER, description="Guest weight in kg if disclosed."),
                 "medical_flags": types.Schema(
                     type=types.Type.ARRAY,
@@ -245,9 +246,15 @@ class AgentToolExecutor:
                 content=f"Checked {activity_id} for {party_size} seats.",
                 metadata={"matching_count": len(avail["matching_slots"])},
             )
+            river_status = avail.get("river_status", "OPEN")
+            slots = avail.get("slots", [])
             return {
                 "activity_id": activity_id,
                 "party_size": party_size,
+                "river_status": river_status,
+                "is_monsoon_closed": river_status == "MONSOON_CLOSED"
+                or any(s.get("status") == "MONSOON_CLOSED" for s in slots),
+                "slots": slots,
                 "matching_slots": avail["matching_slots"][:4],
             }
 
@@ -525,7 +532,11 @@ class AgentToolExecutor:
             q_lower = question.lower()
             is_safety_q = any(
                 w in q_lower
-                for w in ("safe", "medical", "pregnant", "asthma", "knee", "injury", "doctor", "diabetes", "bp")
+                for w in (
+                    "safe", "medical", "pregnant", "garbhvati", "asthma", "dama",
+                    "knee", "ghutne", "injury", "doctor", "diabetes", "bp", "mirgi",
+                    "सर्जरी", "गर्भवती", "घुटने", "सुरक्षा",
+                )
             )
             await get_db().knowledge_gaps.update_one(
                 {"operator_id": self.operator_id, "gap_id": gap["gap_id"]},

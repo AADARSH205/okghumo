@@ -202,6 +202,25 @@ class HoldService:
             {"$setOnInsert": {"call_id": req.call_id, "request_key": req.request_key, "response": resp, "created_at": datetime.now(timezone.utc)}},
             upsert=True,
         )
+        if resp.get("hold_created") and resp.get("hold_id"):
+            hold_id = resp["hold_id"]
+            or_clauses = [{"hold_id": hold_id}]
+            if req.call_id:
+                or_clauses.append({"enquiry_id": f"ENQ_{req.call_id}"})
+            await db.enquiries.update_one(
+                {"operator_id": op_id, "$or": or_clauses},
+                {
+                    "$set": {
+                        "status": "HOLD_ACTIVE",
+                        "intent_stage": "HOLD_PLACED",
+                        "hold_id": hold_id,
+                        "slot_id": resp.get("slot_id", req.slot_id),
+                        "party_size": resp.get("seats", req.seats),
+                        "estimated_value_inr": resp.get("total_price", 0),
+                        "updated_at": datetime.now(timezone.utc),
+                    }
+                },
+            )
         return resp
 
     async def modify_hold(self, req: ModifyHoldRequest) -> Dict[str, Any]:
@@ -329,13 +348,30 @@ class HoldService:
             {"$setOnInsert": {"call_id": req.call_id, "request_key": req.request_key, "response": resp, "created_at": datetime.now(timezone.utc)}},
             upsert=True,
         )
+        if resp.get("modified") and resp.get("hold_id"):
+            hold_id = resp["hold_id"]
+            or_clauses = [{"hold_id": hold_id}]
+            if req.call_id:
+                or_clauses.append({"enquiry_id": f"ENQ_{req.call_id}"})
+            await db.enquiries.update_one(
+                {"operator_id": op_id, "$or": or_clauses},
+                {
+                    "$set": {
+                        "party_size": resp.get("seats", req.new_party_size),
+                        "estimated_value_inr": resp.get("total_price", 0),
+                        "updated_at": datetime.now(timezone.utc),
+                    }
+                },
+            )
         return resp
 
     async def confirm_hold(self, hold_id: str, operator_id: Optional[str] = None, attributed_to_ai: bool = True) -> Dict[str, Any]:
         settings = get_settings()
         op_id = operator_id or settings.default_operator_id
+        hold_call_id: str = ""
 
         async def _tx(session: AsyncIOMotorClientSession) -> Dict[str, Any]:
+            nonlocal hold_call_id
             db = get_db()
             now = datetime.now(timezone.utc)
             await availability_service.expire_stale_holds_in_session(session, op_id)
@@ -347,6 +383,7 @@ class HoldService:
             if not hold:
                 return {"status": "HOLD_NOT_ACTIVE", "confirmed": False, "message": "Hold is not active or has expired."}
 
+            hold_call_id = str(hold.get("call_id") or "")
             seats = int(hold["seats"])
             await db.holds.update_one(
                 {"_id": hold["_id"]},
@@ -386,7 +423,25 @@ class HoldService:
                 "total_price": hold["total_price"],
             }
 
-        return await run_transaction(_tx)
+        res = await run_transaction(_tx)
+        if res.get("confirmed"):
+            db = get_db()
+            or_clauses = [{"hold_id": hold_id}]
+            if hold_call_id:
+                or_clauses.append({"enquiry_id": f"ENQ_{hold_call_id}"})
+            await db.enquiries.update_one(
+                {"operator_id": op_id, "$or": or_clauses},
+                {
+                    "$set": {
+                        "status": "CONVERTED",
+                        "intent_stage": "CONFIRMED",
+                        "booking_id": res["booking_id"],
+                        "hold_id": hold_id,
+                        "updated_at": datetime.now(timezone.utc),
+                    }
+                },
+            )
+        return res
 
     async def cancel_hold(self, hold_id: str, operator_id: Optional[str] = None) -> Dict[str, Any]:
         settings = get_settings()

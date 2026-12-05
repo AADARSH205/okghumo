@@ -19,10 +19,21 @@ async def health_ready():
         else ("TWILIO" if settings.whatsapp_twilio_configured else "SIMULATED")
     )
     wa_mode = "LIVE" if (settings.app_mode.upper() == "LIVE" and settings.whatsapp_configured) else "SIMULATED"
+    lk_mode = "LIVE" if (settings.app_mode.upper() == "LIVE" and settings.livekit_configured) else (
+        "SIMULATED" if not settings.livekit_configured else "LIVE"
+    )
     return {
         "status": "ready" if db_ok else "degraded",
         "backend": {"status": "ok", "mode": settings.app_mode},
         "database": {"status": "ok" if db_ok else "unavailable", "replica_set": True},
+        "voice_livekit": {
+            "configured": settings.livekit_configured,
+            "mode": lk_mode,
+            "deepgram_configured": bool(settings.deepgram_api_key.strip()),
+            "cartesia_configured": bool(settings.cartesia_api_key.strip()),
+            "gemini_live_configured": bool(settings.gemini_api_key.strip()),
+            "status": "ok" if settings.livekit_configured else "not_configured",
+        },
         "voice_bolna": {
             "configured": settings.bolna_configured,
             "mode": voice_mode,

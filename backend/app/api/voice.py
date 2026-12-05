@@ -49,6 +49,18 @@ async def initiate_bolna_call(body: BolnaCallRequest):
     )
 
 
+@router.post("/api/voice/livekit/token")
+async def create_livekit_token(body: VoiceSessionRequest):
+    settings = get_settings()
+    return await voice_service.create_livekit_room_token(
+        operator_id=settings.default_operator_id,
+        phone=body.phone,
+        name=body.name,
+        consent_given=body.consent_given,
+        consent_lang=body.consent_lang,
+    )
+
+
 @router.get("/api/voice/calls/{call_id}")
 async def get_bolna_call_status(call_id: str):
     settings = get_settings()
@@ -56,8 +68,6 @@ async def get_bolna_call_status(call_id: str):
         operator_id=settings.default_operator_id,
         call_id=call_id,
     )
-
-
 @router.post("/api/webhooks/voice")
 async def voice_webhook(
     payload: Dict[str, Any] = Body(...),

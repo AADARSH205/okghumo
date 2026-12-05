@@ -35,6 +35,14 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-20b"
 
+    voice_provider: str = "LIVEKIT"  # LIVEKIT | BOLNA
+    livekit_url: str = ""
+    livekit_api_key: str = ""
+    livekit_api_secret: str = ""
+    deepgram_api_key: str = ""
+    cartesia_api_key: str = ""
+    cartesia_voice_id: str = "228ba45f-710c-4a62-8425-7a0090965239"
+
     bolna_api_key: str = ""
     bolna_agent_id: str = ""
     bolna_from_phone_number: str = ""
@@ -55,6 +63,14 @@ class Settings(BaseSettings):
     @property
     def cors_origin_list(self) -> List[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def livekit_configured(self) -> bool:
+        return bool(
+            self.livekit_url.strip()
+            and self.livekit_api_key.strip()
+            and self.livekit_api_secret.strip()
+        )
 
     @property
     def bolna_configured(self) -> bool:
