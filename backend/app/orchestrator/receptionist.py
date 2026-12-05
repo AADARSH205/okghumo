@@ -615,6 +615,18 @@ class ConversationOrchestrator:
             action_result["faq"] = faq
             reply_parts.append(f"{faq['answer']} (Approved FAQ: {faq['faq_id']})")
 
+        # 8b. Group Passport status handoff ("Is my booking ready for tomorrow?" / "passport status")
+        elif any(k in t_lower for k in ("passport", "ready for tomorrow", "booking ready", "check-in status", "safety form")):
+            from app.services.group_passport_service import group_passport_service
+
+            tools_used.append("group_passport_status")
+            gp_res = await group_passport_service.get_passport_status_for_receptionist(
+                operator_id=op_id,
+                lead_id=lead_id,
+            )
+            action_result["group_passport"] = gp_res
+            reply_parts.append(gp_res["message"])
+
         # 9. Returning-customer booking status
         elif ctx["recent_bookings"] and any(k in t_lower for k in ("status", "my booking")):
             tools_used.append("availability")

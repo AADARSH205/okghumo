@@ -51,6 +51,8 @@ async def reset_and_seed_demo_data() -> Dict[str, Any]:
         "rescue_cases",
         "promises",
         "verified_rules",
+        "group_passports",
+        "passport_participants",
     ]
 
     for col in collections_to_clear:
@@ -950,6 +952,44 @@ async def reset_and_seed_demo_data() -> Dict[str, Any]:
             "created_at": now,
             "updated_at": now,
         },
+    ])
+
+    await db.group_passports.insert_one({
+        "operator_id": op_id,
+        "passport_token": "gp_demo_ananya_1500",
+        "booking_id": "BK_1500_ANANYA",
+        "lead_id": "LEAD_ANANYA",
+        "activity_id": "ACT_RAFTING_16KM",
+        "slot_id": "SLOT_RAFT_1500",
+        "group_size": 5,
+        "expires_at": now + timedelta(days=30),
+        "created_at": now,
+        "updated_at": now,
+    })
+    await db.passport_participants.insert_many([
+        {
+            "operator_id": op_id,
+            "participant_id": f"PART_ANANYA_{idx}",
+            "passport_token": "gp_demo_ananya_1500",
+            "booking_id": "BK_1500_ANANYA",
+            "lead_id": "LEAD_ANANYA",
+            "slot_index": idx,
+            "is_active": True,
+            "name": "Ananya Verma" if idx == 1 else f"Participant {idx}",
+            "age": 27 if idx == 1 else None,
+            "weight_kg": 58.0 if idx == 1 else None,
+            "medical_flags": [],
+            "emergency_contact": "+919800009999" if idx == 1 else "",
+            "consent_given": idx == 1,
+            "passport_status": "SUBMITTED" if idx == 1 else "NOT_SUBMITTED",
+            "eligibility_status": "CLEARED" if idx == 1 else "NOT_SUBMITTED",
+            "safety_reason": "All provided safety checks passed." if idx == 1 else "Awaiting 20-second participant form.",
+            "rule_version": "v1.0-concept",
+            "check_in_status": "NOT_CHECKED_IN",
+            "created_at": now,
+            "updated_at": now,
+        }
+        for idx in range(1, 6)
     ])
 
     logger.info("Demo data seeded cleanly for operator %s", op_id)

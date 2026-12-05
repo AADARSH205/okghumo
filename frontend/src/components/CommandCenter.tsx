@@ -18,6 +18,7 @@ import {
   type DashboardState,
   type PromiseBoardResponse,
   type RescueLedgerResponse,
+  type RiverRosterItem,
   type SupportChatState,
   type TriageItem,
 } from '../api';
@@ -25,7 +26,7 @@ import ImpactCalculator from './ImpactCalculator';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildWhatsAppUrl } from '../utils/whatsapp';
 
-type CommandTab = 'promises' | 'operations' | 'rescue' | 'live_chat' | 'gaps' | 'claims' | 'calculator';
+type CommandTab = 'promises' | 'operations' | 'rescue' | 'roster' | 'live_chat' | 'gaps' | 'claims' | 'calculator';
 
 function riverStatusBadge(status?: string): { className: string; style?: CSSProperties } {
   if (status === 'WARNING_HOLD') return { className: 'pill low' };
@@ -56,6 +57,8 @@ export default function CommandCenter() {
 
   const [supportChats, setSupportChats] = useState<AdminSupportChatListItem[]>([]);
   const [rescueLedger, setRescueLedger] = useState<RescueLedgerResponse | null>(null);
+  const [rosterItems, setRosterItems] = useState<RiverRosterItem[]>([]);
+  const [rosterSlotFilter, setRosterSlotFilter] = useState<string>('');
   const [promiseBoard, setPromiseBoard] = useState<PromiseBoardResponse | null>(null);
   const [promiseFilter, setPromiseFilter] = useState<string>('all');
   const [ruleCategoryDraft, setRuleCategoryDraft] = useState<Record<string, string>>({});
@@ -80,13 +83,15 @@ export default function CommandCenter() {
       if (ledgerRes) setRescueLedger(ledgerRes);
       const boardRes = await api.getPromiseBoard(token, promiseFilter).catch(() => null);
       if (boardRes) setPromiseBoard(boardRes);
+      const rosterRes = await api.getRiverRoster(token, rosterSlotFilter || undefined).catch(() => null);
+      if (rosterRes) setRosterItems(rosterRes.participants || []);
     } catch (e) {
       if (e instanceof Error && e.message.includes('401')) {
         sessionStorage.removeItem('okghumo_owner_token');
         setToken(null);
       }
     }
-  }, [token, showArchivedChats, promiseFilter]);
+  }, [token, showArchivedChats, promiseFilter, rosterSlotFilter]);
 
   useEffect(() => {
     fetchState();
@@ -528,6 +533,7 @@ export default function CommandCenter() {
             { id: 'promises', label: `8 PM Promise Ledger (${promiseBoard?.summary.pending_callbacks ?? 0})` },
             { id: 'operations', label: 'SlotTracker & Triage' },
             { id: 'rescue', label: `Batch Rescue Ledger (${rescueLedger?.metrics.pending_cases_count ?? 0})` },
+            { id: 'roster', label: `River Safety Roster (${rosterItems.length})` },
             { id: 'live_chat', label: `Live Support (${unreadChatsCount > 0 ? `${unreadChatsCount} new` : supportChats.length})` },
             { id: 'gaps', label: `1-Tap Rule Teaching (${pendingGapsCount})` },
             { id: 'claims', label: 'Claim Verifier' },
@@ -1623,6 +1629,119 @@ export default function CommandCenter() {
                               Complete CB
                             </button>
                           )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {activeTab === 'roster' && (
+        <div className="panel space-y-4" data-testid="river-safety-roster">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-[22px] font-semibold">River Safety Roster</h3>
+              <p className="text-sm muted">
+                Guide check-in roster grouped by batch. Restricted &amp; Pending Review participants cannot be checked in.
+              </p>
+            </div>
+            <select
+              aria-label="Filter roster by batch"
+              value={rosterSlotFilter}
+              onChange={(e) => setRosterSlotFilter(e.target.value)}
+              className="chip text-xs"
+            >
+              <option value="">All Batches</option>
+              {(state?.slots || []).map((s) => (
+                <option key={s.slot_id} value={s.slot_id}>{s.label}</option>
+              ))}
+            </select>
+          </div>
+
+          {rosterItems.length === 0 ? (
+            <p className="text-sm muted">No active Group Passport participants found for this batch.</p>
+          ) : (
+            <div style={{ overflowX: 'auto' }}>
+              <table className="dep">
+                <thead>
+                  <tr>
+                    <th>Participant</th>
+                    <th>Batch / Age / Weight</th>
+                    <th>Passport &amp; Safety</th>
+                    <th>Check-In</th>
+                    <th style={{ textAlign: 'right' }}>Guide Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rosterItems.map((p) => (
+                    <tr key={p.participant_id}>
+                      <td>
+                        <strong>#{p.slot_index} {p.name}</strong>
+                        <div className="text-xs muted">{p.booking_id} · Owner: {p.booking_owner_name}</div>
+                      </td>
+                      <td>
+                        <div>{p.batch_label}</div>
+                        <div className="text-xs muted">
+                          {p.age ? `${p.age} yrs` : 'Age —'} · {p.weight_kg ? `${p.weight_kg} kg` : 'Weight —'} · Consent: {p.consent_given ? 'Yes' : 'No'}
+                        </div>
+                        {p.medical_flags.length > 0 && (
+                          <div className="text-xs" style={{ color: 'var(--bad)' }}>Flags: {p.medical_flags.join(', ')}</div>
+                        )}
+                      </td>
+                      <td>
+                        <span className={p.eligibility_status === 'CLEARED' ? 'pill ok' : p.eligibility_status === 'RESTRICTED' ? 'pill' : 'pill low'}>
+                          {p.eligibility_status}
+                        </span>
+                        <div className="text-xs muted mt-0.5">{p.passport_status}</div>
+                      </td>
+                      <td>
+                        <span className={p.check_in_status === 'CHECKED_IN' ? 'pill ok' : 'pill low'}>
+                          {p.check_in_status}
+                        </span>
+                      </td>
+                      <td style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                          <button
+                            type="button"
+                            className="btn sun sm"
+                            disabled={p.eligibility_status !== 'CLEARED' || p.check_in_status === 'CHECKED_IN'}
+                            onClick={() =>
+                              token &&
+                              api
+                                .checkInParticipant(token, p.participant_id)
+                                .then(fetchState)
+                                .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Check-in blocked'))
+                            }
+                          >
+                            {p.check_in_status === 'CHECKED_IN' ? 'Checked In' : 'Check In'}
+                          </button>
+                          {p.eligibility_status === 'PENDING_REVIEW' && (
+                            <button
+                              type="button"
+                              className="btn ink sm"
+                              onClick={() =>
+                                token &&
+                                api
+                                  .clearRosterReview(token, p.participant_id, 'Cleared after guide review')
+                                  .then(fetchState)
+                                  .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Clear failed'))
+                              }
+                            >
+                              Clear Review
+                            </button>
+                          )}
+                          <a
+                            href={buildWhatsAppUrl(`Hi ${p.booking_owner_name}, checking on safety passport for ${p.name} (${p.booking_id}).`, p.booking_owner_phone)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn ghost sm"
+                          >
+                            Contact Owner
+                          </a>
                         </div>
                       </td>
                     </tr>

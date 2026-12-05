@@ -11,6 +11,7 @@ import SiteFooter from './components/SiteFooter';
 import SiteHeader, { type AppView } from './components/SiteHeader';
 import LiveChatWidget from './components/LiveChatWidget';
 import TripPassView from './components/TripPassView';
+import GroupPassportView from './components/GroupPassportView';
 import { BASE_SLOTS } from './data/okghumoEditorial';
 import { useRevealObserver } from './hooks/useMotionPrimitives';
 
@@ -21,9 +22,15 @@ export default function App() {
     if (typeof window === 'undefined') return null;
     return new URLSearchParams(window.location.search).get('trip_pass');
   });
+  const [groupPassportToken, setGroupPassportToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('group_passport');
+  });
   const [view, setView] = useState<AppView>(() => {
-    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('trip_pass')) {
-      return 'trip-pass';
+    if (typeof window !== 'undefined') {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get('trip_pass')) return 'trip-pass';
+      if (sp.get('group_passport')) return 'group-passport';
     }
     return 'customer';
   });
@@ -148,6 +155,17 @@ export default function App() {
               businessNumber={businessNumber}
             />
           </>
+        ) : view === 'group-passport' ? (
+          <GroupPassportView
+            passportToken={groupPassportToken}
+            onBackToHome={() => {
+              setGroupPassportToken(null);
+              if (typeof window !== 'undefined' && window.location.search.includes('group_passport')) {
+                window.history.replaceState({}, '', window.location.pathname);
+              }
+              setView('customer');
+            }}
+          />
         ) : view === 'trip-pass' ? (
           <TripPassView
             passToken={tripPassToken}

@@ -72,6 +72,56 @@ export interface ClaimEvidence {
   claim_timestamp: string;
 }
 
+export interface GroupPassportParticipantPublic {
+  slot_index: number;
+  name: string;
+  age: number | null;
+  weight_kg: number | null;
+  consent_given: boolean;
+  passport_status: 'NOT_SUBMITTED' | 'SUBMITTED';
+  eligibility_status: 'NOT_SUBMITTED' | 'PENDING_REVIEW' | 'CLEARED' | 'RESTRICTED';
+  safety_reason: string;
+  rule_version: string;
+  check_in_status: 'NOT_CHECKED_IN' | 'CHECKED_IN';
+}
+
+export interface GroupPassportPublic {
+  passport_token: string;
+  booking_id: string;
+  booking_status: string;
+  activity_id: string;
+  activity_name: string;
+  batch_label: string;
+  group_size: number;
+  submitted_count: number;
+  cleared_count: number;
+  pending_review_count: number;
+  restricted_count: number;
+  privacy_notice: string;
+  participants: GroupPassportParticipantPublic[];
+  expires_at: string | null;
+}
+
+export interface RiverRosterItem {
+  participant_id: string;
+  booking_id: string;
+  slot_id: string;
+  batch_label: string;
+  slot_index: number;
+  name: string;
+  age: number | null;
+  weight_kg: number | null;
+  medical_flags: string[];
+  emergency_contact: string;
+  consent_given: boolean;
+  passport_status: string;
+  eligibility_status: string;
+  safety_reason: string;
+  check_in_status: string;
+  booking_owner_name: string;
+  booking_owner_phone: string;
+}
+
 export interface PromiseBoardResponse {
   summary: {
     promises_created: number;
@@ -633,4 +683,45 @@ export const api = {
       headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify(body),
     }),
+  getDemoGroupPassport: () => req<GroupPassportPublic>('/api/group-passport/demo/latest'),
+  getGroupPassport: (passportToken: string) =>
+    req<GroupPassportPublic>(`/api/group-passport/${encodeURIComponent(passportToken)}`),
+  submitPassportParticipant: (
+    passportToken: string,
+    slotIndex: number,
+    body: {
+      name: string;
+      age: number | null;
+      weight_kg: number | null;
+      medical_flags: string[];
+      emergency_contact: string;
+      consent_given: boolean;
+    }
+  ) =>
+    req<GroupPassportPublic>(
+      `/api/group-passport/${encodeURIComponent(passportToken)}/participants/${slotIndex}`,
+      {
+        method: 'POST',
+        body: JSON.stringify(body),
+      }
+    ),
+  getRiverRoster: (token: string, slotId?: string) =>
+    req<{ total: number; participants: RiverRosterItem[] }>(
+      `/api/roster${slotId ? `?slot_id=${encodeURIComponent(slotId)}` : ''}`,
+      { headers: { Authorization: `Bearer ${token}` } }
+    ),
+  checkInParticipant: (token: string, participantId: string) =>
+    req<{ participant_id: string; check_in_status: string }>(
+      `/api/roster/${encodeURIComponent(participantId)}/check-in`,
+      { method: 'POST', headers: { Authorization: `Bearer ${token}` } }
+    ),
+  clearRosterReview: (token: string, participantId: string, note = '') =>
+    req<{ participant_id: string; eligibility_status: string }>(
+      `/api/roster/${encodeURIComponent(participantId)}/clear-review`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ note }),
+      }
+    ),
 };

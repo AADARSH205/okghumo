@@ -159,6 +159,15 @@ class MongoManager:
             IndexModel([("operator_id", ASCENDING), ("rule_id", ASCENDING)], unique=True),
             IndexModel([("operator_id", ASCENDING), ("status", ASCENDING), ("activity_scope", ASCENDING)]),
         ])
+        await db.group_passports.create_indexes([
+            IndexModel([("operator_id", ASCENDING), ("passport_token", ASCENDING)], unique=True),
+            IndexModel([("operator_id", ASCENDING), ("booking_id", ASCENDING)], unique=True),
+            IndexModel([("operator_id", ASCENDING), ("lead_id", ASCENDING)]),
+        ])
+        await db.passport_participants.create_indexes([
+            IndexModel([("operator_id", ASCENDING), ("participant_id", ASCENDING)], unique=True),
+            IndexModel([("operator_id", ASCENDING), ("booking_id", ASCENDING), ("slot_index", ASCENDING)], unique=True),
+        ])
 
 
 mongo = MongoManager()

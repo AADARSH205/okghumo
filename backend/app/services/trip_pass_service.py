@@ -325,6 +325,13 @@ class TripPassService:
 
         res = await run_transaction(_txn)
         pass_doc = await self.ensure_trip_pass(operator_id=op_id, booking_id=booking["booking_id"])
+        from app.services.group_passport_service import group_passport_service
+
+        await group_passport_service.sync_group_size(
+            operator_id=op_id,
+            booking_id=booking["booking_id"],
+            new_seats=new_seats,
+        )
         await timeline_service.record_event(
             operator_id=op_id,
             session_id=session_id or f"SYNC_{booking['booking_id']}",

@@ -370,6 +370,13 @@ class PromiseRuleService:
             return {"booking_id": booking_id, "seats": seats}
 
         res = await run_transaction(_txn)
+        from app.services.group_passport_service import group_passport_service
+
+        passport = await group_passport_service.ensure_group_passport(
+            operator_id=op_id,
+            booking_id=booking_id,
+            send_whatsapp=True,
+        )
         await triage_service.log_owner_action(
             operator_id=op_id,
             owner_username=owner_username,
@@ -377,7 +384,7 @@ class PromiseRuleService:
             target_id=hold_id,
             note=f"Converted hold {hold_id} into confirmed booking {booking_id}.",
         )
-        return {"hold_id": hold_id, "status": "CONFIRMED", **res}
+        return {"hold_id": hold_id, "status": "CONFIRMED", "passport_token": passport["passport_token"], **res}
 
     async def release_hold(self, *, operator_id: Optional[str], hold_id: str, owner_username: str) -> Dict[str, Any]:
         db = get_db()

@@ -4,7 +4,7 @@ import { LogoMark } from './TopographySvg';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildWhatsAppUrl, formatWhatsAppDisplay } from '../utils/whatsapp';
 
-export type AppView = 'customer' | 'owner' | 'trip-pass';
+export type AppView = 'customer' | 'owner' | 'trip-pass' | 'group-passport';
 
 export interface SiteHeaderProps {
   view: AppView;
@@ -345,6 +345,17 @@ export default function SiteHeader({
               }}
             >
               Trip Pass
+            </button>
+            <button
+              type="button"
+              className={view === 'group-passport' ? 'on' : undefined}
+              data-testid="nav-group-passport"
+              onClick={() => {
+                setMegaOpen(false);
+                onSwitchView('group-passport');
+              }}
+            >
+              Safety Passport
             </button>
           </nav>
 
