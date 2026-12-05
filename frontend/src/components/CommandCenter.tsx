@@ -398,78 +398,88 @@ export default function CommandCenter() {
 
   return (
     <div className="cmd-shell wrap space-y-6">
-      {/* Saturday DemoBar */}
-      <div className="panel flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <span className="eyebrow">Saturday DemoBar</span>
-          <span className="text-sm font-medium muted">
-            {state?.operator?.name || 'Ganga Rapids'}
-          </span>
-          <span className={riverPill.className} style={riverPill.style}>
-            <span className="dot pulse" aria-hidden="true" />
-            River: {riverStatus}
-          </span>
+      {/* Saturday Operations Bar */}
+      <div className="panel space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="eyebrow">Saturday Operations</span>
+            <span className="text-sm font-medium muted">
+              {state?.operator?.name || 'Ganga Rapids'}
+            </span>
+            <span className={riverPill.className} style={riverPill.style}>
+              <span className="dot pulse" aria-hidden="true" />
+              {riverStatus === 'OPEN' ? 'River Open · Safe to Launch' : riverStatus === 'WARNING_HOLD' ? 'Weather Hold' : 'Monsoon Closed'}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handlePlayDemoScenario}
+              disabled={demoRunning}
+              className="btn sm"
+              title="Runs a 5-step live sample day: holds, safety blocks & 3 PM trip rescue"
+            >
+              <Play className="w-3.5 h-3.5 text-[var(--sun)]" aria-hidden="true" />
+              {demoRunning ? 'Running Sample Day...' : 'Run Sample Day'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSimulateRain}
+              className="btn sun sm"
+              title="Toggle heavy rain warning to test weather holds"
+            >
+              <CloudRain className="w-3.5 h-3.5" aria-hidden="true" />
+              {riverStatus === 'OPEN' ? 'Test Rain Alert' : 'Clear Rain Alert'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handlePreviewCancel('SLOT_RAFT_1500')}
+              className="btn sm"
+              style={{ '--bg': 'var(--bad)', '--fg': '#fff' } as CSSProperties}
+              title="Preview cancelling the 3 PM rafting trip and moving guests"
+            >
+              <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+              Cancel 3 PM Trip
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="btn ghost sm"
+              title="Download today's bookings and enquiries as a spreadsheet"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              Download Report
+            </button>
+
+            <button
+              type="button"
+              onClick={handleReset}
+              className="btn ghost sm"
+              title="Restore sample bookings and seats to starting state"
+            >
+              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+              Reset Data
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                sessionStorage.removeItem('okghumo_owner_token');
+                setToken(null);
+              }}
+              className="btn ghost sm"
+            >
+              Sign Out
+            </button>
+          </div>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handlePlayDemoScenario}
-            disabled={demoRunning}
-            className="btn sm"
-          >
-            <Play className="w-3.5 h-3.5 text-[var(--sun)]" aria-hidden="true" />
-            {demoRunning ? 'Running Demo...' : 'Play Demo Scenario'}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSimulateRain}
-            className="btn sun sm"
-          >
-            <CloudRain className="w-3.5 h-3.5" aria-hidden="true" />
-            {riverStatus === 'OPEN' ? 'Simulate Heavy Rain' : 'Clear Weather'}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="btn ghost sm"
-          >
-            <Download className="w-3.5 h-3.5" aria-hidden="true" />
-            Export CSV
-          </button>
-
-          <button
-            type="button"
-            onClick={handleReset}
-            className="btn ghost sm"
-          >
-            <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-            Reset Demo
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handlePreviewCancel('SLOT_RAFT_1500')}
-            className="btn sm"
-            style={{ '--bg': 'var(--bad)', '--fg': '#fff' } as CSSProperties}
-          >
-            <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-            3 PM Cancel
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              sessionStorage.removeItem('okghumo_owner_token');
-              setToken(null);
-            }}
-            className="btn ghost sm"
-          >
-            Sign Out
-          </button>
-        </div>
+        <p className="text-xs muted">
+          See everything happening today in one place. Pick a tab below to call guests back, manage seats, check people in, or handle cancelled trips.
+        </p>
       </div>
 
       {livePing && (
@@ -497,13 +507,13 @@ export default function CommandCenter() {
       {state && (
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
           {[
-            { label: 'Total Enquiries', val: state.metrics.total_enquiries, color: 'var(--ink)' },
-            { label: 'Needs Owner Call', val: state.metrics.needs_owner_call, color: 'var(--bad)' },
-            { label: 'Auto-Handled', val: state.metrics.auto_handled, color: 'var(--ok)' },
-            { label: 'Safety Blocked', val: state.metrics.safety_blocked, color: 'var(--sun-ink)' },
-            { label: 'Active Holds', val: state.metrics.active_holds, color: 'var(--ink)' },
-            { label: 'Confirmed Bookings', val: state.metrics.confirmed_bookings, color: 'var(--ink)' },
-            { label: 'Seats Filled', val: `${state.metrics.seats_filled_pct}%`, color: 'var(--ink)' },
+            { label: 'People Who Asked', val: state.metrics.total_enquiries, color: 'var(--ink)' },
+            { label: 'Calls Needed', val: state.metrics.needs_owner_call, color: 'var(--bad)' },
+            { label: 'Handled by AI', val: state.metrics.auto_handled, color: 'var(--ok)' },
+            { label: 'Safety Stops', val: state.metrics.safety_blocked, color: 'var(--sun-ink)' },
+            { label: 'Seats Held (Temp)', val: state.metrics.active_holds, color: 'var(--ink)' },
+            { label: 'Confirmed Trips', val: state.metrics.confirmed_bookings, color: 'var(--ink)' },
+            { label: 'Seats Booked', val: `${state.metrics.seats_filled_pct}%`, color: 'var(--ink)' },
           ].map((m) => (
             <div
               key={m.label}
@@ -530,14 +540,14 @@ export default function CommandCenter() {
       <div className="tabs" role="tablist" aria-label="Command Center sections">
         {(
           [
-            { id: 'promises', label: `8 PM Promise Ledger (${promiseBoard?.summary.pending_callbacks ?? 0})` },
-            { id: 'operations', label: 'SlotTracker & Triage' },
-            { id: 'rescue', label: `Batch Rescue Ledger (${rescueLedger?.metrics.pending_cases_count ?? 0})` },
-            { id: 'roster', label: `River Safety Roster (${rosterItems.length})` },
-            { id: 'live_chat', label: `Live Support (${unreadChatsCount > 0 ? `${unreadChatsCount} new` : supportChats.length})` },
-            { id: 'gaps', label: `1-Tap Rule Teaching (${pendingGapsCount})` },
-            { id: 'claims', label: 'Claim Verifier' },
-            { id: 'calculator', label: 'Impact Calculator' },
+            { id: 'promises', label: `To-Do & Promises (${promiseBoard?.summary.pending_callbacks ?? 0})` },
+            { id: 'operations', label: 'Trips & Live Seats' },
+            { id: 'rescue', label: `Cancelled Trips (${rescueLedger?.metrics.pending_cases_count ?? 0})` },
+            { id: 'roster', label: `Guest Check-In (${rosterItems.length})` },
+            { id: 'live_chat', label: `Support Messages (${unreadChatsCount > 0 ? `${unreadChatsCount} new` : supportChats.length})` },
+            { id: 'gaps', label: `Teach AI Answers (${pendingGapsCount})` },
+            { id: 'claims', label: 'AI Fact Check' },
+            { id: 'calculator', label: 'Savings Calculator' },
           ] as const
         ).map((tab) => (
           <button
@@ -558,9 +568,9 @@ export default function CommandCenter() {
           <div className="panel space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h3 className="text-[22px] font-semibold">8 PM Promise &amp; Risk Board</h3>
+                <h3 className="text-[22px] font-semibold">Today&apos;s To-Do &amp; Promise Board</h3>
                 <p className="text-sm muted">
-                  Today&apos;s Promise Ledger — unresolved obligations, callbacks, holds &amp; safety alarms.
+                  Guests waiting for callbacks, temporary seat holds to confirm, and safety checks to review.
                 </p>
               </div>
               <div className="flex flex-wrap gap-1.5">
@@ -724,7 +734,7 @@ export default function CommandCenter() {
                             .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Confirm hold failed'))
                         }
                       >
-                        Confirm Hold
+                        Confirm Booking
                       </button>
                       <button
                         type="button"
@@ -740,7 +750,7 @@ export default function CommandCenter() {
                             .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Release hold failed'))
                         }
                       >
-                        Release Hold
+                        Free Up Seats
                       </button>
                       <a
                         href={buildWhatsAppUrl(`Hi ${h.customer_name}, checking on your ${h.current_group_size}-seat hold for ${h.batch_label}.`, h.phone)}
@@ -942,7 +952,7 @@ export default function CommandCenter() {
           <div className="lg:col-span-2 space-y-6">
             <div className="panel space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-[22px] font-semibold">SlotTracker</h3>
+                <h3 className="text-[22px] font-semibold">Today&apos;s Trips &amp; Live Seats</h3>
                 <span className="text-xs font-medium muted">Live 2s Polling · Backend Authoritative</span>
               </div>
 
@@ -1001,7 +1011,7 @@ export default function CommandCenter() {
                                 className="btn sun sm"
                                 data-testid={`rescue-cancel-${s.slot_id}`}
                               >
-                                Cancel Batch & Rescue
+                                Cancel Trip &amp; Move Guests
                               </button>
                               <button
                                 type="button"
@@ -1022,7 +1032,7 @@ export default function CommandCenter() {
             </div>
 
             <div className="panel space-y-4">
-              <h3 className="text-[22px] font-semibold">TriageFeed</h3>
+              <h3 className="text-[22px] font-semibold">Guests Needing Help</h3>
               <div className="space-y-3">
                 {state.triage_items.map((t) => (
                   <div
@@ -1116,7 +1126,7 @@ export default function CommandCenter() {
             <h3 className="text-[22px] font-semibold">Customer Detail</h3>
             {!selectedLead ? (
               <p className="text-sm muted">
-                Click any customer in the TriageFeed to inspect their profile, safety screenings, holds, bookings, and interaction timeline.
+                Click any guest under Guests Needing Help to see their booking, safety checks, and message history.
               </p>
             ) : (
               (() => {
@@ -1397,9 +1407,9 @@ export default function CommandCenter() {
       {activeTab === 'gaps' && state && (
         <div className="panel space-y-4" data-testid="rule-teaching-panel">
           <div>
-            <h3 className="text-[22px] font-semibold">1-Tap Rule Teaching — Approve &amp; Save as New Rule</h3>
+            <h3 className="text-[22px] font-semibold">Teach AI New Answers</h3>
             <p className="text-sm muted">
-              Uncertain customer questions from AI Receptionist &amp; WhatsApp. Approving saves a versioned verified rule used immediately by both channels.
+              Questions the AI wasn&apos;t sure about. Type the right answer and click Approve so both Web Chat and WhatsApp use it right away.
             </p>
           </div>
           {state.knowledge_gaps.map((g) => (
@@ -1545,7 +1555,7 @@ export default function CommandCenter() {
         <div className="panel space-y-4">
           <h3 className="text-[22px] font-semibold flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-[var(--sun)]" aria-hidden="true" />
-            Tool C — Historical Claim Verifier
+            AI Fact Check — Every Price &amp; Seat Verified
           </h3>
           <div className="space-y-3">
             {state.claim_evidence.map((c) => (
