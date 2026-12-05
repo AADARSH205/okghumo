@@ -677,7 +677,24 @@ export default function CustomerReceptionist({
                 <span className="pill">{bolnaCall.mode}</span>
               </div>
               {bolnaCall.error && (
-                <p className="mt-1" style={{ color: 'var(--bad)' }}>{bolnaCall.error}</p>
+                <div className="mt-1 space-y-1.5">
+                  <p style={{ color: 'var(--bad)' }}>{bolnaCall.error}</p>
+                  {/trial accounts|verified phone numbers/i.test(bolnaCall.error) && (
+                    <div className="p-2 rounded-lg border border-[var(--line)] space-y-1.5" style={{ background: 'var(--paper)' }}>
+                      <p className="text-[11px] text-[var(--ink-2)]">
+                        <strong>Bolna Trial Limit:</strong> Verify this phone number in your Bolna dashboard (or upgrade/add credits in Bolna) to place live outbound calls to any number.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => startSession(selectedCallerIdx, 'voice')}
+                        disabled={loading || !consentGiven}
+                        className="btn ghost sm"
+                      >
+                        Try Browser Voice Orb Instead
+                      </button>
+                    </div>
+                  )}
+                </div>
               )}
               {bolnaCall.call_id !== 'ERROR' && (
                 <button
