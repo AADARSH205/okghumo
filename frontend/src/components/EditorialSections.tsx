@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -221,6 +221,40 @@ export function EditorialShowcaseSections({
   businessNumber,
 }: EditorialShowcaseProps) {
   const [activeStop, setActiveStop] = useState(0);
+  const stopRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  useEffect(() => {
+    let rafId = 0;
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        const targetY = (window.innerHeight || 800) * 0.4;
+        let bestIdx = 0;
+        let bestDist = Infinity;
+        stopRefs.current.forEach((el, idx) => {
+          if (!el) return;
+          const rect = el.getBoundingClientRect();
+          if (rect.height === 0) return;
+          const center = rect.top + rect.height * 0.5;
+          const dist = Math.abs(center - targetY);
+          if (dist < bestDist) {
+            bestDist = dist;
+            bestIdx = idx;
+          }
+        });
+        if (bestDist < Infinity) {
+          setActiveStop(bestIdx);
+        }
+      });
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScroll);
+    };
+  }, []);
   const [openFaq, setOpenFaq] = useState<string | null>(SAFETY_FAQS[0].id);
   const [selectedDest, setSelectedDest] = useState<string>('All');
 
@@ -431,6 +465,9 @@ export function EditorialShowcaseSections({
               {RIVER_ROUTE_STOPS.map((stop, idx) => (
                 <button
                   key={stop.id}
+                  ref={(el) => {
+                    stopRefs.current[idx] = el;
+                  }}
                   type="button"
                   aria-pressed={activeStop === idx}
                   className={`rday${activeStop === idx ? ' on' : ''} w-full bg-transparent border-t-0 border-x-0 text-left`}
