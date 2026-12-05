@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   CheckCircle2,
   Clock,
@@ -8,6 +8,7 @@ import {
   Waves,
 } from 'lucide-react';
 import type { HealthReady } from '../api';
+import { useAnimatedMetric } from '../hooks/useMotionPrimitives';
 import {
   ACTIVITIES,
   BASE_SLOTS,
@@ -203,6 +204,17 @@ function PromiseIcon({ icon }: { icon: (typeof OKGHUMO_PROMISES)[number]['icon']
   }
 }
 
+function AnimatedStat({ value, label }: { value: string; label: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const shown = useAnimatedMetric(value, ref);
+  return (
+    <div ref={ref} className="stat">
+      <strong>{shown}</strong>
+      <span className="muted">{label}</span>
+    </div>
+  );
+}
+
 export function EditorialShowcaseSections({
   onSelectPrompt,
   onOpenOwner,
@@ -278,7 +290,7 @@ export function EditorialShowcaseSections({
             ))}
           </div>
 
-          <div className="flex flex-wrap gap-2 mt-10" data-reveal="">
+          <div className="dest-chips-scroll flex flex-wrap gap-2 mt-10" data-reveal="">
             <button
               type="button"
               aria-pressed={selectedDest === 'All'}
@@ -485,10 +497,7 @@ export function EditorialShowcaseSections({
         <div className="wrap">
           <div className="stats" data-reveal="">
             {KEY_METRICS.map((metric) => (
-              <div key={metric.value} className="stat">
-                <strong>{metric.value}</strong>
-                <span className="muted">{metric.label}</span>
-              </div>
+              <AnimatedStat key={metric.value} value={metric.value} label={metric.label} />
             ))}
           </div>
         </div>
@@ -628,11 +637,12 @@ export function EditorialShowcaseSections({
           </div>
 
           <div className="cal" data-reveal="">
-            {RIVER_CALENDAR_MONTHS.map((m) => (
+            {RIVER_CALENDAR_MONTHS.map((m, idx) => (
               <button
                 key={m.month}
                 type="button"
                 className={`cal-m${m.closed ? ' closed' : ''}`}
+                style={{ '--i': idx } as CSSProperties}
                 disabled={Boolean(m.closed)}
                 title={m.note}
                 onClick={() =>

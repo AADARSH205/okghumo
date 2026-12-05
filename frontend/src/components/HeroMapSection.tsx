@@ -57,7 +57,7 @@ export default function HeroMapSection({
         </div>
 
         <div className="hero-cards" aria-hidden="true">
-          {HERO_POSTCARDS.map((card) => (
+          {HERO_POSTCARDS.map((card, idx) => (
             <figure
               key={card.id}
               className="postcard"
@@ -66,6 +66,7 @@ export default function HeroMapSection({
                   left: card.left,
                   top: card.top,
                   '--r': card.rotate,
+                  transform: `translate3d(0, ${Math.round(progress * (idx % 2 === 0 ? -24 : 18))}px, 0) rotate(${card.rotate})`,
                 } as CSSProperties
               }
             >

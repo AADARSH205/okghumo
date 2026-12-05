@@ -1,13 +1,17 @@
-import { useEffect, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type RefObject } from 'react';
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+  );
+}
 
 export function useRevealObserver(depKey?: unknown) {
   useEffect(() => {
     const els = () => Array.from(document.querySelectorAll<HTMLElement>('[data-reveal]'));
-    const reduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-    if (typeof IntersectionObserver === 'undefined' || reduced) {
+    if (typeof IntersectionObserver === 'undefined' || prefersReducedMotion()) {
       els().forEach((el) => el.classList.add('in'));
       return;
     }
@@ -21,7 +25,7 @@ export function useRevealObserver(depKey?: unknown) {
           }
         }
       },
-      { threshold: 0.08 }
+      { threshold: 0.08, rootMargin: '0px 0px -4% 0px' }
     );
 
     const observeAll = () => {
@@ -45,7 +49,9 @@ export function useScrollProgress(ref: RefObject<HTMLElement | null>): number {
   const [progress, setProgress] = useState(0);
 
   useEffect(() => {
-    const update = () => {
+    let rafId = 0;
+    const compute = () => {
+      rafId = 0;
       const el = ref.current;
       if (!el) return;
       const rect = el.getBoundingClientRect();
@@ -56,17 +62,70 @@ export function useScrollProgress(ref: RefObject<HTMLElement | null>): number {
         return;
       }
       const next = Math.max(0, Math.min(1, -rect.top / denom));
-      setProgress(next);
+      setProgress((prev) => (Math.abs(prev - next) < 0.002 ? prev : next));
     };
 
-    update();
-    window.addEventListener('scroll', update, { passive: true });
-    window.addEventListener('resize', update, { passive: true });
+    const onScroll = () => {
+      if (!rafId) rafId = window.requestAnimationFrame(compute);
+    };
+
+    compute();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
     return () => {
-      window.removeEventListener('scroll', update);
-      window.removeEventListener('resize', update);
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
     };
   }, [ref]);
 
   return progress;
+}
+
+/** Smoothly counts up numeric prefix of metric values (e.g. "14,540+", "252", "10%") when scrolled into view. */
+export function useAnimatedMetric(displayValue: string, triggerRef: RefObject<HTMLElement | null>): string {
+  const [shown, setShown] = useState(displayValue);
+  const startedRef = useRef(false);
+
+  useEffect(() => {
+    const match = displayValue.match(/^([\d,]+)(.*)$/);
+    if (!match || displayValue.includes('×') || prefersReducedMotion() || typeof IntersectionObserver === 'undefined') {
+      setShown(displayValue);
+      return;
+    }
+
+    const target = Number(match[1].replace(/,/g, ''));
+    const suffix = match[2] || '';
+    const el = triggerRef.current;
+    if (!el || Number.isNaN(target)) return;
+
+    let rafId = 0;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting) || startedRef.current) return;
+        startedRef.current = true;
+        io.disconnect();
+
+        const duration = 900;
+        const start = performance.now();
+        const step = (now: number) => {
+          const t = Math.min(1, (now - start) / duration);
+          const eased = 1 - Math.pow(1 - t, 3);
+          const current = Math.round(target * eased);
+          setShown(`${current.toLocaleString('en-IN')}${suffix}`);
+          if (t < 1) rafId = window.requestAnimationFrame(step);
+        };
+        rafId = window.requestAnimationFrame(step);
+      },
+      { threshold: 0.25 }
+    );
+
+    io.observe(el);
+    return () => {
+      io.disconnect();
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [displayValue, triggerRef]);
+
+  return shown;
 }

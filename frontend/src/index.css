@@ -977,6 +977,24 @@
     fill: none;
     stroke: var(--sun);
     stroke-width: 1.4px;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: pinPulse 2.8s var(--ease) infinite;
+  }
+
+  @keyframes pinPulse {
+    0% {
+      transform: scale(0.85);
+      opacity: 0.9;
+    }
+    70% {
+      transform: scale(1.65);
+      opacity: 0;
+    }
+    100% {
+      transform: scale(1.65);
+      opacity: 0;
+    }
   }
 
   .map-label {
@@ -1901,7 +1919,14 @@
     border-radius: 12px;
     width: 100%;
     display: block;
-    transition: transform 0.6s var(--ease);
+    transform: scaleY(0);
+    transition: transform 0.75s var(--ease);
+    transition-delay: calc(var(--i, 0) * 35ms);
+  }
+
+  .cal.in .cal-m .bar i,
+  .no-js .cal .cal-m .bar i {
+    transform: scaleY(1);
   }
 
   .cal-m.closed .bar i {
@@ -2578,6 +2603,148 @@
     transform: none;
   }
 
+  /* Staggered grid & board children */
+  .board[data-reveal] .board-row,
+  .mosaic[data-reveal] > *,
+  .grid[data-reveal] > * {
+    opacity: 0;
+    transform: translateY(18px);
+    transition: opacity 0.65s var(--ease), transform 0.65s var(--ease);
+  }
+
+  .board[data-reveal].in .board-row,
+  .mosaic[data-reveal].in > *,
+  .grid[data-reveal].in > * {
+    opacity: 1;
+    transform: none;
+  }
+
+  .board[data-reveal].in .board-row:nth-child(1),
+  .mosaic[data-reveal].in > :nth-child(1),
+  .grid[data-reveal].in > :nth-child(1) { transition-delay: 40ms; }
+  .board[data-reveal].in .board-row:nth-child(2),
+  .mosaic[data-reveal].in > :nth-child(2),
+  .grid[data-reveal].in > :nth-child(2) { transition-delay: 80ms; }
+  .board[data-reveal].in .board-row:nth-child(3),
+  .mosaic[data-reveal].in > :nth-child(3),
+  .grid[data-reveal].in > :nth-child(3) { transition-delay: 120ms; }
+  .board[data-reveal].in .board-row:nth-child(4),
+  .mosaic[data-reveal].in > :nth-child(4),
+  .grid[data-reveal].in > :nth-child(4) { transition-delay: 160ms; }
+  .board[data-reveal].in .board-row:nth-child(5),
+  .mosaic[data-reveal].in > :nth-child(5),
+  .grid[data-reveal].in > :nth-child(5) { transition-delay: 200ms; }
+  .board[data-reveal].in .board-row:nth-child(6),
+  .mosaic[data-reveal].in > :nth-child(6),
+  .grid[data-reveal].in > :nth-child(6) { transition-delay: 240ms; }
+  .board[data-reveal].in .board-row:nth-child(n+7),
+  .mosaic[data-reveal].in > :nth-child(n+7),
+  .grid[data-reveal].in > :nth-child(n+7) { transition-delay: 280ms; }
+
+  /* Mobile-first touch & viewport polish */
+  .hscroll-track,
+  .cards-rail {
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x pan-y;
+  }
+
+  @media (max-width: 760px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
+
+    .chip,
+    .btn.sm,
+    .icon-btn {
+      min-height: 44px;
+    }
+
+    .hero {
+      min-height: 88svh;
+    }
+
+    .hero-pin {
+      min-height: 88svh;
+      height: auto;
+    }
+
+    .hero-copy {
+      padding-top: 28svh;
+      padding-bottom: 36px;
+    }
+
+    .hero-actions {
+      width: 100%;
+    }
+
+    .hero-actions .btn {
+      flex: 1 1 auto;
+    }
+
+    .dest-chips-scroll {
+      flex-wrap: nowrap !important;
+      overflow-x: auto;
+      padding-bottom: 8px;
+      scroll-snap-type: x mandatory;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+
+    .dest-chips-scroll::-webkit-scrollbar {
+      display: none;
+    }
+
+    .dest-chips-scroll .chip {
+      flex: none;
+      scroll-snap-align: start;
+    }
+
+    .board-row {
+      padding: 16px 8px;
+    }
+
+    .board-row:hover {
+      padding-left: 8px;
+      padding-right: 8px;
+    }
+  }
+
+  @media (max-width: 520px) {
+    .chat-widget-dock {
+      left: 12px;
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .wa-dock {
+      right: 12px;
+      bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    }
+
+    .chat-widget-fab,
+    .wa-fab {
+      padding: 6px 12px 6px 6px;
+      gap: 7px;
+      min-height: 46px;
+    }
+
+    .chat-widget-fab .wa-fab-label,
+    .wa-fab .wa-fab-label {
+      font-size: 12.5px;
+    }
+
+    .chat-widget-panel,
+    .wa-card {
+      width: calc(100vw - 24px);
+      max-height: 76dvh;
+    }
+
+    .ftr {
+      padding-bottom: 88px;
+    }
+  }
+
   /* Floating WhatsApp Base Camp Dock */
   .wa-dock {
     position: fixed;
@@ -2941,9 +3108,20 @@
     animation-iteration-count: 1 !important;
   }
 
-  [data-reveal] {
+  [data-reveal],
+  .board[data-reveal] .board-row,
+  .mosaic[data-reveal] > *,
+  .grid[data-reveal] > * {
     opacity: 1;
     transform: none;
+  }
+
+  .cal-m .bar i {
+    transform: scaleY(1);
+  }
+
+  .pin-ring {
+    animation: none;
   }
 
   .ticker-track {
