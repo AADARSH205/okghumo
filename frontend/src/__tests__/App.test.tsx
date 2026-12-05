@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import App from '../App';
 import ImpactCalculator from '../components/ImpactCalculator';
@@ -38,6 +38,7 @@ beforeEach(() => {
 describe('OkGhumo Frontend', () => {
   it('renders Customer AI Receptionist and switches to Saturday Command Center login', async () => {
     render(<App />);
+    await act(async () => {});
     expect(screen.getByText('OkGhumo AI Receptionist')).toBeInTheDocument();
     expect(screen.getByText('Demo Caller Simulator')).toBeInTheDocument();
 
@@ -57,6 +58,7 @@ describe('OkGhumo Frontend', () => {
   it('opens the live chat widget and answers a bungee weight question via the grounded fallback', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))));
     render(<App />);
+    await act(async () => {});
     fireEvent.click(screen.getByTestId('live-chat-fab'));
     expect(screen.getByTestId('live-chat-panel')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText(/Message AI & Support Concierge/i), {
@@ -66,8 +68,9 @@ describe('OkGhumo Frontend', () => {
     expect(await screen.findByText(/BLOCKED/)).toBeInTheDocument();
   });
 
-  it('renders single bottom-right AI Concierge with WhatsApp inside, click-to-WhatsApp links, and receptionist WhatsApp channel', () => {
+  it('renders single bottom-right AI Concierge with WhatsApp inside, click-to-WhatsApp links, and receptionist WhatsApp channel', async () => {
     render(<App />);
+    await act(async () => {});
 
     // Only one floating chatbot widget exists (no separate WhatsApp floating widget)
     expect(screen.getByTestId('live-chat-widget')).toHaveClass('chat-widget-dock');
@@ -123,8 +126,9 @@ describe('OkGhumo Frontend', () => {
     expect(screen.getByText(/Live WhatsApp Webhook Simulator/i)).toBeInTheDocument();
   });
 
-  it('supports accessible FAQ accordion and river route waypoint selection', () => {
+  it('supports accessible FAQ accordion and river route waypoint selection', async () => {
     render(<App />);
+    await act(async () => {});
     const firstFaq = screen.getByRole('button', {
       name: /Which destinations and exact prices are available on the platform\?/i,
     });
@@ -136,5 +140,77 @@ describe('OkGhumo Frontend', () => {
     expect(stop2).toHaveAttribute('aria-pressed', 'false');
     fireEvent.click(stop2);
     expect(stop2).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps closed mobile drawer unfocusable and supports dialog semantics when opened', async () => {
+    render(<App />);
+    await act(async () => {});
+
+    const mobileDrawer = screen.getByTestId('mobile-menu');
+    expect(mobileDrawer).toHaveAttribute('aria-hidden', 'true');
+    const focusableWhenClosed = Array.from(
+      mobileDrawer.querySelectorAll<HTMLElement>('a[href], button:not([disabled])')
+    ).filter((el) => el.tabIndex !== -1);
+    expect(focusableWhenClosed).toHaveLength(0);
+
+    fireEvent.click(screen.getByTestId('menu-open'));
+    expect(mobileDrawer).toHaveAttribute('aria-hidden', 'false');
+    expect(mobileDrawer).toHaveAttribute('role', 'dialog');
+    expect(mobileDrawer).toHaveAttribute('aria-modal', 'true');
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(mobileDrawer).toHaveAttribute('aria-hidden', 'true');
+  });
+
+  it('falls back cleanly without duplicate user messages or empty bubbles when stream fails', async () => {
+    const fetchMock = vi.fn((input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes('/api/support_chat/init')) {
+        return Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({
+              id: 'chat_1',
+              chat_token: 'tok_1',
+              customer_name: 'Website Explorer',
+              status: 'open',
+              messages: [],
+              created_at: new Date().toISOString(),
+              updated_at: new Date().toISOString(),
+            }),
+        });
+      }
+      if (url.includes('/messages')) {
+        return Promise.reject(new Error('stream unavailable'));
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve({
+            status: 'ready',
+            backend: { status: 'ok', mode: 'SIMULATED' },
+            database: { status: 'ok', replica_set: true },
+            whatsapp: { configured: false, provider: 'SIMULATED', mode: 'SIMULATED', business_number: '+918511838237' },
+            consent_prompts: { hinglish: 'hi', english: 'en' },
+          }),
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<App />);
+    await act(async () => {});
+
+    fireEvent.click(screen.getByTestId('live-chat-fab'));
+    const textarea = screen.getByLabelText(/Message AI & Support Concierge/i);
+    fireEvent.change(textarea, {
+      target: { value: 'Can I book 83m bungee? My weight is 38 kg.' },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('live-chat-send'));
+    });
+
+    const userMatches = screen.getAllByText('Can I book 83m bungee? My weight is 38 kg.');
+    expect(userMatches).toHaveLength(1);
+    expect(screen.getByText(/BLOCKED/)).toBeInTheDocument();
   });
 });

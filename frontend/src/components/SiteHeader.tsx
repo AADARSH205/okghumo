@@ -138,6 +138,7 @@ export default function SiteHeader({
 
   const lastScrollY = useRef(0);
   const closeTimer = useRef<number | undefined>(undefined);
+  const mobileDrawerRef = useRef<HTMLDivElement | null>(null);
   const mobileCloseBtnRef = useRef<HTMLButtonElement | null>(null);
   const mobileOpenBtnRef = useRef<HTMLButtonElement | null>(null);
   const wasMobileOpenRef = useRef(false);
@@ -189,11 +190,29 @@ export default function SiteHeader({
       if (event.key === 'Escape') {
         setMegaOpen(false);
         setMobileOpen(false);
+        return;
+      }
+      if (event.key === 'Tab' && mobileOpen && mobileDrawerRef.current) {
+        const focusable = Array.from(
+          mobileDrawerRef.current.querySelectorAll<HTMLElement>(
+            'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => el.tabIndex !== -1);
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [mobileOpen]);
 
   useEffect(() => {
     return () => {
@@ -466,6 +485,7 @@ export default function SiteHeader({
       </header>
 
       <div
+        ref={mobileDrawerRef}
         className={`mnav${mobileOpen ? ' open' : ''}`}
         data-testid="mobile-menu"
         role={mobileOpen ? 'dialog' : undefined}
@@ -557,7 +577,7 @@ export default function SiteHeader({
 
         <p style={{ marginTop: 24, opacity: 0.8, fontSize: 14 }}>
           Booking desk:{' '}
-          <a href="tel:+918511838237" className="link-u">
+          <a href="tel:+918511838237" className="link-u" tabIndex={mobileOpen ? 0 : -1}>
             +91 85118 38237
           </a>
           {' · '}
@@ -569,6 +589,7 @@ export default function SiteHeader({
             target="_blank"
             rel="noopener noreferrer"
             className="link-u"
+            tabIndex={mobileOpen ? 0 : -1}
           >
             WhatsApp {formatWhatsAppDisplay(businessNumber)}
           </a>

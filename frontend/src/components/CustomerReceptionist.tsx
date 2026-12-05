@@ -463,7 +463,7 @@ export default function CustomerReceptionist({
             <div className="note warn w-full flex flex-wrap items-center justify-between gap-2 !py-2 !px-3.5 text-xs font-semibold">
               <span className="flex items-center gap-2">
                 <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                Temporary Hold: {String(activeHold.hold_id)} ({String(activeHold.seats)} seats — Not Confirmed)
+                Temporary Hold: {String(activeHold.hold_id)} ({String(activeHold.seats)} seats, Not Confirmed)
               </span>
               <a
                 href={buildWhatsAppUrl(

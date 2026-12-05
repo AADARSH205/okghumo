@@ -265,14 +265,19 @@ export default function LiveChatWidget({
       setVoiceStatus(null);
       const clientMsgId = `wgt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
+      let optimisticAdded = false;
+      let userMsgId = '';
+      let streamMsgId = '';
+
       if (onlineBackend && chatId && chatToken) {
         try {
-          const userMsgId = `u_${clientMsgId}`;
-          const streamMsgId = `s_${clientMsgId}`;
+          userMsgId = `u_${clientMsgId}`;
+          streamMsgId = `s_${clientMsgId}`;
           const nowIso = new Date().toISOString();
           seenIdsRef.current.add(userMsgId);
           seenIdsRef.current.add(streamMsgId);
           if (!overrideText) setInput('');
+          optimisticAdded = true;
 
           setMessages((prev) => [
             ...prev,
@@ -303,7 +308,20 @@ export default function LiveChatWidget({
               buffer = lines.pop() ?? '';
               for (const line of lines) {
                 if (!line.startsWith('data: ')) continue;
-                const payload = JSON.parse(line.slice(6));
+                let payload: {
+                  type?: string;
+                  text?: string;
+                  result?: {
+                    reply?: string;
+                    tools_used?: string[];
+                    action_result?: { hold?: Record<string, unknown> };
+                  };
+                };
+                try {
+                  payload = JSON.parse(line.slice(6));
+                } catch {
+                  continue;
+                }
                 if (payload.type === 'chunk' && payload.text) {
                   accumulated += payload.text;
                   setMessages((prev) =>
@@ -318,7 +336,7 @@ export default function LiveChatWidget({
                         ? {
                             ...m,
                             content: finalText,
-                            tools_used: payload.result.tools_used || [],
+                            tools_used: payload.result?.tools_used || [],
                             hold_info: hold || null,
                           }
                         : m
@@ -358,23 +376,16 @@ export default function LiveChatWidget({
             setSending(false);
             return;
           }
-          // Fall through seamlessly to grounded client-side concierge if backend unreachable
+          // Fall through to grounded client-side concierge if backend unreachable
         }
       }
 
       // Grounded client-side concierge execution
       if (!overrideText) setInput('');
       const nowIso = new Date().toISOString();
-      const userMsg: SupportMessageItem = {
-        id: `u_${clientMsgId}`,
-        content,
-        sender_type: 'user',
-        read_at: nowIso,
-        created_at: nowIso,
-      };
       const botEval = evaluateOfflineConcierge(content);
       const botMsg: SupportMessageItem = {
-        id: `b_${clientMsgId}`,
+        id: optimisticAdded ? streamMsgId : `b_${clientMsgId}`,
         content: botEval.reply,
         sender_type: 'assistant',
         tools_used: botEval.toolsUsed,
@@ -382,9 +393,20 @@ export default function LiveChatWidget({
         read_at: isOpen ? nowIso : null,
         created_at: nowIso,
       };
-      seenIdsRef.current.add(userMsg.id);
-      seenIdsRef.current.add(botMsg.id);
-      setMessages((prev) => [...prev, userMsg, botMsg]);
+      if (optimisticAdded) {
+        setMessages((prev) => prev.map((m) => (m.id === streamMsgId ? botMsg : m)));
+      } else {
+        const userMsg: SupportMessageItem = {
+          id: `u_${clientMsgId}`,
+          content,
+          sender_type: 'user',
+          read_at: nowIso,
+          created_at: nowIso,
+        };
+        seenIdsRef.current.add(userMsg.id);
+        seenIdsRef.current.add(botMsg.id);
+        setMessages((prev) => [...prev, userMsg, botMsg]);
+      }
       if (botEval.holdInfo) {
         onHoldUpdate?.({
           slotId: botEval.holdInfo.slot_id,
@@ -466,7 +488,7 @@ export default function LiveChatWidget({
   }, [listening, handleSend, stopSpeaking]);
 
   return (
-    <div className="chat-widget-dock" data-testid="live-chat-widget">
+    <aside className="chat-widget-dock" data-testid="live-chat-widget" aria-label="AI Concierge">
       {isOpen && (
         <div
           id="live-chat-panel"
@@ -543,8 +565,8 @@ export default function LiveChatWidget({
                 className="flex-1 py-1 px-2.5 rounded-full text-xs font-medium cursor-pointer transition-colors"
                 style={
                   activeTab === 'chat'
-                    ? { background: 'var(--sun)', color: '#fff' }
-                    : { background: 'rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.85)' }
+                    ? { background: 'var(--sun-ink)', color: '#fff' }
+                    : { background: 'rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.9)' }
                 }
               >
                 Web Chat{activeTab === 'whatsapp' && unreadCount > 0 ? ` (${unreadCount})` : ''}
@@ -836,6 +858,6 @@ export default function LiveChatWidget({
           <span className="wa-fab-dot" aria-hidden="true" />
         )}
       </button>
-    </div>
+    </aside>
   );
 }

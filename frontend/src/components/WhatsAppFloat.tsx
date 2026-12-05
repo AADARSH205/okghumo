@@ -32,7 +32,7 @@ export const WA_QUICK_ACTIONS = [
   },
   {
     label: 'Resize Group (6 → 9 Seats)',
-    prompt: 'Hi OkGhumo! Our group grew—can we resize our rafting hold from 6 to 9 seats?',
+    prompt: 'Hi OkGhumo! Our group grew, can we resize our rafting hold from 6 to 9 seats?',
   },
   {
     label: 'Tapovan Reporting Pin & Gear FAQ',
@@ -85,7 +85,7 @@ export default function WhatsAppFloat({
           <div className="wa-card-body">
             <div className="wa-bubble">
               Namaste! Tapovan river desk is online ({openSeatsCount} weekend seats open). Lock a
-              15-minute provisional hold or ask safety questions directly on WhatsApp—zero spam calls.
+              15-minute provisional hold or ask safety questions directly on WhatsApp, with zero spam calls.
             </div>
 
             <div className="space-y-1.5 mt-3">

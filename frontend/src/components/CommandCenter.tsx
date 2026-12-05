@@ -217,26 +217,39 @@ export default function CommandCenter() {
 
   const handleSimulateRain = async () => {
     if (!token) return;
-    const nextStatus = state?.operator?.river_status === 'OPEN' ? 'WARNING_HOLD' : 'OPEN';
-    await api.toggleWeather(token, nextStatus);
-    await fetchState();
-    if (nextStatus === 'WARNING_HOLD') {
-      await handlePreviewCancel('SLOT_RAFT_1500');
+    setErrorMsg(null);
+    try {
+      const nextStatus = state?.operator?.river_status === 'OPEN' ? 'WARNING_HOLD' : 'OPEN';
+      await api.toggleWeather(token, nextStatus);
+      await fetchState();
+      if (nextStatus === 'WARNING_HOLD') {
+        await handlePreviewCancel('SLOT_RAFT_1500');
+      }
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : 'Weather toggle failed');
     }
   };
 
   const handleExportCsv = async () => {
     if (!token) return;
-    const res = await fetch(`${API_BASE}/api/dashboard/export-csv`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'okghumo_daily_report.csv';
-    a.click();
-    URL.revokeObjectURL(url);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`${API_BASE}/api/dashboard/export-csv`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        throw new Error(`Export failed (${res.status})`);
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'okghumo_daily_report.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e) {
+      setErrorMsg(e instanceof Error ? e.message : 'CSV export failed');
+    }
   };
 
   const handlePlayDemoScenario = async () => {
@@ -1073,7 +1086,10 @@ export default function CommandCenter() {
                     onClick={() =>
                       token &&
                       gapDrafts[g.gap_id]?.trim() &&
-                      api.approveGap(token, g.gap_id, gapDrafts[g.gap_id]).then(fetchState)
+                      api
+                        .approveGap(token, g.gap_id, gapDrafts[g.gap_id])
+                        .then(fetchState)
+                        .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Gap approval failed'))
                     }
                     className="btn sun sm"
                   >
