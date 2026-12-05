@@ -138,6 +138,9 @@ export default function SiteHeader({
 
   const lastScrollY = useRef(0);
   const closeTimer = useRef<number | undefined>(undefined);
+  const mobileCloseBtnRef = useRef<HTMLButtonElement | null>(null);
+  const mobileOpenBtnRef = useRef<HTMLButtonElement | null>(null);
+  const wasMobileOpenRef = useRef(false);
 
   useEffect(() => {
     const onScroll = () => {
@@ -169,6 +172,13 @@ export default function SiteHeader({
 
   useEffect(() => {
     document.documentElement.style.overflow = mobileOpen ? 'hidden' : '';
+    if (mobileOpen) {
+      wasMobileOpenRef.current = true;
+      window.setTimeout(() => mobileCloseBtnRef.current?.focus(), 0);
+    } else if (wasMobileOpenRef.current) {
+      wasMobileOpenRef.current = false;
+      mobileOpenBtnRef.current?.focus();
+    }
     return () => {
       document.documentElement.style.overflow = '';
     };
@@ -370,6 +380,7 @@ export default function SiteHeader({
             </button>
 
             <button
+              ref={mobileOpenBtnRef}
               type="button"
               className="icon-btn burger"
               data-testid="menu-open"
@@ -457,20 +468,25 @@ export default function SiteHeader({
       <div
         className={`mnav${mobileOpen ? ' open' : ''}`}
         data-testid="mobile-menu"
+        role={mobileOpen ? 'dialog' : undefined}
+        aria-modal={mobileOpen ? true : undefined}
+        aria-label="Mobile navigation"
         aria-hidden={!mobileOpen}
       >
         <div className="mnav-top">
-          <a href="#top" className="logo" onClick={handleLogoClick}>
+          <a href="#top" className="logo" tabIndex={mobileOpen ? 0 : -1} onClick={handleLogoClick}>
             <LogoMark size={30} />
             <span>
               Ok<span className="serif">Ghumo</span>
             </span>
           </a>
           <button
+            ref={mobileCloseBtnRef}
             type="button"
             className="icon-btn"
             data-testid="menu-close"
             aria-label="Close menu"
+            tabIndex={mobileOpen ? 0 : -1}
             onClick={() => setMobileOpen(false)}
           >
             <svg

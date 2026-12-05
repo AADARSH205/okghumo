@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -56,6 +56,11 @@ export default function CommandCenter() {
   const [showArchivedChats, setShowArchivedChats] = useState(false);
   const [activeSupportChat, setActiveSupportChat] = useState<SupportChatState | null>(null);
   const [adminReplyInput, setAdminReplyInput] = useState('');
+  const activeSupportChatIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    activeSupportChatIdRef.current = activeSupportChat?.id ?? null;
+  }, [activeSupportChat?.id]);
 
   const fetchState = useCallback(async () => {
     if (!token) return;
@@ -96,8 +101,8 @@ export default function CommandCenter() {
               `New Live Chat from ${msg.payload.customer_name}: "${String(msg.payload.message?.content || '').slice(0, 60)}"`
             );
             fetchState();
-            if (activeSupportChat && msg.payload.chat_id === activeSupportChat.id) {
-              api.adminGetChat(token, activeSupportChat.id).then(setActiveSupportChat).catch(() => {});
+            if (activeSupportChatIdRef.current && msg.payload.chat_id === activeSupportChatIdRef.current) {
+              api.adminGetChat(token, activeSupportChatIdRef.current).then(setActiveSupportChat).catch(() => {});
             }
           }
         } catch {

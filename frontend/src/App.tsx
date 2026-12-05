@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { api, HealthReady } from './api';
-import CommandCenter from './components/CommandCenter';
 import CustomerReceptionist, { type HoldUpdatePayload } from './components/CustomerReceptionist';
 import {
   DepartureTicker,
@@ -13,6 +12,8 @@ import SiteHeader, { type AppView } from './components/SiteHeader';
 import LiveChatWidget from './components/LiveChatWidget';
 import { BASE_SLOTS } from './data/okghumoEditorial';
 import { useRevealObserver } from './hooks/useMotionPrimitives';
+
+const CommandCenter = lazy(() => import('./components/CommandCenter'));
 
 export default function App() {
   const [view, setView] = useState<AppView>('customer');
@@ -81,6 +82,9 @@ export default function App() {
 
   return (
     <div id="top" className="wl">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
       <SiteHeader
         view={view}
         onSwitchView={setView}
@@ -89,7 +93,7 @@ export default function App() {
         businessNumber={businessNumber}
       />
 
-      <main>
+      <main id="main-content" tabIndex={-1}>
         {view === 'customer' ? (
           <>
             <HeroMapSection
@@ -116,7 +120,7 @@ export default function App() {
                   </div>
                   <div className="side">
                     <p>
-                      Test synthetic callers or ask directly via Web Chat, Voice, or WhatsApp—every
+                      Test synthetic callers or ask directly via Web Chat, Voice, or WhatsApp. Every
                       seat hold and safety gate runs against the authoritative backend.
                     </p>
                   </div>
@@ -135,7 +139,17 @@ export default function App() {
             />
           </>
         ) : (
-          <CommandCenter />
+          <Suspense
+            fallback={
+              <div className="wrap cmd-shell">
+                <div className="panel" role="status" aria-live="polite">
+                  Loading Saturday Command Center…
+                </div>
+              </div>
+            }
+          >
+            <CommandCenter />
+          </Suspense>
         )}
       </main>
 

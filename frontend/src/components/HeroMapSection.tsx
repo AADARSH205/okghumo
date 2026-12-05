@@ -70,7 +70,7 @@ export default function HeroMapSection({
                 } as CSSProperties
               }
             >
-              <img src={card.image} alt="" />
+              <img src={card.image} alt="" decoding="async" />
               <span>{card.caption}</span>
             </figure>
           ))}
@@ -104,7 +104,7 @@ export default function HeroMapSection({
           <div className="hero-row">
             <p>
               Hand-picked adventures across Rishikesh, Mussoorie, Jaipur, Tehri, Jim Corbett, Goa,
-              Manali, Mount Abu &amp; Bir Billing—pay only 10% to book or lock a live 15-minute hold.
+              Manali, Mount Abu, and Bir Billing. Pay 10% to book or lock a live 15-minute hold.
             </p>
             <div className="hero-actions">
               <button type="button" className="btn sun" onClick={onAskReceptionist}>

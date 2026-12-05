@@ -36,13 +36,16 @@ beforeEach(() => {
 });
 
 describe('OkGhumo Frontend', () => {
-  it('renders Customer AI Receptionist and switches to Saturday Command Center login', () => {
+  it('renders Customer AI Receptionist and switches to Saturday Command Center login', async () => {
     render(<App />);
     expect(screen.getByText('OkGhumo AI Receptionist')).toBeInTheDocument();
     expect(screen.getByText('Demo Caller Simulator')).toBeInTheDocument();
 
+    const skipLink = screen.getByRole('link', { name: /Skip to main content/i });
+    expect(skipLink).toHaveAttribute('href', '#main-content');
+
     fireEvent.click(screen.getByText('Saturday Command Center'));
-    expect(screen.getByText('Owner Command Center Login')).toBeInTheDocument();
+    expect(await screen.findByText('Owner Command Center Login')).toBeInTheDocument();
   });
 
   it('renders ImpactCalculator with exact disclaimer and live recalculation', () => {
@@ -73,8 +76,14 @@ describe('OkGhumo Frontend', () => {
 
     // Open the single AI Concierge and switch to WhatsApp inside it
     const fab = screen.getByTestId('live-chat-fab');
+    expect(fab).toHaveAttribute('aria-expanded', 'false');
+    expect(fab).toHaveAttribute('aria-controls', 'live-chat-panel');
     fireEvent.click(fab);
-    expect(screen.getByTestId('live-chat-panel')).toBeInTheDocument();
+    const panel = screen.getByTestId('live-chat-panel');
+    expect(panel).toBeInTheDocument();
+    expect(panel).toHaveAttribute('aria-modal', 'true');
+    expect(fab).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('log', { name: /Conversation messages/i })).toBeInTheDocument();
 
     const waTab = screen.getByTestId('concierge-tab-whatsapp');
     fireEvent.click(waTab);
@@ -112,5 +121,20 @@ describe('OkGhumo Frontend', () => {
     const waToggle = screen.getByTestId('toggle-whatsapp-channel');
     fireEvent.click(waToggle);
     expect(screen.getByText(/Live WhatsApp Webhook Simulator/i)).toBeInTheDocument();
+  });
+
+  it('supports accessible FAQ accordion and river route waypoint selection', () => {
+    render(<App />);
+    const firstFaq = screen.getByRole('button', {
+      name: /Which destinations and exact prices are available on the platform\?/i,
+    });
+    expect(firstFaq).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(firstFaq);
+    expect(firstFaq).toHaveAttribute('aria-expanded', 'false');
+
+    const stop2 = screen.getByRole('button', { name: /Shivpuri Put-In & 117m Bungee Hub/i });
+    expect(stop2).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(stop2);
+    expect(stop2).toHaveAttribute('aria-pressed', 'true');
   });
 });

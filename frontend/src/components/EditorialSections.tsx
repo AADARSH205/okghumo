@@ -111,7 +111,7 @@ export function DeparturesBoardSection({
                 </div>
 
                 <div className="board-title">
-                  <img src={slot.image} alt={slot.activityName} loading="lazy" />
+                  <img src={slot.image} alt={slot.activityName} loading="lazy" decoding="async" />
                   <div>
                     <h3>{slot.activityName}</h3>
                     <small>
@@ -263,7 +263,7 @@ export function EditorialShowcaseSections({
             <div className="side">
               <p>
                 Explore Rishikesh (160), Mussoorie (34), Jaipur (32), Tehri (12), Jim Corbett (6),
-                Goa (3), Manali (2), Mount Abu (2) &amp; Bir Billing—pay only 10% to reserve.
+                Goa (3), Manali (2), Mount Abu (2), and Bir Billing. Pay 10% to reserve.
               </p>
             </div>
           </div>
@@ -276,7 +276,7 @@ export function EditorialShowcaseSections({
                 className="dcard"
                 onClick={() => onSelectPrompt(zone.prompt)}
               >
-                <img src={zone.image} alt={zone.title} loading="lazy" />
+                <img src={zone.image} alt={zone.title} loading="lazy" decoding="async" />
                 <span className="dcard-cap">
                   <span>
                     <h3>{zone.title}</h3>
@@ -322,7 +322,7 @@ export function EditorialShowcaseSections({
             {filteredActivities.map((act) => (
               <article key={act.activity_id} className="pcard">
                 <div className="pcard-img">
-                  <img src={act.image} alt={act.name} loading="lazy" />
+                  <img src={act.image} alt={act.name} loading="lazy" decoding="async" />
                   <div className="pcard-tags">
                     <span className="pill">{act.grade}</span>
                     <span className="pill glacier">{act.groupRule}</span>
@@ -432,6 +432,7 @@ export function EditorialShowcaseSections({
                 <button
                   key={stop.id}
                   type="button"
+                  aria-pressed={activeStop === idx}
                   className={`rday${activeStop === idx ? ' on' : ''} w-full bg-transparent border-t-0 border-x-0 text-left`}
                   onClick={() => setActiveStop(idx)}
                   onMouseEnter={() => setActiveStop(idx)}
@@ -481,7 +482,7 @@ export function EditorialShowcaseSections({
           <div className="hscroll-track">
             {TRIP_STYLES.map((styleCard) => (
               <article key={styleCard.id} className="style-card">
-                <img src={styleCard.image} alt={styleCard.title} loading="lazy" />
+                <img src={styleCard.image} alt={styleCard.title} loading="lazy" decoding="async" />
                 <span className="n">{styleCard.tag}</span>
                 <div className="lbl">
                   <h3>{styleCard.title}</h3>
@@ -545,7 +546,7 @@ export function EditorialShowcaseSections({
             </div>
             <div className="side">
               <p>
-                Every seeded persona in the simulator maps to a real Saturday camp edge case—group
+                Every seeded persona in the simulator maps to a real Saturday camp edge case: group
                 resizing, weight limits, medical escalation, and DNC recovery.
               </p>
             </div>
@@ -604,7 +605,7 @@ export function EditorialShowcaseSections({
             {FIELD_STORIES.map((story) => (
               <article key={story.id} className="scard">
                 <div className="img">
-                  <img src={story.image} alt={story.title} loading="lazy" />
+                  <img src={story.image} alt={story.title} loading="lazy" decoding="async" />
                 </div>
                 <div className="meta">
                   <span>{story.date}</span>
@@ -690,6 +691,7 @@ export function EditorialShowcaseSections({
                     type="button"
                     className="faq-q"
                     aria-expanded={isOpen}
+                    aria-controls={`${item.id}-panel`}
                     onClick={() => setOpenFaq(isOpen ? null : item.id)}
                   >
                     <span>{item.q}</span>
@@ -697,7 +699,7 @@ export function EditorialShowcaseSections({
                       +
                     </span>
                   </button>
-                  <div className="faq-a">
+                  <div id={`${item.id}-panel`} className="faq-a" aria-hidden={!isOpen}>
                     <div>
                       <p>{item.a}</p>
                     </div>
@@ -719,7 +721,7 @@ export function EditorialShowcaseSections({
               <h2>Hold seats with zero payment today</h2>
               <p>
                 Lock live raft or bungee spots for 15 minutes while your group confirms weights and
-                arrival times—or step inside the Operator Console.
+                arrival times, or step inside the Operator Console.
               </p>
               <div className="hero-actions">
                 <button
@@ -753,6 +755,7 @@ export function EditorialShowcaseSections({
                 src="https://d1kxjw4xo8k4dx.cloudfront.net/uploads/images/1774815653128-v5lychj6-WhatsApp_Image_2026-03-30_at_01.50.36.jpeg"
                 alt="16 KM Shivpuri River Rafting in Rishikesh"
                 loading="lazy"
+                decoding="async"
               />
             </div>
           </div>

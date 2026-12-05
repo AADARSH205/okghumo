@@ -799,7 +799,7 @@ export const RIVER_ROUTE_STOPS: RiverRouteStop[] = [
     step: '01',
     name: 'Awas Vikas & Tapovan Pickup',
     km: 'KM 0 · 30 Min Prior',
-    summary: 'Free Tapovan pickup & reporting at 901 Awas Vikas, Rishikesh—weight verification, imported life jacket, helmet & dry-bag prep.',
+    summary: 'Free Tapovan pickup and reporting at 901 Awas Vikas, Rishikesh, with weight verification, imported life jacket, helmet, and dry-bag prep.',
     tags: ['Pay 10% to book', 'Free Tapovan pickup', '+91 85118 38237'],
     x: 105,
     y: 110,
@@ -829,7 +829,7 @@ export const RIVER_ROUTE_STOPS: RiverRouteStop[] = [
     step: '04',
     name: 'Mohan Chatti Jumpin Heights Ridge',
     km: 'KM 10 · 83m OG Platform',
-    summary: '83 Meters OG Bungee (₹4,300), 83M Valley Rope Jump (₹4,300), Couple Bungee (₹6,500) & Flying Fox Tandem (₹2,300)—strict 40–110 kg check.',
+    summary: '83 Meters OG Bungee (₹4,300), 83M Valley Rope Jump (₹4,300), Couple Bungee (₹6,500) & Flying Fox Tandem (₹2,300), with a strict 40–110 kg check.',
     tags: ['83m OG Bungee ₹4,300', '40–110 kg strict', 'Flying Fox ₹2,300'],
     x: 385,
     y: 255,
@@ -904,7 +904,7 @@ export const TRIP_STYLES: TripStyleCard[] = [
 export const KEY_METRICS = [
   { value: '14,540+', label: 'Happy explorers across 9 Indian destinations (4.9★ Google Rating)' },
   { value: '252', label: 'Verified experiences across 47+ certified adventure partners' },
-  { value: '10%', label: 'Pay just 10% online to reserve — pay balance directly at site' },
+  { value: '10%', label: 'Pay 10% online to reserve, and pay the balance at the site' },
   { value: '24×7', label: 'Hinglish, English & WhatsApp AI desk with 24h free cancellation' },
 ];
 
@@ -918,7 +918,7 @@ export const OKGHUMO_PROMISES: PromiseCard[] = [
   {
     id: 'pr-2',
     title: 'Server-Verified Weight & Age Gates',
-    body: 'Strict platform limits—like 40–110 kg on 83m Jumpin Heights Bungee and 45–110 kg on 117m Himalayan Bungee—are checked before you travel.',
+    body: 'Strict platform limits (40–110 kg on 83m Jumpin Heights Bungee, 45–110 kg on 117m Himalayan Bungee) are checked before you travel.',
     icon: 'shield',
   },
   {
@@ -942,7 +942,7 @@ export const OKGHUMO_PROMISES: PromiseCard[] = [
   {
     id: 'pr-6',
     title: '47+ Certified Operators Across 9 Cities',
-    body: 'Verified partners across Rishikesh, Mussoorie, Jaipur, Tehri, Jim Corbett, Goa, Manali, Mount Abu, and Bir Billing—zero hidden charges.',
+    body: 'Verified partners across Rishikesh, Mussoorie, Jaipur, Tehri, Jim Corbett, Goa, Manali, Mount Abu, and Bir Billing, with zero hidden charges.',
     icon: 'compass',
   },
 ];
@@ -973,7 +973,7 @@ export const TRAVELLER_POSTCARDS: TravellerPostcard[] = [
   {
     id: 'tp-3',
     quote: 'Escalated my pregnancy note and arranged Front Row Triveni Ganga Aarti.',
-    note: 'Zero bot pushiness—paused the rafting hold immediately, connected the operator, and booked reserved front-row Ganga Aarti seats (₹500).',
+    note: 'No bot pushiness: it paused the rafting hold immediately, connected the operator, and booked reserved front-row Ganga Aarti seats (₹500).',
     author: 'Meera Joshi',
     trip: 'Rishikesh · Triveni Ghat Aarti',
     rating: '★★★★★',
@@ -1006,7 +1006,7 @@ export const FIELD_STORIES: FieldStory[] = [
   {
     id: 'fs-2',
     title: '12 KM (₹600) vs 16 KM Shivpuri (₹1,000) vs Dronecraft (₹1,590) & 24 KM Marine Drive (₹1,500)',
-    excerpt: 'Which Ganga rapid stretch fits first-timers, families, and thrill-seekers—and why arriving 30 minutes early keeps Saturday batches smooth.',
+    excerpt: 'Which Ganga rapid stretch fits first-timers, families, and thrill-seekers, and why arriving 30 minutes early keeps Saturday batches smooth.',
     date: 'River Dispatch',
     readTime: '3 min read',
     image: `${CDN}/1786019217626-naazssmo-8c.avif`,
@@ -1050,12 +1050,12 @@ export const SAFETY_FAQS: SafetyFaqItem[] = [
   {
     id: 'faq-booking-deposit',
     q: 'How do the 15-minute temporary holds, 10% booking deposit, and group discounts work?',
-    a: 'Our AI Receptionist places a zero-payment 15-minute provisional hold backed by MongoDB so your group can coordinate weights and timings (explicitly marked unconfirmed until finalized). To confirm online, you pay just 10% upfront and the remaining balance at the activity desk—with special group discounts for 8+ people via WhatsApp (+91 85118 38237).',
+    a: 'Our AI Receptionist places a zero-payment 15-minute provisional hold backed by MongoDB so your group can coordinate weights and timings (explicitly marked unconfirmed until finalized). To confirm online, you pay 10% upfront and the remaining balance at the activity desk, with group discounts for 8+ people via WhatsApp (+91 85118 38237).',
   },
   {
     id: 'faq-medical',
     q: 'How are pregnancy, medical disclosures, and free cancellations handled?',
-    a: 'Pregnancy, heart conditions, high BP, epilepsy, or spinal injuries are never auto-approved—the AI pauses the hold, escalates to the operator, and suggests gentle options like Triveni Ghat Ganga Aarti (₹500). Standard bookings enjoy 100% refund if cancelled 24+ hours prior to the slot.',
+    a: 'Pregnancy, heart conditions, high BP, epilepsy, or spinal injuries are never auto-approved. The AI pauses the hold, escalates to the operator, and suggests gentle options like Triveni Ghat Ganga Aarti (₹500). Standard bookings get a 100% refund if cancelled 24+ hours before the slot.',
   },
   {
     id: 'faq-monsoon',

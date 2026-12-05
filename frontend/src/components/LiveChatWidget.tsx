@@ -87,6 +87,9 @@ export default function LiveChatWidget({
   const endRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const fabRef = useRef<HTMLButtonElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const wasOpenRef = useRef(false);
 
   // Initialize or resume persistent 1-per-user support chat on mount
   useEffect(() => {
@@ -178,16 +181,22 @@ export default function LiveChatWidget({
     }
   }, [isOpen, activeTab, onlineBackend, chatId, chatToken]);
 
-  // Close dialog on Escape key
+  // Close dialog on Escape key and manage focus entry/return
   useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setIsOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    if (isOpen) {
+      wasOpenRef.current = true;
+      window.setTimeout(() => closeBtnRef.current?.focus(), 0);
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          setIsOpen(false);
+        }
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    } else if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      fabRef.current?.focus();
+    }
   }, [isOpen]);
 
   // Auto-scroll on new messages or when returning to Web Chat tab
@@ -460,8 +469,10 @@ export default function LiveChatWidget({
     <div className="chat-widget-dock" data-testid="live-chat-widget">
       {isOpen && (
         <div
+          id="live-chat-panel"
           className="chat-widget-panel"
           role="dialog"
+          aria-modal="true"
           aria-label="Live AI & Support Concierge"
           data-testid="live-chat-panel"
         >
@@ -508,6 +519,7 @@ export default function LiveChatWidget({
 
               <div className="flex items-center gap-1.5">
                 <button
+                  ref={closeBtnRef}
                   type="button"
                   className="wa-close"
                   aria-label="Close live chat"
@@ -565,7 +577,7 @@ export default function LiveChatWidget({
               <div>
                 <div className="wa-bubble">
                   Namaste! Tapovan river desk is online ({openSeatsCount} weekend seats open). Lock a
-                  15-minute provisional hold or ask safety questions directly on WhatsApp—zero spam calls.
+                  15-minute provisional hold or ask safety questions directly on WhatsApp, with zero spam calls.
                 </div>
 
                 <div className="space-y-1.5 mt-3">
@@ -629,7 +641,13 @@ export default function LiveChatWidget({
           ) : (
             <>
 
-          <div className="chat-widget-messages">
+          <div
+            className="chat-widget-messages"
+            role="log"
+            aria-live="polite"
+            aria-relevant="additions"
+            aria-label="Conversation messages"
+          >
             {messages.map((m) => {
               const isUser = m.sender_type === 'user';
               const isAdmin = m.sender_type === 'admin';
@@ -797,10 +815,12 @@ export default function LiveChatWidget({
       )}
 
       <button
+        ref={fabRef}
         type="button"
         className="chat-widget-fab"
         data-testid="live-chat-fab"
         aria-expanded={isOpen}
+        aria-controls="live-chat-panel"
         aria-label={isOpen ? 'Close AI & Support Chat' : 'Open AI & Support Chat'}
         onClick={() => setIsOpen((prev) => !prev)}
       >

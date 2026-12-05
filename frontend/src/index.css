@@ -7,7 +7,7 @@
   --card: #fbf8f2;
   --ink: #1d2430;
   --ink-2: #39414f;
-  --muted: #6c675f;
+  --muted: #5f5a52;
   --sun: #e8613c;
   --sun-2: #f2895f;
   --sun-ink: #b8431f;
@@ -185,6 +185,25 @@
     height: 1px;
     position: absolute;
     overflow: hidden;
+  }
+
+  .skip-link {
+    position: fixed;
+    top: -100px;
+    left: 16px;
+    z-index: 200;
+    background: var(--ink);
+    color: var(--paper);
+    padding: 10px 16px;
+    border-radius: 999px;
+    font-size: 14px;
+    font-weight: 600;
+    box-shadow: 0 12px 28px rgba(29, 36, 48, 0.25);
+    transition: top 0.2s var(--ease);
+  }
+
+  .skip-link:focus-visible {
+    top: 14px;
   }
 
   .btn {
