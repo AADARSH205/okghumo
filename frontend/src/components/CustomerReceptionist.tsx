@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, Send, ShieldAlert, Clock, CheckCircle2, Sparkles, ArrowUpRight } from 'lucide-react';
+import { Mic, MicOff, Send, ShieldAlert, Clock, CheckCircle2, Sparkles, ArrowUpRight, Square, Volume2 } from 'lucide-react';
 import { api } from '../api';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildHoldShareMessage, buildWhatsAppUrl } from '../utils/whatsapp';
@@ -23,6 +23,17 @@ interface ChatMessage {
   tools?: string[];
   isHold?: boolean;
 }
+
+type BrowserRecognition = {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: (event: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void;
+  onerror: (event: { error: string }) => void;
+  onend: () => void;
+  start: () => void;
+  stop: () => void;
+};
 
 const SYNTHETIC_CALLERS = [
   { label: 'Rohit Verma (6→9 Resize)', phone: '+919800000103', name: 'Rohit Verma', prompt: 'Please hold 6 seats for 10:30 AM rafting' },
@@ -62,9 +73,14 @@ export default function CustomerReceptionist({
   const [activeHold, setActiveHold] = useState<Record<string, unknown> | null>(null);
   const [whatsappView, setWhatsappView] = useState(false);
   const [isVoiceActive, setIsVoiceActive] = useState(false);
+  const [voiceListening, setVoiceListening] = useState(false);
+  const [voiceSpeaking, setVoiceSpeaking] = useState(false);
+  const [voiceTranscript, setVoiceTranscript] = useState('');
+  const [voiceHint, setVoiceHint] = useState('Start a voice session, then tap the orb to speak.');
 
   // Keyed globally by hold_id across sessions so re-querying an existing ACTIVE hold never double-counts seats.
   const trackedHoldsRef = useRef<Record<string, number>>({});
+  const recognitionRef = useRef<BrowserRecognition | null>(null);
 
   useEffect(() => {
     api.voiceReadiness()
@@ -170,7 +186,7 @@ export default function CustomerReceptionist({
       }
   };
 
-  const handleSend = async (customText?: string) => {
+  const handleSend = async (customText?: string, fromVoice = false) => {
     const text = (customText ?? input).trim();
     if (!text || loading) return;
 
@@ -245,6 +261,7 @@ export default function CustomerReceptionist({
           isHold: holdUpdated,
         },
       ]);
+      if (fromVoice || isVoiceActive) speakVoiceReply(res.reply);
     } catch {
       const localRes = evaluateOfflineConcierge(text, messages);
       if (localRes.holdInfo) {
@@ -264,10 +281,102 @@ export default function CustomerReceptionist({
           isHold: Boolean(localRes.holdInfo),
         },
       ]);
+      if (fromVoice || isVoiceActive) speakVoiceReply(localRes.reply);
     } finally {
       setLoading(false);
     }
   };
+
+  const stopVoiceReply = () => {
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {
+      // Browser speech output is optional.
+    }
+    setVoiceSpeaking(false);
+  };
+
+  const speakVoiceReply = (text: string) => {
+    if (!text || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    stopVoiceReply();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = consentLang === 'hinglish' ? 'en-IN' : 'en-US';
+    utterance.rate = 1.03;
+    utterance.pitch = 1.02;
+    utterance.onstart = () => {
+      setVoiceSpeaking(true);
+      setVoiceHint('OkGhumo is replying…');
+    };
+    utterance.onend = () => {
+      setVoiceSpeaking(false);
+      setVoiceHint('Tap the orb when you are ready to speak again.');
+    };
+    utterance.onerror = () => setVoiceSpeaking(false);
+    window.speechSynthesis.speak(utterance);
+  };
+
+  const toggleVoiceListen = () => {
+    if (voiceListening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      return;
+    }
+    const browser = window as typeof window & {
+      SpeechRecognition?: new () => BrowserRecognition;
+      webkitSpeechRecognition?: new () => BrowserRecognition;
+    };
+    const Recognition = browser.SpeechRecognition || browser.webkitSpeechRecognition;
+    if (!Recognition) {
+      setVoiceHint('Voice input is not available in this browser. You can still type and hear replies.');
+      return;
+    }
+    stopVoiceReply();
+    const recognition = new Recognition();
+    recognition.lang = consentLang === 'hinglish' ? 'en-IN' : 'en-US';
+    recognition.interimResults = true;
+    recognition.continuous = false;
+    recognitionRef.current = recognition;
+    let finalTranscript = '';
+    setVoiceTranscript('');
+    setVoiceListening(true);
+    setVoiceHint('Listening — speak naturally.');
+    recognition.onresult = (event) => {
+      let latest = '';
+      for (let index = 0; index < event.results.length; index += 1) {
+        latest += event.results[index]?.[0]?.transcript || '';
+        if (event.results[index]?.isFinal) finalTranscript = latest;
+      }
+      setVoiceTranscript(latest.trim());
+    };
+    recognition.onerror = (event) => {
+      setVoiceListening(false);
+      setVoiceHint(event.error === 'not-allowed' ? 'Microphone access was blocked. Allow it, or type below.' : 'I missed that. Tap to try again.');
+    };
+    recognition.onend = () => {
+      setVoiceListening(false);
+      const spoken = finalTranscript.trim() || voiceTranscript.trim();
+      if (spoken) {
+        setVoiceHint('Checking live availability and safety rules…');
+        handleSend(spoken, true);
+      } else {
+        setVoiceHint('No speech detected. Tap the orb to try again.');
+      }
+    };
+    try {
+      recognition.start();
+    } catch {
+      setVoiceListening(false);
+      setVoiceHint('Unable to start the microphone. Please try again.');
+    }
+  };
+
+  useEffect(() => () => {
+    recognitionRef.current?.stop();
+    try {
+      window.speechSynthesis?.cancel();
+    } catch {
+      // Browser speech output is optional.
+    }
+  }, []);
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
@@ -390,10 +499,10 @@ export default function CustomerReceptionist({
           <button
             type="button"
             onClick={() => startSession(selectedCallerIdx, 'voice')}
-            disabled={loading}
+            disabled={loading || !consentGiven}
             className="btn ghost sm block"
           >
-            Start Voice Session
+            {consentGiven ? 'Start Voice Session' : 'Confirm consent to start voice'}
           </button>
         </div>
 
@@ -458,6 +567,42 @@ export default function CustomerReceptionist({
               WhatsApp AI
             </button>
           </div>
+
+          {isVoiceActive && (
+            <section className="voice-agent" aria-label="OkGhumo voice agent">
+              <button
+                type="button"
+                className={`voice-agent-orb${voiceListening ? ' is-listening' : ''}${voiceSpeaking ? ' is-speaking' : ''}`}
+                onClick={toggleVoiceListen}
+                aria-pressed={voiceListening}
+                aria-label={voiceListening ? 'Stop listening' : 'Speak with OkGhumo'}
+              >
+                <span className="voice-agent-ripple" />
+                <span className="voice-agent-core">
+                  {voiceListening ? <MicOff className="w-5 h-5" /> : voiceSpeaking ? <Volume2 className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+                </span>
+              </button>
+              <div className="voice-agent-copy" aria-live="polite">
+                <strong>{voiceListening ? 'Listening' : voiceSpeaking ? 'Speaking' : loading ? 'Thinking' : 'Voice concierge ready'}</strong>
+                <span>{voiceTranscript || voiceHint}</span>
+              </div>
+              {(voiceListening || voiceSpeaking || loading) && (
+                <button
+                  type="button"
+                  className="voice-agent-stop"
+                  onClick={() => {
+                    recognitionRef.current?.stop();
+                    stopVoiceReply();
+                    setVoiceListening(false);
+                  }}
+                  aria-label="Stop voice agent"
+                >
+                  <Square className="w-3.5 h-3.5" />
+                  Stop
+                </button>
+              )}
+            </section>
+          )}
 
           {activeHold && (
             <div className="note warn w-full flex flex-wrap items-center justify-between gap-2 !py-2 !px-3.5 text-xs font-semibold">

@@ -3,6 +3,7 @@ import json
 import time
 from typing import Any, Dict, List, Optional
 
+import httpx
 from google import genai
 from google.genai import types
 
@@ -17,9 +18,61 @@ _GENAI_CLIENTS: Dict[str, genai.Client] = {}
 def _get_genai_client(api_key: str) -> genai.Client:
     client = _GENAI_CLIENTS.get(api_key)
     if client is None:
-        client = genai.Client(api_key=api_key)
+        # The configured public Gemini models are served from v1beta. Pinning
+        # this avoids an SDK default-version mismatch silently dropping to the
+        # deterministic concierge.
+        client = genai.Client(api_key=api_key, http_options=types.HttpOptions(api_version="v1beta"))
         _GENAI_CLIENTS[api_key] = client
     return client
+
+
+async def _run_groq_fallback(
+    *,
+    system_instruction: str,
+    user_text: str,
+    history: List[Dict[str, Any]],
+    tool_outputs: List[Dict[str, Any]],
+) -> Optional[str]:
+    """Use Groq for conversational resilience, never as an authority for live facts."""
+    settings = get_settings()
+    api_key = settings.groq_api_key.strip()
+    if not api_key:
+        return None
+
+    factual_intent = any(word in user_text.lower() for word in ("availability", "slot", "price", "hold", "book", "safety", "weight", "pregnan"))
+    if factual_intent and not tool_outputs:
+        return None
+
+    messages: List[Dict[str, str]] = [{
+        "role": "system",
+        "content": system_instruction + "\nOnly state live availability, prices, holds, or safety conclusions supplied in the verified tool results. If none are supplied, do not invent them.",
+    }]
+    for turn in history[-6:]:
+        content = str(turn.get("content") or "").strip()
+        if content:
+            messages.append({"role": "assistant" if turn.get("actor") == "assistant" else "user", "content": content[:500]})
+    if tool_outputs:
+        messages.append({"role": "system", "content": "Verified tool results: " + json.dumps(tool_outputs)[:6000]})
+    messages.append({"role": "user", "content": user_text[:800]})
+    try:
+        response = await asyncio.to_thread(
+            httpx.post,
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={"Authorization": f"Bearer {api_key}"},
+            json={
+                "model": settings.groq_model,
+                "messages": messages,
+                "temperature": 0.25,
+                "max_tokens": 800,
+            },
+            timeout=6.0,
+        )
+        response.raise_for_status()
+        content = ((response.json().get("choices") or [{}])[0].get("message") or {}).get("content", "")
+        return str(content).strip() or None
+    except Exception as exc:
+        _logger.warning("Groq fallback failed: %s", exc)
+        return None
 
 
 def _build_system_instruction(
@@ -207,10 +260,10 @@ async def run_agentic_turn(
 ) -> Optional[str]:
     settings = get_settings()
     api_key = settings.gemini_api_key.strip()
-    if not api_key:
+    if not api_key and not settings.groq_api_key.strip():
         return None
 
-    client = _get_genai_client(api_key)
+    client = _get_genai_client(api_key) if api_key else None
     sys_instruction = _build_system_instruction(
         customer_name=customer_name,
         lang=lang,
@@ -249,7 +302,7 @@ async def run_agentic_turn(
     started = time.monotonic()
     tool_outputs: List[Dict[str, Any]] = []
 
-    for _round in range(max_rounds):
+    for _round in range(max_rounds) if client else range(0):
         remaining = total_budget_s - (time.monotonic() - started)
         if remaining <= 0.6:
             break
@@ -291,4 +344,10 @@ async def run_agentic_turn(
 
         contents.append(types.Content(role="user", parts=fn_response_parts))
 
-    return _synthesize_from_tool_results(tool_outputs, customer_name, lang)
+    groq_reply = await _run_groq_fallback(
+        system_instruction=sys_instruction,
+        user_text=user_text,
+        history=history,
+        tool_outputs=tool_outputs,
+    )
+    return groq_reply or _synthesize_from_tool_results(tool_outputs, customer_name, lang)
