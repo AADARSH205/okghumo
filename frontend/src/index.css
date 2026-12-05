@@ -1,22 +1,12 @@
 @import "tailwindcss";
 
-:root {
-  --primary: #0f172a;
-  --secondary: #334155;
-  --cta: #0369a1;
-  --background: #f8fafc;
-  --text: #020617;
-}
+@layer base {
+  body {
+    font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  }
 
-body {
-  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background-color: var(--background);
-  color: var(--text);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
+  code,
+  .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   }
 }
