@@ -221,6 +221,7 @@ export function EditorialShowcaseSections({
   businessNumber,
 }: EditorialShowcaseProps) {
   const [activeStop, setActiveStop] = useState(0);
+  const [activeZoneId, setActiveZoneId] = useState<string | null>(null);
   const stopRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   useEffect(() => {
@@ -303,25 +304,38 @@ export function EditorialShowcaseSections({
           </div>
 
           <div className="mosaic" data-reveal="">
-            {MOSAIC_ZONES.map((zone) => (
-              <button
-                key={zone.id}
-                type="button"
-                className="dcard"
-                onClick={() => onSelectPrompt(zone.prompt)}
-              >
-                <img src={zone.image} alt={zone.title} loading="lazy" decoding="async" />
-                <span className="dcard-cap">
-                  <span>
-                    <h3>{zone.title}</h3>
-                    <small>{zone.subtitle}</small>
+            {MOSAIC_ZONES.map((zone) => {
+              const isOpen = activeZoneId === zone.id;
+              return (
+                <button
+                  key={zone.id}
+                  type="button"
+                  className={`dcard${isOpen ? ' is-open' : ''}`}
+                  aria-expanded={isOpen}
+                  onClick={() => {
+                    if (typeof window !== 'undefined' && window.innerWidth <= 900 && !isOpen) {
+                      setActiveZoneId(zone.id);
+                      return;
+                    }
+                    onSelectPrompt(zone.prompt);
+                  }}
+                >
+                  <img src={zone.image} alt={zone.title} loading="lazy" decoding="async" />
+                  <span className="dcard-tap-hint" aria-hidden="true">
+                    i
                   </span>
-                  <span className="go" aria-hidden="true">
-                    →
+                  <span className="dcard-cap">
+                    <span>
+                      <h3>{zone.title}</h3>
+                      <small>{zone.subtitle}</small>
+                    </span>
+                    <span className="go" aria-hidden="true">
+                      →
+                    </span>
                   </span>
-                </span>
-              </button>
-            ))}
+                </button>
+              );
+            })}
           </div>
 
           <div className="dest-chips-scroll flex flex-wrap gap-2 mt-10" data-reveal="">

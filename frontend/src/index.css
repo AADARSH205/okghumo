@@ -1093,23 +1093,53 @@
 
   @media (max-width: 760px) {
     .hero-badge {
-      width: 88px;
-      height: 88px;
-      top: 82px;
+      width: 78px;
+      height: 78px;
+      top: 76px;
     }
 
     .hero-badge strong {
-      font-size: 20px;
+      font-size: 18px;
+    }
+
+    .hero-badge small {
+      font-size: 9px;
     }
 
     .postcard {
-      width: clamp(78px, 21vw, 112px);
-      padding: 4px 4px 7px;
+      width: 82px;
+      padding: 3px 3px 5px;
     }
 
     .postcard span {
-      font-size: 11px;
-      margin-top: 4px;
+      font-size: 10px;
+      line-height: 1.15;
+      margin-top: 3px;
+    }
+
+    .hero-cards .postcard:nth-child(1) {
+      left: 4% !important;
+      top: 10% !important;
+    }
+
+    .hero-cards .postcard:nth-child(2) {
+      left: 34% !important;
+      top: 9.5% !important;
+    }
+
+    .hero-cards .postcard:nth-child(3) {
+      left: 4% !important;
+      top: 23.5% !important;
+    }
+
+    .hero-cards .postcard:nth-child(4) {
+      left: 37% !important;
+      top: 23% !important;
+    }
+
+    .hero-cards .postcard:nth-child(5) {
+      left: 70% !important;
+      top: 23.5% !important;
     }
 
     .hero-row p {
@@ -1333,6 +1363,10 @@
     transform: scale(1.06);
   }
 
+  .dcard-tap-hint {
+    display: none;
+  }
+
   .dcard-cap {
     background: #fbf8f2f2;
     border-radius: 12px;
@@ -1411,7 +1445,7 @@
   @media (max-width: 900px) {
     .mosaic {
       grid-template-columns: repeat(2, 1fr);
-      grid-auto-rows: 160px;
+      grid-auto-rows: 170px;
     }
 
     .mosaic > :nth-child(n) {
@@ -1422,13 +1456,57 @@
       grid-area: span 2 / span 2;
     }
 
+    .dcard-tap-hint {
+      display: grid;
+      place-items: center;
+      position: absolute;
+      bottom: 10px;
+      right: 10px;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #fbf8f2e6;
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+      font-family: var(--f-serif);
+      font-style: italic;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+      transition: opacity 0.2s var(--ease);
+    }
+
+    .dcard.is-open .dcard-tap-hint {
+      opacity: 0;
+    }
+
+    .dcard-cap {
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(8px);
+      transition: opacity 0.25s var(--ease), transform 0.25s var(--ease);
+      padding: 10px 12px;
+      bottom: 8px;
+      left: 8px;
+      right: 8px;
+    }
+
+    .dcard.is-open .dcard-cap {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(0);
+    }
+
     .dcard-cap h3 {
-      font-size: 17px;
+      font-size: 15px;
+    }
+
+    .dcard-cap small {
+      font-size: 11px;
     }
 
     .dcard-cap .go {
-      width: 32px;
-      height: 32px;
+      width: 30px;
+      height: 30px;
     }
   }
 
@@ -2742,7 +2820,7 @@
     }
 
     .hero-copy {
-      padding-top: 28svh;
+      padding-top: 39svh;
       padding-bottom: 36px;
     }
 
