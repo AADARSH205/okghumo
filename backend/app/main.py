@@ -40,7 +40,14 @@ RATE_LIMITS = {
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await mongo.connect()
+    db = await mongo.connect()
+    try:
+        if await db.operators.count_documents({}) == 0:
+            from app.services.seed_service import reset_and_seed_demo_data
+
+            await reset_and_seed_demo_data()
+    except Exception as exc:
+        logger.warning("Startup auto-seed skipped: %s", exc)
     yield
     await mongo.close()
 
