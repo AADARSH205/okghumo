@@ -2950,11 +2950,12 @@
     right: clamp(14px, 2.4vw, 28px);
     left: auto;
     bottom: clamp(14px, 2.4vw, 26px);
-    z-index: 75;
+    z-index: 95;
     display: flex;
     flex-direction: column;
     align-items: flex-end;
     gap: 12px;
+    pointer-events: auto;
   }
 
   .chat-widget-fab {

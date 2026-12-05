@@ -85,18 +85,77 @@ async def stream_support_message(
     body: SupportChatMessageIn,
     x_chat_token: Optional[str] = Header(default=None, alias="X-Chat-Token"),
 ):
+    import json
+    import uuid
+    from datetime import datetime, timezone
+    from app.db.mongo import get_db
+
     chat = await support_chat_service.verify_user_chat(chat_id, x_chat_token)
-    return StreamingResponse(
-        orchestrator.stream_message(
-            operator_id=chat["operator_id"],
+    db = get_db()
+    op_id = chat["operator_id"]
+    text = (body.content or "").strip()
+    now = datetime.now(timezone.utc)
+
+    user_msg_id = f"SMSG_{uuid.uuid4().hex[:12].upper()}"
+    await db.support_messages.insert_one({
+        "operator_id": op_id,
+        "message_id": user_msg_id,
+        "chat_id": chat_id,
+        "client_msg_id": body.client_msg_id or f"c_{uuid.uuid4().hex[:10]}",
+        "content": text,
+        "sender_type": "user",
+        "tools_used": [],
+        "hold_info": None,
+        "read_at": None,
+        "created_at": now,
+        "updated_at": now,
+    })
+    await db.support_chats.update_one(
+        {"_id": chat["_id"]},
+        {"$set": {"last_message_at": now, "archived_at": None, "updated_at": now}},
+    )
+
+    async def _persisted_stream():
+        final_result = None
+        async for frame in orchestrator.stream_message(
+            operator_id=op_id,
             session_id=chat["session_id"],
             lead_id=chat["lead_id"],
-            text=body.content,
+            text=text,
             channel="widget",
             request_key=body.client_msg_id,
-        ),
-        media_type="text/event-stream",
-    )
+        ):
+            if frame.startswith("data: "):
+                try:
+                    payload = json.loads(frame[6:].strip())
+                    if payload.get("type") == "done" and payload.get("result"):
+                        final_result = payload["result"]
+                        asst_id = f"SMSG_{uuid.uuid4().hex[:12].upper()}"
+                        hold = (final_result.get("action_result") or {}).get("hold")
+                        hold_info = hold if (hold and hold.get("hold_created")) else None
+                        reply_now = datetime.now(timezone.utc)
+                        await db.support_messages.insert_one({
+                            "operator_id": op_id,
+                            "message_id": asst_id,
+                            "chat_id": chat_id,
+                            "client_msg_id": f"ai_{uuid.uuid4().hex[:10]}",
+                            "content": final_result.get("reply", ""),
+                            "sender_type": "assistant",
+                            "tools_used": final_result.get("tools_used", []),
+                            "hold_info": hold_info,
+                            "read_at": None,
+                            "created_at": reply_now,
+                            "updated_at": reply_now,
+                        })
+                        payload["result"]["user_message_id"] = user_msg_id
+                        payload["result"]["assistant_message_id"] = asst_id
+                        yield f"data: {json.dumps(payload)}\n\n"
+                        continue
+                except Exception:
+                    pass
+            yield frame
+
+    return StreamingResponse(_persisted_stream(), media_type="text/event-stream")
 
 
 @router.patch("/api/support_chat/{chat_id}/mark_read")

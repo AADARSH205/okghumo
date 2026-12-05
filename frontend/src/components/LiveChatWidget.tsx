@@ -300,6 +300,7 @@ export default function LiveChatWidget({
             const decoder = new TextDecoder();
             let accumulated = '';
             let buffer = '';
+            let gotDone = false;
             while (true) {
               const { value, done } = await reader.read();
               if (done) break;
@@ -315,6 +316,8 @@ export default function LiveChatWidget({
                     reply?: string;
                     tools_used?: string[];
                     action_result?: { hold?: Record<string, unknown> };
+                    user_message_id?: string;
+                    assistant_message_id?: string;
                   };
                 };
                 try {
@@ -328,6 +331,9 @@ export default function LiveChatWidget({
                     prev.map((m) => (m.id === streamMsgId ? { ...m, content: accumulated } : m))
                   );
                 } else if (payload.type === 'done' && payload.result) {
+                  gotDone = true;
+                  if (payload.result.user_message_id) seenIdsRef.current.add(payload.result.user_message_id);
+                  if (payload.result.assistant_message_id) seenIdsRef.current.add(payload.result.assistant_message_id);
                   const finalText = payload.result.reply || accumulated;
                   const hold = payload.result.action_result?.hold;
                   setMessages((prev) =>
@@ -349,8 +355,11 @@ export default function LiveChatWidget({
                 }
               }
             }
-            setSending(false);
-            return;
+            if (gotDone || accumulated.trim()) {
+              setSending(false);
+              return;
+            }
+            throw new Error('Empty stream response');
           }
 
           // Fallback to non-streaming endpoint if stream endpoint unavailable
