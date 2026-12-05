@@ -1,32 +1,43 @@
 # OkGhumo — API Guide
 
-All endpoints are served under `/api` on `http://127.0.0.1:8000`.
+All endpoints are served under `/api` on `http://127.0.0.1:8000` (or your Railway deployment URL).
 
 ## Health & Auth
 
-- `GET /api/health/ready` — Public readiness check (DB replica set, `APP_MODE`, Bolna, LLM status).
+- `GET /api/health/ready` — Public readiness check (DB replica set, `APP_MODE`, Bolna, WhatsApp, LLM status).
 - `POST /api/auth/login` — Body: `{"username", "password"}` → `{"access_token", "owner_username", "operator_id"}` (200) or 401.
 - `GET /api/auth/me` — Owner Bearer required → `{"username", "role", "operator_id"}`.
 
-## Customer Conversations & Voice
+## Customer Conversations, Streaming & Voice
 
 - `POST /api/conversations` — Body: `{"phone", "name", "channel"}` → `{session_id, session_token, lead_id}`.
 - `POST /api/conversations/{session_id}/messages` — Header: `X-Session-Token`; Body: `{"text"}` → `{reply, tools_used, action_result, claim_recorded}` (401/403 on missing/mismatched token).
+- `POST /api/conversations/{session_id}/messages/stream` — Header: `X-Session-Token`; SSE `text/event-stream` yielding progressive `chunk` frames and final `done` metadata.
 - `GET /api/conversations/{session_id}/timeline` — Header: `X-Session-Token` → `{events}`.
 - `GET /api/voice/readiness` — Returns `mode` (`LIVE` | `SIMULATED` | `NOT_CONFIGURED`), `consent_prompts` (`hinglish`, `english`).
 - `POST /api/voice/session` — Body: `{"phone", "name", "consent_given", "consent_lang"}` → 200 or 403 if `consent_given=false`.
 - `POST /api/webhooks/voice` — Header: `X-Webhook-Secret` / `X-API-Key` / Bearer; idempotent on `(call_id, event_id)`, routes `call.turn` through shared orchestrator.
 
+## AI Concierge Support Chat & WebSockets
+
+- `POST /api/support_chat` — Initializes or resumes a persistent 1-per-user widget chat session (`{id, chat_token, messages}`).
+- `GET /api/support_chat/{chat_id}` — Header: `X-Chat-Token` → returns chat state and message history.
+- `POST /api/support_chat/{chat_id}/messages` — Header: `X-Chat-Token`; sends message and persists AI Concierge reply.
+- `POST /api/support_chat/{chat_id}/messages/stream` — Header: `X-Chat-Token`; SSE `text/event-stream` persisting user & assistant messages.
+- `PATCH /api/support_chat/{chat_id}/mark_read` — Header: `X-Chat-Token`; marks staff/assistant messages read.
+- `WS /api/ws/dashboard` — Live owner Command Center activity pings.
+- `WS /api/ws/support/{chat_id}?token=...` — Real-time support chat updates.
+
 ## WhatsApp Business Channel & Webhooks
 
-- `GET /api/whatsapp/readiness` — Returns `mode` (`LIVE` | `CONFIGURED` | `SIMULATED`), `provider` (`META` | `TWILIO` | `SIMULATED`), `business_number`, `wa_me_base`, and `dnc_safe_channel: true`.
-- `POST /api/whatsapp/inbound` — Body: `{"from_phone", "profile_name", "text", "message_id"}` → Routes inbound WhatsApp messages idempotently through the shared AI Receptionist orchestrator.
-- `GET /api/webhooks/whatsapp` — Meta WhatsApp Cloud API verification challenge (`hub.mode`, `hub.verify_token`, `hub.challenge`).
-- `POST /api/webhooks/whatsapp` — Meta WhatsApp Cloud API signed webhook (`X-Hub-Signature-256` HMAC-SHA256 or `X-Webhook-Secret`).
-- `POST /api/webhooks/whatsapp/twilio` — Twilio WhatsApp webhook returning TwiML XML `<Response><Message>...</Message></Response>`.
-- `POST /api/whatsapp/send` — Owner Bearer required; DNC-safe outbound WhatsApp follow-up from the Saturday Command Center (resolves triage item and logs `WHATSAPP_DISPATCH`).
+- `GET /api/whatsapp/readiness` — Returns `mode`, `provider` (`META` | `TWILIO` | `SIMULATED`), `business_number`, `wa_me_base`.
+- `POST /api/whatsapp/inbound` — Routes inbound WhatsApp messages idempotently through the shared AI Receptionist orchestrator.
+- `GET /api/webhooks/whatsapp` — Meta WhatsApp Cloud API verification challenge.
+- `POST /api/webhooks/whatsapp` — Meta WhatsApp Cloud API signed webhook (`X-Hub-Signature-256` or `X-Webhook-Secret`).
+- `POST /api/webhooks/whatsapp/twilio` — Twilio WhatsApp webhook returning TwiML XML.
+- `POST /api/whatsapp/send` — Owner Bearer required; DNC-safe outbound WhatsApp follow-up.
 
-## Authoritative Tools (`X-API-Key` or Owner Bearer)
+## Authoritative Tools & MCP (`X-API-Key` or Owner Bearer)
 
 - `POST /api/tools/availability` — Authoritative slot availability after sweeping expired holds.
 - `POST /api/tools/safety-validate` — Evaluates age/weight/medical rules (`ALLOWED` | `BLOCKED` | `REVIEW`).
@@ -34,17 +45,19 @@ All endpoints are served under `/api` on `http://127.0.0.1:8000`.
 - `POST /api/tools/modify-hold` — Transactional group resize (preserves original hold if capacity insufficient).
 - `POST /api/tools/holds/{hold_id}/confirm` — Converts `ACTIVE` hold to `CONFIRMED` booking.
 - `POST /api/tools/holds/{hold_id}/cancel` — Releases `ACTIVE` hold seats back to `available`.
+- `POST /api/mcp` — JSON-RPC MCP tool server endpoint for external agent integrations.
 
-## Owner Command Center (Owner Bearer Required)
+## Owner Command Center, Rescue, Promises & Passport (Owner Bearer Required)
 
 - `GET /api/dashboard/state` — Returns `operator`, 7 `metrics`, `slots`, `triage_items`, `knowledge_gaps`, `approved_faqs`, `claim_evidence`, `recent_owner_actions`.
-- `GET /api/dashboard/customers/{lead_id}` — Returns full customer detail, screenings, holds, bookings, and timeline.
+- `GET /api/dashboard/customers/{lead_id}` — Returns customer detail, screenings, holds, bookings, and timeline.
+- `GET /api/dashboard/export-csv` — Downloads daily triage & operations handover report (`text/csv`).
 - `POST /api/demo/reset` — Deterministically resets and re-seeds Saturday demo fixtures.
-- `POST /api/triage/{triage_id}/assign` — Assigns triage item and logs `OwnerAction`.
-- `POST /api/triage/{triage_id}/resolve` — Resolves triage item and logs `OwnerAction`.
-- `POST /api/triage/{triage_id}/outbound-outcome` — Records `SIMULATED` outcome (`REACHED` | `NO_ANSWER` | `FOLLOW_UP_REQUIRED`); returns 400 if customer has `do_not_call=true`.
+- `POST /api/demo/weather` — Toggles `river_status` (`OPEN` | `WARNING_HOLD` | `MONSOON_CLOSED`).
+- `POST /api/triage/{triage_id}/assign` | `resolve` | `outbound-outcome` — Triage workflow & `SIMULATED` outbound outcomes (DNC-enforced).
 - `POST /api/knowledge-gaps/{gap_id}/approve` — Approves draft answer into persistent `operator_faqs`.
 - `GET /api/claims/verify` — Verifies assistant claims against immutable `evidence_snapshot` records.
-- `POST /api/reschedules/preview` — Dry-run batch cancellation plan with `preview_version` & `exact_confirmation_phrase`.
-- `POST /api/reschedules/{job_id}/execute` — Executes whole-group moves transactionally; marks unmovable groups `NEEDS_OWNER_CALL`.
-- `POST /api/reschedules/{job_id}/stop` — Halts batch execution cleanly between group transactions.
+- `POST /api/reschedules/preview` | `/{job_id}/execute` | `/{job_id}/stop` — Dry-run batch cancellation, versioned execution, and stop-between-transactions.
+- `GET /api/promises/board`, `POST /api/promises/{promise_id}/complete`, `POST /api/holds/{hold_id}/confirm` | `release`, `POST /api/safety-alarms/{screening_id}/action`, `POST /api/rules/teach` — Promises board & quick owner rules.
+- `GET /api/rescue/ledger`, `POST /api/rescue/cancel-batch`, `POST /api/rescue/cases/{rescue_id}/resend` | `manual-rebook` | `complete-callback` | `call`, plus `/api/trip-pass/{pass_token}` — Cancellation rescue & self-service trip pass.
+- `GET /api/group-passport/{passport_token}`, `GET /api/roster`, `POST /api/roster/{participant_id}/check-in` | `clear-review` — Group participant passport & morning check-in roster.

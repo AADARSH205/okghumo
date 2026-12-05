@@ -22,3 +22,9 @@ OKGHUMO_API_URL=http://127.0.0.1:8000 python app.py
 ```
 
 Opens at `http://127.0.0.1:7860`.
+
+## Environment Variables
+
+- `OKGHUMO_API_URL` — Backend FastAPI base URL (default: `http://127.0.0.1:8000`)
+- `GRADIO_SERVER_NAME` — Bind host for Gradio server (default: `127.0.0.1`)
+- `GRADIO_SERVER_PORT` — Port for Gradio server (default: `7860`)
