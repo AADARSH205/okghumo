@@ -402,7 +402,7 @@
     height: 84px;
     transition: height 0.4s var(--ease);
     align-items: center;
-    gap: 20px;
+    gap: clamp(10px, 1.2vw, 18px);
     display: flex;
   }
 
@@ -453,9 +453,9 @@
     border: 0;
     border-radius: 999px;
     align-items: center;
-    gap: 6px;
-    padding: 10px 11px;
-    font-size: 14.5px;
+    gap: 5px;
+    padding: 9px 9px;
+    font-size: 14px;
     font-weight: 500;
     white-space: nowrap;
     display: inline-flex;
@@ -487,7 +487,7 @@
 
   .hdr-cta {
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     display: flex;
     flex: none;
   }
@@ -514,7 +514,7 @@
     display: none;
   }
 
-  @media (max-width: 1160px) {
+  @media (max-width: 1220px) {
     .nav,
     .hdr-cta .btn {
       display: none;
@@ -1599,8 +1599,8 @@
     .route-map {
       z-index: 2;
       aspect-ratio: 16 / 10;
-      position: sticky;
-      top: 64px;
+      position: static;
+      top: auto;
     }
   }
 
