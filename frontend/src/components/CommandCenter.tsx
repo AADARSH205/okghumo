@@ -11,7 +11,7 @@ import {
   ShieldCheck,
   XCircle,
 } from 'lucide-react';
-import { api, DashboardState, TriageItem } from '../api';
+import { api, API_BASE, DashboardState, TriageItem } from '../api';
 import ImpactCalculator from './ImpactCalculator';
 
 export default function CommandCenter() {
@@ -51,10 +51,12 @@ export default function CommandCenter() {
     if (!token) return;
     const id = setInterval(fetchState, 2000);
 
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    const wsBase = API_BASE
+      ? API_BASE.replace(/^http/, 'ws')
+      : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
     let ws: WebSocket | null = null;
     try {
-      ws = new WebSocket(`${proto}//${window.location.host}/api/ws/dashboard`);
+      ws = new WebSocket(`${wsBase}/api/ws/dashboard`);
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);
@@ -166,7 +168,7 @@ export default function CommandCenter() {
 
   const handleExportCsv = async () => {
     if (!token) return;
-    const res = await fetch('/api/dashboard/export-csv', {
+    const res = await fetch(`${API_BASE}/api/dashboard/export-csv`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     const blob = await res.blob();
