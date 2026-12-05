@@ -93,6 +93,7 @@ export default function CustomerReceptionist({
   const [voiceHint, setVoiceHint] = useState('Start a voice session, then tap the orb to speak.');
   const [bolnaCall, setBolnaCall] = useState<{ call_id: string; status: string; mode: string; error?: string | null } | null>(null);
   const [bolnaCalling, setBolnaCalling] = useState(false);
+  const [bolnaPhoneOverride, setBolnaPhoneOverride] = useState('');
 
   // Keyed globally by hold_id across sessions so re-querying an existing ACTIVE hold never double-counts seats.
   const trackedHoldsRef = useRef<Record<string, number>>({});
@@ -597,6 +598,26 @@ export default function CustomerReceptionist({
             <span>I agree to voice recording for booking &amp; safety accuracy</span>
           </label>
 
+          <div>
+            <label htmlFor="bolna-call-phone" className="block text-[11px] font-semibold uppercase tracking-[0.08em] muted mb-1">
+              Phone to Call (E.164)
+            </label>
+            <input
+              id="bolna-call-phone"
+              type="tel"
+              data-testid="bolna-phone-input"
+              value={bolnaPhoneOverride}
+              onChange={(e) => setBolnaPhoneOverride(e.target.value)}
+              placeholder={getActiveCaller().phone}
+              className="w-full px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-white text-xs text-[var(--ink)]"
+            />
+            {!bolnaPhoneOverride.trim() && getActiveCaller().phone.startsWith('+919800000') && (
+              <p className="text-[11px] muted mt-1">
+                Sample profile uses a demo number ({getActiveCaller().phone}). Enter your real +91 number above for a live Bolna phone call.
+              </p>
+            )}
+          </div>
+
           <div className="grid grid-cols-1 gap-2">
             <button
               type="button"
@@ -604,15 +625,16 @@ export default function CustomerReceptionist({
               disabled={bolnaCalling || !consentGiven}
               onClick={async () => {
                 const caller = getActiveCaller();
-                if (selectedCallerIdx === -1 && customPhone.replace(/\D/g, '').length < 10) {
-                  setError('Please enter a valid 10-digit phone number for the custom guest.');
+                const targetPhone = bolnaPhoneOverride.trim() || caller.phone;
+                if (targetPhone.replace(/\D/g, '').length < 10) {
+                  setError('Please enter a valid 10-digit phone number (e.g. +9198XXXXXXXX) for the Bolna AI call.');
                   return;
                 }
                 setBolnaCalling(true);
                 setError(null);
                 try {
                   const res = await api.initiateBolnaCall({
-                    phone: caller.phone,
+                    phone: targetPhone,
                     name: caller.name,
                     consent_given: consentGiven,
                     consent_lang: consentLang,

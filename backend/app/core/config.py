@@ -37,6 +37,7 @@ class Settings(BaseSettings):
 
     bolna_api_key: str = ""
     bolna_agent_id: str = ""
+    bolna_from_phone_number: str = ""
     bolna_webhook_secret: str = "okghumo-dev-bolna-webhook-secret-2026"
     bolna_base_url: str = "https://api.bolna.ai"
 

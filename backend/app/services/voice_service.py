@@ -141,7 +141,7 @@ class VoiceService:
             return call_doc
 
         base_url = settings.bolna_base_url.rstrip("/")
-        payload = {
+        payload: Dict[str, Any] = {
             "agent_id": settings.bolna_agent_id.strip(),
             "recipient_phone_number": norm_phone,
             "user_data": {
@@ -153,6 +153,8 @@ class VoiceService:
                 "consent_lang": consent_lang,
             },
         }
+        if settings.bolna_from_phone_number.strip():
+            payload["from_phone_number"] = normalize_whatsapp_phone(settings.bolna_from_phone_number)
         headers = {
             "Authorization": f"Bearer {settings.bolna_api_key.strip()}",
             "Content-Type": "application/json",
@@ -167,7 +169,33 @@ class VoiceService:
                 if resp.status_code in (200, 201, 202):
                     resp_data = resp.json() if resp.content else {}
                     break
-                last_err = f"Bolna API returned HTTP {resp.status_code}"
+                err_detail = ""
+                try:
+                    err_json = resp.json() if resp.content else {}
+                    if isinstance(err_json, dict):
+                        err_detail = str(
+                            err_json.get("message")
+                            or err_json.get("detail")
+                            or err_json.get("error")
+                            or ""
+                        ).strip()
+                except Exception:
+                    err_detail = ""
+                if not err_detail and getattr(resp, "text", ""):
+                    err_detail = str(resp.text).strip()[:240]
+                last_err = (
+                    f"Bolna API returned HTTP {resp.status_code}: {err_detail}"
+                    if err_detail
+                    else f"Bolna API returned HTTP {resp.status_code}"
+                )
+                logger.warning(
+                    "bolna_call_failed",
+                    extra={
+                        "status_code": resp.status_code,
+                        "detail": err_detail or None,
+                        "call_id": call_id,
+                    },
+                )
                 if resp.status_code < 500:
                     break
             except Exception as exc:

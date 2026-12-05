@@ -101,5 +101,31 @@ async def test_bolna_call_lifecycle_consent_and_webhook():
             saved_call = await db.voice_calls.find_one({"bolna_execution_id": "exec_bolna_123"})
             assert saved_call is not None
             assert saved_call["status"] == "completed"
+
+            # 5. Bolna HTTP 400 error detail is surfaced (and optional from_phone_number is forwarded)
+            mock_err_resp = MagicMock()
+            mock_err_resp.status_code = 400
+            mock_err_resp.content = b'{"message":"Trial accounts can only call verified numbers"}'
+            mock_err_resp.text = '{"message":"Trial accounts can only call verified numbers"}'
+            mock_err_resp.json.return_value = {"message": "Trial accounts can only call verified numbers"}
+
+            with (
+                patch.object(type(settings), "bolna_configured", new_callable=lambda: property(lambda self: True)),
+                patch.object(settings, "bolna_api_key", "bn-test-secret-key"),
+                patch.object(settings, "bolna_agent_id", "agent_okghumo_01"),
+                patch.object(settings, "bolna_from_phone_number", "+918035737900"),
+                patch("app.services.voice_service.httpx.AsyncClient") as mock_http_cls,
+            ):
+                mock_client = AsyncMock()
+                mock_client.post = AsyncMock(return_value=mock_err_resp)
+                mock_http_cls.return_value.__aenter__.return_value = mock_client
+
+                err_resp = await client.post(
+                    "/api/voice/call",
+                    json={"phone": "+919800000103", "name": "Rohit", "consent_given": True},
+                )
+                assert err_resp.status_code == 502
+                assert "Trial accounts can only call verified numbers" in err_resp.json()["detail"]
+                assert mock_client.post.call_args.kwargs["json"]["from_phone_number"] == "+918035737900"
     finally:
         await mongo.close()
