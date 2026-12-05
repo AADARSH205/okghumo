@@ -1,3 +1,4 @@
+import hmac
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
@@ -85,7 +86,7 @@ class SessionService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Customer session not found.",
             )
-        if sess["token_hash"] != token_hash:
+        if not hmac.compare_digest(sess.get("token_hash", ""), token_hash):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Session token does not match this customer session.",

@@ -21,9 +21,18 @@ from app.api.whatsapp import router as whatsapp_router
 from app.api.ws import router as ws_router
 from app.core.config import get_settings
 from app.core.logging import get_logger
+from app.core.rate_limit import rate_limiter
 from app.db.mongo import mongo
 
 logger = get_logger("okghumo.main")
+
+
+RATE_LIMITS = {
+    "/api/auth/login": (10, 60),
+    "/api/voice/session": (20, 60),
+    "/api/whatsapp/inbound": (20, 60),
+    "/api/mcp": (60, 60),
+}
 
 
 @asynccontextmanager
@@ -48,6 +57,23 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @app.middleware("http")
+    async def enforce_rate_limits(request: Request, call_next):
+        # Public AI and authentication endpoints are common abuse targets. Keep
+        # this before route handlers so rejected requests do not spend AI credits.
+        rule = RATE_LIMITS.get(request.url.path)
+        if request.method == "POST" and rule:
+            forwarded = request.headers.get("x-forwarded-for", "")
+            client_id = forwarded.split(",", 1)[0].strip() or (request.client.host if request.client else "unknown")
+            allowed, retry_after = rate_limiter.allow(request.url.path, client_id, *rule)
+            if not allowed:
+                return JSONResponse(
+                    status_code=429,
+                    content={"error": "rate_limited", "message": "Too many requests. Please try again shortly."},
+                    headers={"Retry-After": str(retry_after)},
+                )
+        return await call_next(request)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception):

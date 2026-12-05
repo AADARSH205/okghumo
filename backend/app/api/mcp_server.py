@@ -1,3 +1,4 @@
+import hmac
 import json
 import uuid
 from typing import Any, Dict, List, Optional
@@ -380,6 +381,7 @@ async def mcp_jsonrpc_endpoint(
     request: Request,
     mcp_protocol_version: Optional[str] = Header(default=None, alias="MCP-Protocol-Version"),
     x_openai_subject: Optional[str] = Header(default=None, alias="x-openai-subject"),
+    x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),
 ):
     # Per chatgpt-plugin skill: refuse unsupported MCP 2.0 header (e.g. 2026-07-28) with 400 so ChatGPT falls back cleanly
     if mcp_protocol_version and mcp_protocol_version not in SUPPORTED_PROTOCOL_VERSIONS:
@@ -427,6 +429,10 @@ async def mcp_jsonrpc_endpoint(
         tool_def = next((t for t in MCP_TOOLS if t["name"] == tool_name), None)
         if not tool_def:
             return _jsonrpc_err(req_id, -32601, f"Tool '{tool_name}' is not listed.")
+        if tool_name in {"create_seat_hold", "resize_seat_hold"}:
+            settings = get_settings()
+            if not x_api_key or not hmac.compare_digest(x_api_key, settings.internal_api_key):
+                return _jsonrpc_err(req_id, -32001, "Authenticated connector identity is required for hold changes.")
         allowed_props = set((tool_def["inputSchema"].get("properties") or {}).keys())
         unknown_args = set(arguments.keys()) - allowed_props
         if unknown_args:

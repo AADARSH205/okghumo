@@ -1,3 +1,4 @@
+import hmac
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
@@ -49,7 +50,7 @@ class SupportChatService:
 
         if chat_id and chat_token:
             existing = await db.support_chats.find_one({"operator_id": op_id, "chat_id": chat_id})
-            if existing and existing.get("token_hash") == hash_token(chat_token):
+            if existing and hmac.compare_digest(existing.get("token_hash", ""), hash_token(chat_token)):
                 messages = await self.get_chat_messages(op_id, chat_id, limit=100)
                 return {
                     "id": chat_id,
@@ -162,7 +163,7 @@ class SupportChatService:
         chat = await db.support_chats.find_one({"chat_id": chat_id})
         if not chat:
             raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Support chat not found.")
-        if chat.get("token_hash") != hash_token(chat_token):
+        if not hmac.compare_digest(chat.get("token_hash", ""), hash_token(chat_token)):
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid support chat token.")
         return chat
 

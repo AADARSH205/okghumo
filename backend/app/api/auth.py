@@ -19,7 +19,9 @@ async def owner_login(body: LoginRequest):
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid owner credentials.",
         )
-    operator_id = body.operator_id or settings.default_operator_id
+    # This deployment has a single configured operator. Accepting a client-supplied
+    # operator id here would mint a JWT with an arbitrary tenant scope.
+    operator_id = settings.default_operator_id
     token = create_owner_jwt(body.username, operator_id)
     return LoginResponse(
         access_token=token,

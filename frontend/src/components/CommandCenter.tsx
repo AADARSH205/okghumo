@@ -103,7 +103,7 @@ export default function CommandCenter() {
       : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
     let ws: WebSocket | null = null;
     try {
-      ws = new WebSocket(`${wsBase}/api/ws/dashboard`);
+      ws = new WebSocket(`${wsBase}/api/ws/dashboard`, ['okghumo-owner', token]);
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);

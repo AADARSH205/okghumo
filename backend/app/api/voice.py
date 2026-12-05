@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends
 
+from app.core.config import get_settings
 from app.core.security import verify_webhook_auth
 from app.models.schemas import VoiceSessionRequest, VoiceWebhookRequest
 from app.services.voice_service import voice_service
@@ -14,8 +15,10 @@ async def voice_readiness():
 
 @router.post("/api/voice/session")
 async def create_voice_session(body: VoiceSessionRequest):
+    # A browser must never choose the tenant/operator it writes data into.
+    settings = get_settings()
     return await voice_service.start_voice_session(
-        operator_id=body.operator_id,
+        operator_id=settings.default_operator_id,
         phone=body.phone,
         name=body.name,
         consent_given=body.consent_given,

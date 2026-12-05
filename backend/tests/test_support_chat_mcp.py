@@ -82,6 +82,24 @@ async def test_mcp_endpoint_contract():
                                  "_meta": {"openai/subject": "s1", "traceparent": "x"}}},
             )
             assert call.json()["result"]["structuredContent"]["decision"] == "BLOCKED"
+            denied_mutation = await client.post(
+                "/api/mcp",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 31,
+                    "method": "tools/call",
+                    "params": {
+                        "name": "create_seat_hold",
+                        "arguments": {
+                            "activity_id": "ACT_RAFTING_16KM",
+                            "slot_id": "SLOT_RAF_1030",
+                            "seats": 1,
+                            "guest_name": "Unauthenticated caller",
+                        },
+                    },
+                },
+            )
+            assert denied_mutation.json()["error"]["code"] == -32001
             v2 = await client.post(
                 "/api/mcp", headers={"MCP-Protocol-Version": "2026-07-28"},
                 json={"jsonrpc": "2.0", "id": 4, "method": "ping"},

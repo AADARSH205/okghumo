@@ -71,8 +71,8 @@ export default function SiteFooter({ onSwitchView, onSelectPrompt, businessNumbe
     setStatusMsg({
       ok: true,
       text: isPhone
-        ? `WhatsApp dispatch alert saved for ${trimmed}. You'll get DNC-safe Saturday slot updates.`
-        : `Dispatch alert saved for ${trimmed}. You'll hear when Saturday seats open.`,
+        ? `We can open WhatsApp for ${trimmed}; this demo does not store alert subscriptions.`
+        : `Thanks — this demo does not store alert subscriptions or send email.`,
     });
     setContact('');
   };

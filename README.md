@@ -138,6 +138,13 @@ cd backend && .venv/bin/pytest -v
 cd frontend && npm run typecheck && npm run test && npm run build
 ```
 
+## Security and deployment notes
+
+- Keep `backend/.env` local; it is ignored by Git. Start from `backend/.env.example` and supply provider credentials through your deployment's secret manager.
+- The owner dashboard API and its live WebSocket require an owner JWT. MCP reads remain public, but hold-changing MCP calls require a trusted connector API key.
+- Public login, demo voice/WhatsApp ingress, and MCP calls have process-local rate limits. For multi-instance production deployments, configure equivalent limits at the CDN/load-balancer or use a shared limiter.
+- Rotate any credential that has ever been committed, sent in chat, or included in a screenshot before production use.
+
 ---
 
 ## Documentation Index

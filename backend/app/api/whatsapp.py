@@ -43,12 +43,13 @@ async def whatsapp_readiness():
 @router.post("/api/whatsapp/inbound")
 async def whatsapp_demo_inbound(body: WhatsAppInboundRequest):
     """Customer/Demo simulator endpoint that routes an inbound WhatsApp message through the AI Receptionist."""
+    settings = get_settings()
     return await whatsapp_service.handle_inbound_message(
         from_phone=body.from_phone,
         text=body.text,
         profile_name=body.profile_name,
         message_id=body.message_id,
-        operator_id=body.operator_id,
+        operator_id=settings.default_operator_id,
         provider="SIMULATED",
         send_outbound_reply=body.send_reply,
     )

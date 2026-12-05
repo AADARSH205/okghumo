@@ -1,3 +1,4 @@
+import hmac
 from typing import Dict, List, Optional
 
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
@@ -64,7 +65,19 @@ chat_ws_manager = SupportChatWSManager()
 
 @router.websocket("/api/ws/dashboard")
 async def dashboard_ws(websocket: WebSocket):
-    await ws_manager.connect(websocket)
+    # Browser WebSockets cannot carry an Authorization header. The owner JWT is
+    # passed as the second negotiated subprotocol rather than in the URL, which
+    # keeps it out of access logs and referrer data.
+    protocols = [p.strip() for p in websocket.headers.get("sec-websocket-protocol", "").split(",")]
+    token = protocols[1] if len(protocols) == 2 and protocols[0] == "okghumo-owner" else ""
+    try:
+        decode_owner_jwt(token)
+    except Exception:
+        await websocket.close(code=4401)
+        return
+
+    await websocket.accept(subprotocol=token)
+    ws_manager.connections.append(websocket)
     try:
         while True:
             await websocket.receive_text()
@@ -87,7 +100,7 @@ async def support_chat_ws(
 
     authorized = False
     is_admin = False
-    if token and chat.get("token_hash") == hash_token(token):
+    if token and hmac.compare_digest(chat.get("token_hash", ""), hash_token(token)):
         authorized = True
     elif owner_token:
         try:
