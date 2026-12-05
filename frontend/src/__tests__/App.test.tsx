@@ -40,7 +40,7 @@ describe('OkGhumo Frontend', () => {
     render(<App />);
     await act(async () => {});
     expect(screen.getByText('OkGhumo AI Receptionist')).toBeInTheDocument();
-    expect(screen.getByText('Demo Caller Simulator')).toBeInTheDocument();
+    expect(screen.getByText(/1\. Choose Guest & Channel/i)).toBeInTheDocument();
 
     const skipLink = screen.getByRole('link', { name: /Skip to main content/i });
     expect(skipLink).toHaveAttribute('href', '#main-content');

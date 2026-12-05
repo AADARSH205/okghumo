@@ -447,22 +447,21 @@ export default function CustomerReceptionist({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-      {/* Left: Synthetic Caller Simulator & Voice Consent */}
-      <div className="panel space-y-6">
+      {/* Left: Guided Setup (Guest Profile, WhatsApp & Voice) */}
+      <div className="panel space-y-5">
         <div>
-          <h2 className="text-xs uppercase tracking-[0.14em] muted flex items-center gap-2 mb-2">
+          <h2 className="text-xs uppercase tracking-[0.14em] muted flex items-center gap-2 mb-1.5">
             <Sparkles className="w-4 h-4 text-[var(--sun)]" aria-hidden="true" />
-            Demo Caller Simulator
+            1. Choose Guest &amp; Channel
           </h2>
           <p className="text-sm text-[var(--ink-2)]">
-            Test realistic English &amp; Hinglish enquiries—verified packages, 15-minute holds,
-            after-hours capture, and human handover.
+            Pick a sample guest profile or start typing directly in English or Hinglish.
           </p>
         </div>
 
         <div className="space-y-3">
           <div className="field">
-            <label htmlFor="synthetic-caller-select">Synthetic Caller</label>
+            <label htmlFor="synthetic-caller-select">Guest Profile</label>
             <select
               id="synthetic-caller-select"
               aria-label="Synthetic Caller"
@@ -481,9 +480,9 @@ export default function CustomerReceptionist({
               type="button"
               onClick={() => startSession(selectedCallerIdx, 'chat')}
               disabled={loading}
-              className="btn sm block"
+              className="btn sun sm block"
             >
-              Start Chat Session
+              Start Web Chat
             </button>
             <button
               type="button"
@@ -496,43 +495,38 @@ export default function CustomerReceptionist({
               WhatsApp Bot
             </button>
           </div>
+          <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+            <span className="muted flex items-center gap-1.5">
+              <WhatsAppIcon className="w-3.5 h-3.5 text-[#1f7a4c]" />
+              WhatsApp ({waMode})
+            </span>
+            <a
+              href={buildWhatsAppUrl(
+                input.trim() || SYNTHETIC_CALLERS[selectedCallerIdx].prompt,
+                waNumber || businessNumber
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="link-u font-semibold inline-flex items-center gap-1"
+              data-testid="receptionist-open-whatsapp"
+            >
+              Continue in WhatsApp App
+              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </a>
+          </div>
         </div>
 
-        <div className="border-t border-[var(--line)] pt-4 space-y-2.5">
+        <div className="rounded-xl border border-[var(--line)] p-3.5 space-y-2.5" style={{ background: 'var(--paper)' }}>
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-[0.12em] muted flex items-center gap-1.5">
-              <WhatsAppIcon className="w-3.5 h-3.5 text-[#1f7a4c]" />
-              WhatsApp Channel
+            <span className="text-xs font-semibold uppercase tracking-[0.1em] muted flex items-center gap-1.5">
+              <Mic className="w-3.5 h-3.5 text-[var(--sun)]" aria-hidden="true" />
+              2. Voice Assistant (Bolna)
             </span>
-            <span className="pill ok">{waMode}</span>
+            <span className={`pill ${voiceMode === 'LIVE' ? 'ok' : 'low'}`}>{voiceMode}</span>
           </div>
           <p className="text-xs text-[var(--ink-2)]">
-            Handoff to mobile WhatsApp with pre-filled prompts or keep DNC-safe hold alerts on your phone.
+            Allow recording consent to speak in your browser or receive an AI phone call.
           </p>
-          <a
-            href={buildWhatsAppUrl(
-              input.trim() || SYNTHETIC_CALLERS[selectedCallerIdx].prompt,
-              waNumber || businessNumber
-            )}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn ghost sm block"
-            data-testid="receptionist-open-whatsapp"
-          >
-            <WhatsAppIcon className="w-4 h-4 text-[#1f7a4c]" />
-            Continue in WhatsApp App
-            <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-          </a>
-        </div>
-
-        <div className="border-t border-[var(--line)] pt-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-[0.12em] muted flex items-center gap-1.5">
-              <Mic className="w-3.5 h-3.5 text-[var(--sun)]" aria-hidden="true" />
-              Voice Channel
-            </span>
-            <span className="pill low">{voiceMode}</span>
-          </div>
 
           <div className="flex flex-wrap gap-2">
             <button
@@ -561,57 +555,60 @@ export default function CustomerReceptionist({
               checked={consentGiven}
               onChange={(e) => setConsentGiven(e.target.checked)}
             />
-            <span>Customer grants recording consent</span>
+            <span>I agree to voice recording for booking &amp; safety accuracy</span>
           </label>
 
-          <button
-            type="button"
-            onClick={() => startSession(selectedCallerIdx, 'voice')}
-            disabled={loading || !consentGiven}
-            className="btn ghost sm block"
-          >
-            {consentGiven ? 'Start Voice Session' : 'Confirm consent to start voice'}
-          </button>
+          <div className="grid grid-cols-1 gap-2">
+            <button
+              type="button"
+              data-testid="bolna-call-btn"
+              disabled={bolnaCalling || !consentGiven}
+              onClick={async () => {
+                const caller = SYNTHETIC_CALLERS[selectedCallerIdx];
+                setBolnaCalling(true);
+                setError(null);
+                try {
+                  const res = await api.initiateBolnaCall({
+                    phone: caller.phone,
+                    name: caller.name,
+                    consent_given: consentGiven,
+                    consent_lang: consentLang,
+                  });
+                  setBolnaCall({ call_id: res.call_id, status: res.status, mode: res.mode, error: res.error });
+                  setIsVoiceActive(true);
+                  window.setTimeout(() => {
+                    api.getBolnaCallStatus(res.call_id).then((st) => {
+                      setBolnaCall({ call_id: st.call_id, status: st.status, mode: st.mode, error: st.error });
+                    }).catch(() => {});
+                  }, 4000);
+                } catch (err) {
+                  const msg = err instanceof Error ? err.message : 'Bolna call initiation failed.';
+                  setError(msg);
+                  setBolnaCall({ call_id: 'ERROR', status: 'FAILED', mode: voiceMode, error: msg });
+                } finally {
+                  setBolnaCalling(false);
+                }
+              }}
+              className="btn sun sm block"
+              title={!consentGiven ? 'Check the recording consent box above first' : 'Initiate an outbound AI call via Bolna'}
+            >
+              {bolnaCalling ? 'Dialing via Bolna AI…' : 'Call My Phone (Bolna AI)'}
+            </button>
 
-          <button
-            type="button"
-            data-testid="bolna-call-btn"
-            disabled={bolnaCalling || !consentGiven}
-            onClick={async () => {
-              const caller = SYNTHETIC_CALLERS[selectedCallerIdx];
-              setBolnaCalling(true);
-              setError(null);
-              try {
-                const res = await api.initiateBolnaCall({
-                  phone: caller.phone,
-                  name: caller.name,
-                  consent_given: consentGiven,
-                  consent_lang: consentLang,
-                });
-                setBolnaCall({ call_id: res.call_id, status: res.status, mode: res.mode, error: res.error });
-                setIsVoiceActive(true);
-                window.setTimeout(() => {
-                  api.getBolnaCallStatus(res.call_id).then((st) => {
-                    setBolnaCall({ call_id: st.call_id, status: st.status, mode: st.mode, error: st.error });
-                  }).catch(() => {});
-                }, 4000);
-              } catch (err) {
-                const msg = err instanceof Error ? err.message : 'Bolna call initiation failed.';
-                setError(msg);
-                setBolnaCall({ call_id: 'ERROR', status: 'FAILED', mode: voiceMode, error: msg });
-              } finally {
-                setBolnaCalling(false);
-              }
-            }}
-            className="btn sun sm block"
-          >
-            {bolnaCalling ? 'Dialing via Bolna AI…' : 'Call Phone via Bolna AI'}
-          </button>
+            <button
+              type="button"
+              onClick={() => startSession(selectedCallerIdx, 'voice')}
+              disabled={loading || !consentGiven}
+              className="btn ghost sm block"
+            >
+              {consentGiven ? 'Start Browser Voice Orb' : 'Confirm consent for voice'}
+            </button>
+          </div>
 
           {bolnaCall && (
-            <div className="text-xs p-2.5 rounded-xl border border-[var(--line)]" data-testid="bolna-call-status">
+            <div className="text-xs p-2.5 rounded-xl border border-[var(--line)]" style={{ background: 'var(--card)' }} data-testid="bolna-call-status">
               <div className="flex items-center justify-between gap-2">
-                <strong>Bolna Call: {bolnaCall.status}</strong>
+                <strong>Call Status: {bolnaCall.status}</strong>
                 <span className="pill">{bolnaCall.mode}</span>
               </div>
               {bolnaCall.error && (
@@ -630,11 +627,11 @@ export default function CustomerReceptionist({
           )}
         </div>
 
-        <div className="border-t border-[var(--line)] pt-4 space-y-2.5">
-          <div className="text-xs font-semibold uppercase tracking-[0.1em] muted">
-            Quick Scripted Prompts
-          </div>
-          <div className="flex flex-wrap gap-2">
+        <details className="border-t border-[var(--line)] pt-3">
+          <summary className="text-xs font-semibold uppercase tracking-[0.1em] muted cursor-pointer">
+            Sample Questions ({QUICK_PROMPTS.length})
+          </summary>
+          <div className="flex flex-wrap gap-1.5 mt-2.5">
             {QUICK_PROMPTS.map((q) => (
               <button
                 key={q}
@@ -646,11 +643,11 @@ export default function CustomerReceptionist({
               </button>
             ))}
           </div>
-        </div>
+        </details>
       </div>
 
       {/* Right: Customer Chat Interface */}
-      <div className="lg:col-span-2 panel flex flex-col h-[660px] !p-0 overflow-hidden">
+      <div className="lg:col-span-2 panel flex flex-col min-h-[520px] lg:h-[660px] !p-0 overflow-hidden">
         <div className="px-6 py-4 border-b border-[var(--line)] flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="!mb-0.5 text-[24px]">OkGhumo AI Receptionist</h2>
@@ -766,9 +763,23 @@ export default function CustomerReceptionist({
             </div>
           )}
           {messages.length === 0 && (
-            <div className="empty mt-10">
-              Namaste! Ask in English or Hinglish about 16km Rafting (INR 1,000), 83m Bungee
-              (INR 4,300), live Saturday/Sunday slots, safety rules, or 15-minute holds.
+            <div className="empty mt-6 space-y-3">
+              <p>
+                <strong>Namaste!</strong> Ask in English or Hinglish about prices, live Saturday/Sunday slots,
+                weight/safety rules, or 15-minute holds—or tap a question below to start:
+              </p>
+              <div className="flex flex-wrap justify-center gap-2 pt-1">
+                {QUICK_PROMPTS.slice(0, 4).map((q) => (
+                  <button
+                    key={q}
+                    type="button"
+                    onClick={() => handleSend(q)}
+                    className="chip text-xs"
+                  >
+                    {q}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
