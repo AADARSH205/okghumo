@@ -57,6 +57,20 @@ export default function CustomerReceptionist({
   businessNumber = null,
 }: CustomerReceptionistProps) {
   const [selectedCallerIdx, setSelectedCallerIdx] = useState(0);
+  const [customName, setCustomName] = useState('');
+  const [customPhone, setCustomPhone] = useState('');
+
+  const getActiveCaller = (idx = selectedCallerIdx) => {
+    if (idx === -1) {
+      return {
+        label: 'Custom Guest',
+        name: customName.trim() || 'Explorer Guest',
+        phone: customPhone.trim() || '+919800009999',
+        prompt: '',
+      };
+    }
+    return SYNTHETIC_CALLERS[idx] || SYNTHETIC_CALLERS[0];
+  };
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [sessionToken, setSessionToken] = useState<string | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
@@ -171,7 +185,7 @@ export default function CustomerReceptionist({
       }
       setInput(caller.prompt);
       } catch {
-        const caller = SYNTHETIC_CALLERS[callerIdx];
+        const caller = getActiveCaller(callerIdx);
         const fallbackId = `SES_LOCAL_${callerIdx}`;
         setSessionId(fallbackId);
         setSessionToken('local_concierge');
@@ -209,7 +223,7 @@ export default function CustomerReceptionist({
     if (!customText) setInput('');
 
     try {
-      const caller = SYNTHETIC_CALLERS[selectedCallerIdx];
+      const caller = getActiveCaller();
       let res: {
         session_id: string;
         lead_id: string;
@@ -473,8 +487,33 @@ export default function CustomerReceptionist({
                   {c.label}
                 </option>
               ))}
+              <option value={-1}>+ Custom Guest (New Entry)</option>
             </select>
           </div>
+          {selectedCallerIdx === -1 && (
+            <div className="grid grid-cols-1 gap-2 p-2.5 rounded-xl border border-[var(--line)]" style={{ background: 'var(--paper)' }} data-testid="custom-guest-fields">
+              <div className="field">
+                <label htmlFor="custom-guest-name" className="text-xs">Guest Name</label>
+                <input
+                  id="custom-guest-name"
+                  type="text"
+                  value={customName}
+                  onChange={(e) => setCustomName(e.target.value)}
+                  placeholder="e.g. Rahul Sharma"
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="custom-guest-phone" className="text-xs">Phone Number</label>
+                <input
+                  id="custom-guest-phone"
+                  type="tel"
+                  value={customPhone}
+                  onChange={(e) => setCustomPhone(e.target.value)}
+                  placeholder="+91 98..."
+                />
+              </div>
+            </div>
+          )}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -502,7 +541,7 @@ export default function CustomerReceptionist({
             </span>
             <a
               href={buildWhatsAppUrl(
-                input.trim() || SYNTHETIC_CALLERS[selectedCallerIdx].prompt,
+                input.trim() || getActiveCaller().prompt || 'Hi OkGhumo! Please help me check live adventure slots.',
                 waNumber || businessNumber
               )}
               target="_blank"
@@ -564,7 +603,11 @@ export default function CustomerReceptionist({
               data-testid="bolna-call-btn"
               disabled={bolnaCalling || !consentGiven}
               onClick={async () => {
-                const caller = SYNTHETIC_CALLERS[selectedCallerIdx];
+                const caller = getActiveCaller();
+                if (selectedCallerIdx === -1 && customPhone.replace(/\D/g, '').length < 10) {
+                  setError('Please enter a valid 10-digit phone number for the custom guest.');
+                  return;
+                }
                 setBolnaCalling(true);
                 setError(null);
                 try {
