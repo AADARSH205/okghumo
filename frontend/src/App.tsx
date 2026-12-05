@@ -132,13 +132,14 @@ export default function App() {
                   <div>
                     <span className="eyebrow">24×7 Hinglish &amp; English Desk</span>
                     <h2>
-                      Live <em>receptionist</em> &amp; holds
+                      Never miss an <em>enquiry</em>, day or night
                     </h2>
                   </div>
                   <div className="side">
                     <p>
-                      Test synthetic callers or ask directly via Web Chat, Voice, or WhatsApp. Every
-                      seat hold and safety gate runs against the authoritative backend.
+                      OkGhumo&apos;s AI receptionist answers verified package &amp; pricing questions in
+                      English and Hinglish, captures 15-minute seat holds after hours, and escalates
+                      special requests to human staff via Web Chat, Voice, or WhatsApp.
                     </p>
                   </div>
                 </div>

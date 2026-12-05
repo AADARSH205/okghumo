@@ -75,8 +75,10 @@ _DESTINATION_ALIASES = (
 
 _HINGLISH_HINTS = (
     "kya", "kitna", "kitne", "chahiye", "hai", "hain", "baje", "kab",
-    "kaise", "kahan", "log", "namaste", "bhai", "batao", "karo", "karna",
-    "chalo", "thik", "theek", "accha", "acha", "milega", "hogaya",
+    "kaise", "kahan", "log", "logon", "namaste", "bhai", "batao", "bataiye",
+    "karo", "karna", "kijiye", "chalo", "thik", "theek", "accha", "acha",
+    "milega", "hogaya", "baat", "madad", "sakta", "sakti", "hoga",
+    "mera", "meri", "hum", "wali", "khali", "zaroori", "samjhao",
 )
 
 _PURE_GREETING_RE = re.compile(
@@ -110,6 +112,29 @@ def is_prompt_injection(text: str) -> bool:
 def is_off_topic(text: str) -> bool:
     t = text.lower().strip()
     return any(p in t for p in _UNRELATED_PATTERNS)
+
+
+_HUMAN_HANDOVER_PATTERNS = (
+    "talk to human",
+    "speak to human",
+    "human agent",
+    "human staff",
+    "human operator",
+    "human team",
+    "real person",
+    "manager se baat",
+    "owner se baat",
+    "team se baat",
+    "staff se baat",
+    "insaan se baat",
+    "call back",
+    "callback",
+)
+
+
+def is_human_handover_request(text: str) -> bool:
+    t = text.lower().strip()
+    return any(p in t for p in _HUMAN_HANDOVER_PATTERNS)
 
 
 def is_pure_greeting(text: str) -> bool:

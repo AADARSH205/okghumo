@@ -444,7 +444,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  sendMessage: (sessionId: string, token: string, text: string) =>
+  sendMessage: (sessionId: string, token: string, text: string, requestKey?: string) =>
     req<{
       session_id: string;
       lead_id: string;
@@ -455,8 +455,93 @@ export const api = {
     }>(`/api/conversations/${sessionId}/messages`, {
       method: 'POST',
       headers: { 'X-Session-Token': token },
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, ...(requestKey ? { request_key: requestKey } : {}) }),
     }),
+  streamMessage: async (
+    sessionId: string,
+    token: string,
+    text: string,
+    onChunk: (partialReply: string) => void,
+    requestKey?: string,
+  ): Promise<{
+    session_id: string;
+    lead_id: string;
+    reply: string;
+    tools_used: string[];
+    action_result: Record<string, unknown>;
+    claim_recorded: ClaimEvidence | null;
+  }> => {
+    const res = await fetch(`${API_BASE}/api/conversations/${sessionId}/messages/stream`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Session-Token': token,
+      },
+      body: JSON.stringify({ text, ...(requestKey ? { request_key: requestKey } : {}) }),
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData.detail || errData.message || `Stream failed (${res.status})`);
+    }
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('text/event-stream') || !res.body) {
+      return api.sendMessage(sessionId, token, text, requestKey);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let assembled = '';
+    let finalMeta: {
+      session_id?: string;
+      lead_id?: string;
+      tools_used?: string[];
+      action_result?: Record<string, unknown>;
+      claim_recorded?: ClaimEvidence | null;
+    } = {};
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split('\n');
+      buffer = lines.pop() || '';
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith('data:')) continue;
+        const payloadText = line.slice(5).trim();
+        if (!payloadText) continue;
+        try {
+          const evt = JSON.parse(payloadText) as {
+            type?: string;
+            text?: string;
+            session_id?: string;
+            lead_id?: string;
+            tools_used?: string[];
+            action_result?: Record<string, unknown>;
+            claim_recorded?: ClaimEvidence | null;
+          };
+          if (evt.type === 'chunk' && evt.text) {
+            assembled += evt.text;
+            onChunk(assembled);
+          } else if (evt.type === 'done') {
+            finalMeta = evt;
+          }
+        } catch {
+          // Ignore malformed SSE frame
+        }
+      }
+    }
+
+    return {
+      session_id: finalMeta.session_id || sessionId,
+      lead_id: finalMeta.lead_id || '',
+      reply: assembled.trim(),
+      tools_used: finalMeta.tools_used || [],
+      action_result: finalMeta.action_result || {},
+      claim_recorded: finalMeta.claim_recorded ?? null,
+    };
+  },
   ownerLogin: (username: string, password: string) =>
     req<{ access_token: string; owner_username: string; operator_id: string }>('/api/auth/login', {
       method: 'POST',

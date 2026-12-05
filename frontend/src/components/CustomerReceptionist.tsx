@@ -36,19 +36,19 @@ type BrowserRecognition = {
 };
 
 const SYNTHETIC_CALLERS = [
-  { label: 'Rohit Verma (6→9 Resize)', phone: '+919800000103', name: 'Rohit Verma', prompt: 'Please hold 6 seats for 10:30 AM rafting' },
-  { label: 'Priya Nair (Returning)', phone: '+919800000102', name: 'Priya Nair', prompt: 'Hi, what is my booking status?' },
-  { label: 'Kabir Das (38kg Bungee)', phone: '+919800000105', name: 'Kabir Das', prompt: 'Can I book 83m bungee? My weight is 38 kg.' },
-  { label: 'Meera Joshi (Pregnancy)', phone: '+919800000104', name: 'Meera Joshi', prompt: 'Hi, I want rafting for 2 people, I am pregnant.' },
-  { label: 'Sneha Patel (GoPro FAQ)', phone: '+919800000108', name: 'Sneha Patel', prompt: 'Do you provide GoPro rentals or waterproof phone pouches for rafting?' },
-  { label: 'New Guest (Saturday)', phone: '+919800000999', name: 'Demo Guest', prompt: 'Hi, do you have rafting availability for 4 people on Saturday?' },
+  { label: 'Rohit Verma (6→9 Hold Resize)', phone: '+919800000103', name: 'Rohit Verma', prompt: '4 logon ke liye Saturday 10:30 AM rafting hold kar do' },
+  { label: 'Priya Nair (Returning Status)', phone: '+919800000102', name: 'Priya Nair', prompt: 'Hi, what is my booking status?' },
+  { label: 'Kabir Das (38kg Safety Gate)', phone: '+919800000105', name: 'Kabir Das', prompt: 'Mera weight 38 kg hai, kya main 83m bungee kar sakta hoon?' },
+  { label: 'Meera Joshi (Human Escalation)', phone: '+919800000104', name: 'Meera Joshi', prompt: 'Hi, I want rafting for 2 people, I am pregnant.' },
+  { label: 'Sneha Patel (After-Hours FAQ)', phone: '+919800000108', name: 'Sneha Patel', prompt: 'River rafting ka price kya hai aur kya swimming zaroori hai?' },
+  { label: 'New Guest (Human Handover)', phone: '+919800000999', name: 'Demo Guest', prompt: 'Please connect me with your human team for a 12-person corporate trip.' },
 ];
 
 const QUICK_PROMPTS = [
-  'Check rafting availability for 6 people',
-  'Hold 6 seats at 10:30 AM',
+  'River rafting ka price kya hai?',
+  '4 logon ke liye Saturday 10:30 AM hold kar do',
   'Resize my hold to 9 people',
-  'Hold 3 seats at 1:00 PM',
+  'Talk to human team for custom request',
 ];
 
 export default function CustomerReceptionist({
@@ -81,6 +81,8 @@ export default function CustomerReceptionist({
   // Keyed globally by hold_id across sessions so re-querying an existing ACTIVE hold never double-counts seats.
   const trackedHoldsRef = useRef<Record<string, number>>({});
   const recognitionRef = useRef<BrowserRecognition | null>(null);
+  const inFlightRef = useRef(false);
+  const lastSubmitRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
 
   useEffect(() => {
     api.voiceReadiness()
@@ -188,11 +190,20 @@ export default function CustomerReceptionist({
 
   const handleSend = async (customText?: string, fromVoice = false) => {
     const text = (customText ?? input).trim();
-    if (!text || loading) return;
+    const now = Date.now();
+    if (!text || loading || inFlightRef.current) return;
+    if (lastSubmitRef.current.text === text && now - lastSubmitRef.current.at < 1500) {
+      return;
+    }
+    inFlightRef.current = true;
+    lastSubmitRef.current = { text, at: now };
+
+    const requestKey = `req_${now}_${Math.random().toString(36).slice(2, 8)}`;
+    const assistantMsgId = `a_${now}`;
 
     setError(null);
     setLoading(true);
-    setMessages((prev) => [...prev, { id: `c_${Date.now()}`, role: 'customer', text }]);
+    setMessages((prev) => [...prev, { id: `c_${now}`, role: 'customer', text }]);
     if (!customText) setInput('');
 
     try {
@@ -213,6 +224,16 @@ export default function CustomerReceptionist({
         });
         setSessionId(waRes.session_id);
         res = waRes;
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: assistantMsgId,
+            role: 'assistant',
+            text: res.reply,
+            tools: res.tools_used,
+            isHold: Boolean((res.action_result as { hold?: Record<string, unknown> })?.hold?.hold_created),
+          },
+        ]);
       } else {
         let sid = sessionId;
         let tok = sessionToken;
@@ -227,7 +248,55 @@ export default function CustomerReceptionist({
           setSessionId(sid);
           setSessionToken(tok);
         }
-        res = await api.sendMessage(sid, tok, text);
+
+        let streamBubbleAdded = false;
+        if (typeof api.streamMessage === 'function') {
+          res = await api.streamMessage(
+            sid,
+            tok,
+            text,
+            (partialReply) => {
+              setMessages((prev) => {
+                if (!streamBubbleAdded) {
+                  streamBubbleAdded = true;
+                  return [
+                    ...prev,
+                    { id: assistantMsgId, role: 'assistant', text: partialReply },
+                  ];
+                }
+                return prev.map((m) =>
+                  m.id === assistantMsgId ? { ...m, text: partialReply } : m
+                );
+              });
+            },
+            requestKey,
+          );
+        } else {
+          res = await api.sendMessage(sid, tok, text, requestKey);
+        }
+
+        const holdInfo = (res.action_result as { hold?: Record<string, unknown> })?.hold;
+        const holdUpdated = Boolean(holdInfo && (holdInfo.hold_created || holdInfo.modified));
+        setMessages((prev) => {
+          const exists = prev.some((m) => m.id === assistantMsgId);
+          if (!exists) {
+            return [
+              ...prev,
+              {
+                id: assistantMsgId,
+                role: 'assistant',
+                text: res.reply,
+                tools: res.tools_used,
+                isHold: holdUpdated,
+              },
+            ];
+          }
+          return prev.map((m) =>
+            m.id === assistantMsgId
+              ? { ...m, text: res.reply, tools: res.tools_used, isHold: holdUpdated }
+              : m
+          );
+        });
       }
       const holdInfo = (res.action_result as { hold?: Record<string, unknown> })?.hold;
       const holdUpdated = Boolean(holdInfo && (holdInfo.hold_created || holdInfo.modified));
@@ -251,18 +320,13 @@ export default function CustomerReceptionist({
         }
       }
 
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `a_${Date.now()}`,
-          role: 'assistant',
-          text: res.reply,
-          tools: res.tools_used,
-          isHold: holdUpdated,
-        },
-      ]);
       if (fromVoice || isVoiceActive) speakVoiceReply(res.reply);
-    } catch {
+    } catch (err) {
+      const errMsg = err instanceof Error ? err.message : '';
+      if (errMsg.includes('Too many messages') || errMsg.includes('429')) {
+        setError(errMsg);
+        return;
+      }
       const localRes = evaluateOfflineConcierge(text, messages);
       if (localRes.holdInfo) {
         setActiveHold(localRes.holdInfo);
@@ -274,7 +338,7 @@ export default function CustomerReceptionist({
       setMessages((prev) => [
         ...prev,
         {
-          id: `a_${Date.now()}`,
+          id: assistantMsgId,
           role: 'assistant',
           text: localRes.reply,
           tools: localRes.toolsUsed,
@@ -283,6 +347,7 @@ export default function CustomerReceptionist({
       ]);
       if (fromVoice || isVoiceActive) speakVoiceReply(localRes.reply);
     } finally {
+      inFlightRef.current = false;
       setLoading(false);
     }
   };
@@ -388,7 +453,8 @@ export default function CustomerReceptionist({
             Demo Caller Simulator
           </h2>
           <p className="text-sm text-[var(--ink-2)]">
-            Select a synthetic persona to test grounded AI reception, safety rules, and temporary holds.
+            Test realistic English &amp; Hinglish enquiries—verified packages, 15-minute holds,
+            after-hours capture, and human handover.
           </p>
         </div>
 
@@ -643,7 +709,8 @@ export default function CustomerReceptionist({
           )}
           {messages.length === 0 && (
             <div className="empty mt-10">
-              Start a session from the simulator or send a message below.
+              Namaste! Ask in English or Hinglish about 16km Rafting (INR 1,000), 83m Bungee
+              (INR 4,300), live Saturday/Sunday slots, safety rules, or 15-minute holds.
             </div>
           )}
 
@@ -721,7 +788,7 @@ export default function CustomerReceptionist({
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about availability, temporary holds, safety rules..."
+              placeholder="Ask in English or Hinglish — prices, slots, holds, safety..."
             />
           </div>
           <button

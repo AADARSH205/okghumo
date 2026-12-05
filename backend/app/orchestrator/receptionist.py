@@ -1,10 +1,12 @@
 import asyncio
 import json
 import re
+import time
 import uuid
 from typing import Any, AsyncIterator, Dict, List, Optional
 
 from app.core.config import get_settings
+from app.core.logging import get_logger
 from app.db.mongo import get_db
 from app.orchestrator.agent import run_agentic_turn
 from app.orchestrator.guardrails import (
@@ -19,6 +21,7 @@ from app.orchestrator.guardrails import (
     extract_response_depth,
     extract_slot_id,
     extract_weight,
+    is_human_handover_request,
     is_off_topic,
     is_prompt_injection,
     is_pure_greeting,
@@ -28,6 +31,9 @@ from app.orchestrator.tools import AgentToolExecutor
 from app.services.knowledge_base import retrieve_kb_chunks
 from app.services.memory_service import memory_service
 from app.services.timeline_service import timeline_service
+
+logger = get_logger("okghumo.receptionist")
+_RECENT_REQUEST_RESULTS: Dict[str, Dict[str, Any]] = {}
 
 
 class ConversationOrchestrator:
@@ -359,9 +365,19 @@ class ConversationOrchestrator:
                     f"{s['label']} ({s['available']} seats left, INR {s['price_per_person']}/person)"
                     for s in matching
                 )
+                if lang == "hinglish":
+                    return (
+                        f"{party_size} logon ke liye yeh live slots available hain: {slot_lines}. "
+                        "Kya main inmein se kisi slot par 15-minute ka temporary hold laga doon?"
+                    )
                 return (
                     f"For {party_size} guests, we have availability in: {slot_lines}. "
                     "Would you like me to place a temporary 15-minute hold on one of these slots?"
+                )
+            if lang == "hinglish":
+                return (
+                    f"Abhi is activity ke kisi slot mein {party_size} seats available nahi hain. "
+                    "Kya aap koi doosra time ya chhota group size check karna chahenge?"
                 )
             return (
                 f"Currently no slots have {party_size} seats available for that activity. "
@@ -381,6 +397,11 @@ class ConversationOrchestrator:
         channel: str = "chat",
         request_key: Optional[str] = None,
     ) -> Dict[str, Any]:
+        t_start = time.perf_counter()
+        if request_key:
+            dedup_key = f"{session_id}:{request_key}"
+            if dedup_key in _RECENT_REQUEST_RESULTS:
+                return _RECENT_REQUEST_RESULTS[dedup_key]
         check_rate_limit(session_id)
         db = get_db()
         settings = get_settings()
@@ -447,6 +468,24 @@ class ConversationOrchestrator:
                 "I cannot override Bucketlistt safety rules, verified INR prices, or booking policies. "
                 "I can gladly help you check live adventure availability, weight/age limits, or place a standard 15-minute temporary hold."
             )
+        elif is_human_handover_request(text):
+            await executor.execute("log_knowledge_gap", {"question": text})
+            executor._add_tool("human_handover")
+            if detected_lang == "hinglish":
+                reply_text = (
+                    "Bilkul! Maine aapki request hamari human adventure team (+91 85118 38237) ko escalate kar di hai. "
+                    "Hamare staff aapse jaldi connect karenge — tab tak aap WhatsApp ya chat par slot details bhi dekh sakte hain."
+                )
+            elif detected_lang == "hindi":
+                reply_text = (
+                    "बिल्कुल! मैंने आपका अनुरोध हमारी ह्यूमन एडवेंचर टीम (+91 85118 38237) को भेज दिया है। "
+                    "हमारी टीम आपसे शीघ्र संपर्क करेगी।"
+                )
+            else:
+                reply_text = (
+                    "Sure! I have escalated your request to our human adventure team (+91 85118 38237) for personal assistance. "
+                    "Our staff will follow up shortly—you can also message us directly on WhatsApp anytime."
+                )
         elif is_off_topic(text):
             executor._add_tool("concierge_redirect")
             reply_text = (
@@ -631,7 +670,18 @@ class ConversationOrchestrator:
         except Exception:
             pass
 
-        return {
+        latency_ms = round((time.perf_counter() - t_start) * 1000.0, 2)
+        logger.info(
+            "receptionist_turn",
+            extra={
+                "session_id": session_id,
+                "channel": channel,
+                "lang": detected_lang,
+                "tools_used": executor.tools_used,
+                "latency_ms": latency_ms,
+            },
+        )
+        response_payload = {
             "session_id": session_id,
             "lead_id": lead_id,
             "channel": channel,
@@ -640,7 +690,14 @@ class ConversationOrchestrator:
             "tools_used": executor.tools_used,
             "action_result": executor.action_result,
             "claim_recorded": executor.claim_recorded,
+            "latency_ms": latency_ms,
         }
+        if request_key:
+            dedup_key = f"{session_id}:{request_key}"
+            if len(_RECENT_REQUEST_RESULTS) >= 500:
+                _RECENT_REQUEST_RESULTS.clear()
+            _RECENT_REQUEST_RESULTS[dedup_key] = response_payload
+        return response_payload
 
     async def stream_message(
         self,
