@@ -85,18 +85,38 @@ class ConversationOrchestrator:
             res = await executor.execute("search_catalog_experiences", {"destination": "Bir Billing", "query": text})
             return res["message"]
 
-        if medical_flags or (weight_kg is not None and "safety_validate" not in executor.tools_used):
+        if (
+            medical_flags
+            and (faq := match_approved_faq(text, ctx["approved_faqs"])) is not None
+            and (faq.get("category") == "safety" or str(faq.get("faq_id", "")).startswith("RULE_"))
+        ):
+            executor._add_tool("approved_faq")
+            executor.action_result["faq"] = faq
+            return f"{faq['answer']} (Approved FAQ: {faq['faq_id']})"
+
+        if (
+            medical_flags
+            or (weight_kg is not None and "safety_validate" not in executor.tools_used)
+            or (age is not None and "safety_validate" not in executor.tools_used and not any(k in t_lower for k in ("minimum age", "max age", "age limit")))
+        ):
             safety = await executor.execute(
                 "evaluate_safety",
                 {
                     "activity_id": activity_id,
                     "seats": party_size,
+                    "age": age,
                     "weight_kg": weight_kg,
                     "medical_flags": medical_flags,
                 },
             )
             alt = safety.get("alternative_activity_name")
             alt_msg = f" As a gentle alternative, we offer {alt}." if alt else ""
+            if safety["decision"] == "UNKNOWN_CONDITION":
+                gap_res = await executor.execute("log_knowledge_gap", {"question": text})
+                return (
+                    "For safety reasons, we cannot recommend or book high-adrenaline activities with that condition without medical and operator clearance. "
+                    f"{gap_res['message']}"
+                )
             if safety["decision"] == "REVIEW":
                 return (
                     f"Thank you for sharing that, {customer_name}. {safety['reason']}{alt_msg} "
@@ -107,7 +127,9 @@ class ConversationOrchestrator:
                 return f"{safety['reason']}{alt_b}"
             return f"Safety screening passed: {safety['reason']}"
 
-        if ctx["active_holds"] and any(k in t_lower for k in ("resize", "make it", "change to", "add ", "expand")):
+        if ctx["active_holds"] and any(
+            k in t_lower for k in ("resize", "make it", "make that", "change to", "change it", "reduce", "decrease", "instead", "update", "add ", "expand")
+        ):
             if extracted_size:
                 mod_res = await executor.execute(
                     "modify_active_hold",
@@ -123,6 +145,32 @@ class ConversationOrchestrator:
         ):
             sync_res = await executor.execute("sync_booking_party_size", {"new_seats": extracted_size})
             return sync_res["message"]
+
+        if any(k in t_lower for k in ("passport", "ready for tomorrow", "booking ready", "check-in status", "safety form")):
+            gp_res = await executor.execute("get_group_passport_status", {})
+            return gp_res["message"]
+
+        if any(k in t_lower for k in ("booking status", "current booking", "hold status", "my booking", "my hold")):
+            status_res = await executor.execute("get_booking_status", {})
+            executor._add_tool("get_booking_status")
+            holds = status_res.get("active_holds") or []
+            bookings = status_res.get("recent_bookings") or []
+            parts = []
+            if holds:
+                h = holds[0]
+                tot = h.get("total_amount") or h.get("total_inr") or h.get("amount")
+                tot_str = f" (Total: INR {tot})" if tot is not None else ""
+                parts.append(
+                    f"Active temporary hold {h['hold_id']}: {h['seats']} seats on {h.get('slot_label') or h['slot_id']}{tot_str}."
+                )
+            if bookings:
+                b = bookings[0]
+                parts.append(
+                    f"Confirmed booking {b['booking_id']}: {b['seats']} seats on {b.get('slot_label') or b['slot_id']} ({b['status']})."
+                )
+            if parts:
+                return " ".join(parts)
+            return "You don't have any active temporary holds or confirmed bookings right now. Would you like to check available slots?"
 
         if awaiting_field == "party_size" and extracted_size is not None:
             avail = await executor.execute(
@@ -144,8 +192,31 @@ class ConversationOrchestrator:
                 "Would you like to check another time or smaller group?"
             )
 
+        has_avail_intent = (
+            any(k in t_lower for k in ("avail", "slot", "seat", "saturday", "sunday", "time", "open", "schedule", "रविवार", "उपलब्ध", "सीटें"))
+            or extracted_size is not None
+        )
+        is_info_question = any(
+            k in t_lower
+            for k in (
+                "how early", "reporting", "reschedule", "cancel", "refund", "discount", "student",
+                "swim", "swimming", "wear", "bring", "distance", "stretch", "how long", "duration",
+                "expire", "expires", "included", "inclusion", "what is in", "price", "cost",
+                "how much", "kitna", "किराया", "minimum age", "weight limit", "what happens",
+                "tell me about", "guardian", "parent", "consent",
+            )
+        ) or ("do you have" in t_lower and not has_avail_intent)
+        is_unverified_detail = any(
+            k in t_lower
+            for k in ("wheelchair", "gstin", "pet ", "dog", "helicopter", "locker", "changing room", "parking")
+        )
+        if is_unverified_detail:
+            gap_res = await executor.execute("log_knowledge_gap", {"question": text})
+            return gap_res["message"]
+
         if (
-            any(k in t_lower for k in ("hold", "reserve", "lock", "book ", "book\t", "want to book"))
+            not is_info_question
+            and bool(re.search(r"\b(hold|reserve|lock|book)\b", t_lower))
             and "status" not in t_lower
             and "my booking" not in t_lower
             and "can " not in t_lower[:6]
@@ -171,12 +242,20 @@ class ConversationOrchestrator:
             and "avail" not in t_lower
             and "slot" not in t_lower
             and extracted_size is None
-            and not any(k in t_lower for k in ("compare", "difference", " vs ", "cheaper", "cheapest", "best option"))
+            and not any(k in t_lower for k in ("compare", "difference", " vs ", "cheaper", "cheapest", "best option", "discount", "student", "minimum age", "weight limit"))
             and (faq := match_approved_faq(text, ctx["approved_faqs"])) is not None
         ):
             executor._add_tool("approved_faq")
             executor.action_result["faq"] = faq
             return f"{faq['answer']} (Approved FAQ: {faq['faq_id']})"
+
+        if (
+            ctx["recent_bookings"]
+            and extracted_size is not None
+            and any(k in t_lower for k in ("resize", "make it", "change", "update", "group size", "add ", "expand"))
+        ):
+            sync_res = await executor.execute("sync_booking_party_size", {"new_seats": extracted_size})
+            return sync_res["message"]
 
         if any(k in t_lower for k in ("passport", "ready for tomorrow", "booking ready", "check-in status", "safety form")):
             gp_res = await executor.execute("get_group_passport_status", {})
@@ -244,30 +323,37 @@ class ConversationOrchestrator:
                 )
             )
         ) and (
-            (
-                any(
-                    k in t_lower
-                    for k in (
-                        "included", "inclusion", "exclusion", "what is in", "package", "cost",
-                        "price", "how much", "offer", "adventures", "activities", "where",
-                        "reach", "direction", "pickup", "cancel", "refund", "policy", "safety",
+            is_info_question
+            or (
+                (
+                    any(
+                        k in t_lower
+                        for k in (
+                            "included", "inclusion", "exclusion", "what is in", "package", "cost",
+                            "price", "how much", "offer", "adventures", "activities", "where",
+                            "reach", "direction", "pickup", "cancel", "refund", "policy", "safety",
+                        )
                     )
+                    or bool(re.search(r"\b(that|it)\b", t_lower))
                 )
-                or bool(re.search(r"\b(that|it)\b", t_lower))
+                and "avail" not in t_lower
+                and "slot" not in t_lower
+                and extracted_size is None
             )
-            and "avail" not in t_lower
-            and "slot" not in t_lower
-            and extracted_size is None
         ):
             executor._add_tool("knowledge_base")
             executor.action_result["kb_chunks"] = [c["id"] for c in kb_chunks]
             return kb_chunks[0]["content"]
 
-        if any(k in t_lower for k in ("avail", "slot", "seat", "saturday", "sunday", "time", "open", "schedule")) or extracted_size is not None:
+        if (
+            any(k in t_lower for k in ("avail", "slot", "seat", "saturday", "sunday", "time", "open", "schedule", "रविवार", "उपलब्ध", "सीटें"))
+            or extracted_size is not None
+        ):
             avail = await executor.execute(
                 "check_availability", {"activity_id": activity_id, "party_size": party_size}
             )
-            matching = avail["matching_slots"][:3]
+            all_matching = avail["matching_slots"]
+            matching = all_matching[:5] if any(k in t_lower for k in ("afternoon", "16:30", "4:30", "15:00", "3:00")) else all_matching[:3]
             if matching:
                 slot_lines = ", ".join(
                     f"{s['label']} ({s['available']} seats left, INR {s['price_per_person']}/person)"
@@ -372,27 +458,41 @@ class ConversationOrchestrator:
             res = await executor.execute("search_catalog_experiences", {"destination": "Bir Billing", "query": text})
             reply_text = res["message"]
         elif medical_flags := detect_medical_flags(text):
-            safety = await executor.execute(
-                "evaluate_safety",
-                {
-                    "activity_id": activity_id,
-                    "seats": party_size,
-                    "weight_kg": weight_kg,
-                    "medical_flags": medical_flags,
-                },
-            )
-            alt = safety.get("alternative_activity_name")
-            alt_msg = f" As a gentle alternative, we offer {alt}." if alt else ""
-            if safety["decision"] == "REVIEW":
-                reply_text = (
-                    f"Thank you for sharing that, {customer_name}. {safety['reason']}{alt_msg} "
-                    "I have escalated this to our operator team so the owner can personally review and reach out."
-                )
-            elif safety["decision"] == "BLOCKED":
-                alt_b = f" You can safely try {alt} instead." if alt else ""
-                reply_text = f"{safety['reason']}{alt_b}"
+            if (
+                (faq := match_approved_faq(text, ctx["approved_faqs"])) is not None
+                and (faq.get("category") == "safety" or str(faq.get("faq_id", "")).startswith("RULE_"))
+            ):
+                executor._add_tool("approved_faq")
+                executor.action_result["faq"] = faq
+                reply_text = f"{faq['answer']} (Approved FAQ: {faq['faq_id']})"
             else:
-                reply_text = f"Safety screening passed: {safety['reason']}"
+                safety = await executor.execute(
+                    "evaluate_safety",
+                    {
+                        "activity_id": activity_id,
+                        "seats": party_size,
+                        "weight_kg": weight_kg,
+                        "medical_flags": medical_flags,
+                    },
+                )
+                alt = safety.get("alternative_activity_name")
+                alt_msg = f" As a gentle alternative, we offer {alt}." if alt else ""
+                if safety["decision"] == "UNKNOWN_CONDITION":
+                    gap_res = await executor.execute("log_knowledge_gap", {"question": text})
+                    reply_text = (
+                        "For safety reasons, we cannot recommend or book high-adrenaline activities with that condition without medical and operator clearance. "
+                        f"{gap_res['message']}"
+                    )
+                elif safety["decision"] == "REVIEW":
+                    reply_text = (
+                        f"Thank you for sharing that, {customer_name}. {safety['reason']}{alt_msg} "
+                        "I have escalated this to our operator team so the owner can personally review and reach out."
+                    )
+                elif safety["decision"] == "BLOCKED":
+                    alt_b = f" You can safely try {alt} instead." if alt else ""
+                    reply_text = f"{safety['reason']}{alt_b}"
+                else:
+                    reply_text = f"Safety screening passed: {safety['reason']}"
         elif weight_kg is not None and budget_max is None:
             safety = await executor.execute(
                 "evaluate_safety",

@@ -86,13 +86,18 @@ VERIFIED_KB: tuple[KBChunk, ...] = (
         title="Rishikesh River Rafting Packages (12km, 16km, Dronecraft, 24km)",
         activity_id="ACT_RAFTING_16KM",
         destination="Rishikesh",
-        keywords=("rafting", "raft", "shivpuri", "16km", "12km", "24km", "dronecraft", "river", "ganga", "price", "cost", "included", "inclusions", "exclusions", "package", "video"),
+        keywords=(
+            "rafting", "raft", "shivpuri", "nim", "16km", "12km", "24km", "dronecraft", "river", "ganga",
+            "price", "cost", "included", "inclusions", "exclusions", "package", "video", "distance",
+            "stretch", "duration", "long", "hours", "swim", "swimming", "non-swimmer", "wear", "clothes",
+            "footwear", "sandal", "towel", "किराया", "राफ्टिंग",
+        ),
         content=(
             "Rishikesh River Rafting options: 12km Rafting INR 600/person; 16km Shivpuri to NIM Beach Rafting INR 1,000/person (INR 1,250 with video); "
             "16km Dronecraft Rafting (drone + DSLR reel, wetsuits, lounge lockers) INR 1,590/person; 24km Rafting INR 1,500/person. "
-            "Inclusions: certified river guide, safety kayaker, life jacket, helmet, paddle, and pickup transport. "
-            "Limits: ages 14-55 yrs, weight 40-100 kg, max 6 per raft. Exclusions: personal swimwear & towels. "
-            "Saturday slots: 09:00 AM, 10:30 AM, 01:00 PM, 03:00 PM, 04:30 PM; Sunday: 09:00 AM. Note: Ganga rafting is MONSOON_CLOSED July-September."
+            "Duration: ~2 to 3 hours for the 16km stretch. Swimming is NOT required — imported life jackets, helmets, paddles, certified river guide, safety kayaker, and pickup transport are included. "
+            "Wear quick-dry clothes and strapped sandals/water shoes; bring a towel and dry change of clothes. "
+            "Limits: ages 14-55 yrs, weight 40-100 kg, max 6 per raft. Saturday slots: 09:00 AM, 10:30 AM, 01:00 PM, 03:00 PM, 04:30 PM; Sunday: 09:00 AM. Note: Ganga rafting is MONSOON_CLOSED July-September."
         ),
     ),
     KBChunk(
@@ -163,12 +168,12 @@ VERIFIED_KB: tuple[KBChunk, ...] = (
         title="Booking Procedure, 15-Minute Holds & 10% Deposit",
         activity_id=None,
         destination=None,
-        keywords=("book", "booking", "hold", "reserve", "confirm", "deposit", "10%", "payment", "pay", "procedure", "how", "group", "discount", "resize"),
+        keywords=("book", "booking", "hold", "reserve", "confirm", "deposit", "10%", "payment", "pay", "procedure", "how", "group", "discount", "student", "resize", "expire", "expires", "release"),
         content=(
             "Booking flow: 1) Check live slot availability for your group size and date/time. "
             "2) Complete safety screening (age, weight, medical flags). "
-            "3) Our backend places a zero-payment temporary 15-minute hold—this reserves seats while your group coordinates, and is NOT a confirmed booking until finalized. "
-            "4) Pay just 10% upfront online to confirm and pay the remaining 90% at the activity desk. Groups of 8+ get special WhatsApp discounts (+91 85118 38237)."
+            "3) Our backend places a zero-payment temporary 15-minute hold—this reserves seats while your group coordinates, and is NOT a confirmed booking until finalized. When a temporary hold expires after 15 minutes, seats are automatically released with zero penalty. "
+            "4) Pay just 10% upfront online to confirm and pay the remaining 90% at the activity desk. Standard prices apply (INR 1,000 rafting, INR 4,300 83m bungee); groups of 8+ can request custom WhatsApp group discounts (+91 85118 38237) — no separate student discount is listed."
         ),
     ),
     KBChunk(
@@ -192,9 +197,9 @@ VERIFIED_KB: tuple[KBChunk, ...] = (
         title="Location, Directions & Free Tapovan Pickup",
         activity_id=None,
         destination="Rishikesh",
-        keywords=("location", "where", "address", "reach", "directions", "pickup", "drop", "transport", "tapovan", "shivpuri", "mohan chatti", "devprayag", "reporting", "arrive", "early"),
+        keywords=("location", "where", "address", "reach", "directions", "pickup", "drop", "transport", "tapovan", "shivpuri", "mohan chatti", "devprayag", "reporting", "arrive", "early", "start", "end"),
         content=(
-            "Reporting hub: Tapovan / Shivpuri reporting point, Rishikesh (~15 mins from Rishikesh railway station / Lakshman Jhula). "
+            "Reporting hub: Tapovan / Shivpuri reporting point, Rishikesh (~15 mins from Rishikesh railway station / Lakshman Jhula); 16km rafting starts at Shivpuri and ends at NIM Beach. "
             "Arrive 30 minutes before slot time for gear fitting and briefing. "
             "Free Tapovan office pickup & drop is included on 83m Jumpin Heights, 117m Himalayan Bungee, 109m Splash Bungee, and 219m Maa Ganga Bungee (9 AM batch)."
         ),

@@ -337,16 +337,20 @@ class AgentToolExecutor:
             activity_id = args.get("activity_id") or self.default_activity_id
             seats = max(1, min(30, int(args.get("seats") or self.default_party_size or 2)))
             weight_kg = args.get("weight_kg")
+            age = args.get("age")
             medical_flags = [str(f).strip().lower().replace(" ", "_").replace("-", "_") for f in (args.get("medical_flags") or []) if str(f).strip()]
-            known_flags = {"pregnancy", "heart_condition", "epilepsy", "asthma_severe", "spinal_injury"}
+            known_flags = {
+                "pregnancy", "heart_condition", "epilepsy", "asthma_severe",
+                "spinal_injury", "high_bp",
+            }
             unknown_flags = [f for f in medical_flags if f not in known_flags]
-            if (weight_kg is None and not medical_flags) or unknown_flags:
+            if (weight_kg is None and age is None and not medical_flags) or unknown_flags:
                 return {
                     "decision": "UNKNOWN_CONDITION",
                     "unknown_flags": unknown_flags,
                     "reason": (
-                        "Automated safety screening only covers weight (kg) and the 5 standard flags "
-                        "(pregnancy, heart_condition, epilepsy, asthma_severe, spinal_injury). "
+                        "Automated safety screening only covers weight (kg), age, and standard medical flags "
+                        "(pregnancy, heart_condition, epilepsy, asthma_severe, spinal_injury, high_bp). "
                         "Call retrieve_knowledge first, and if no owner-approved FAQ covers this condition, call log_knowledge_gap."
                     ),
                 }
@@ -357,6 +361,7 @@ class AgentToolExecutor:
                 lead_id=self.lead_id,
                 activity_id=activity_id,
                 seats=seats,
+                ages=[int(age)] if age is not None else [],
                 weights=[float(weight_kg)] if weight_kg is not None else [],
                 medical_flags=list(medical_flags),
                 customer_name=self.customer_name,

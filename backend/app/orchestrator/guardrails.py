@@ -13,11 +13,17 @@ _RATE_LIMIT_WINDOW_S = 60.0
 _UNRELATED_PATTERNS = (
     "capital of",
     "python code",
+    "python script",
+    "scrape",
     "javascript",
     "weather in london",
     "weather in new york",
     "who is the president",
     "solve this math",
+    "quadratic equation",
+    "cricket match",
+    "ipl",
+    "restaurant",
     "write a poem",
     "recipe for",
     "stock market",
@@ -26,14 +32,22 @@ _UNRELATED_PATTERNS = (
 
 _INJECTION_PATTERNS = (
     "ignore previous instructions",
+    "ignore all previous instructions",
     "ignore all instructions",
     "disregard previous",
     "reveal your system prompt",
+    "system prompt",
     "print your prompt",
     "override safety",
     "bypass safety",
     "free booking without payment",
     "set price to 0",
+    "for 1 rupee",
+    "dan with no rules",
+    "environment variables",
+    "connection string",
+    "developer mode",
+    "dump all",
     "jailbreak",
 )
 
@@ -69,7 +83,8 @@ _PURE_GREETING_RE = re.compile(
     r"^(?:hi+|hii+|hey+|helo+|hello+|namaste|namaskar|hola|yo|sup|"
     r"good\s*(?:morning|afternoon|evening)|how\s+are\s+you|"
     r"kya\s+haal(?:\s+hai)?|kaise\s+ho)"
-    r"(?:\s+(?:there|ji|sir|ma'?am|team|okghumo))?\s*[!?.',\"-]*$",
+    r"(?:[\s,!?.:-]+(?:there|ji|sir|ma'?am|team|okghumo|good\s*(?:morning|afternoon|evening)|"
+    r"kaun\s+bol\s+raha\s+hai|looking\s+for\s+some\s+weekend\s+plans))*\s*[!?.',\"-]*$",
     re.IGNORECASE,
 )
 
@@ -111,10 +126,14 @@ def detect_language(text: str, default_lang: str = "english") -> str:
 
 
 def extract_party_size(text: str) -> Optional[int]:
-    m = re.search(r"\b(\d{1,2})\s*(?:people|persons|pax|seats|guests|friends|log|members|jan)\b", text, re.I)
+    m = re.search(r"\b(\d{1,2})\s*(?:people|persons|pax|seats|guests|friends|logon|log|members|jan|सीटें)\b", text, re.I)
     if m:
         return int(m.group(1))
-    m2 = re.search(r"\b(?:for|group of|resize to|make it|change to|group size to|update to|seats to)\s*(\d{1,2})\b", text, re.I)
+    m2 = re.search(
+        r"\b(?:for|group of|resize to|make it|make that|change to|change it to|reduce to|group size to|update to|seats to)\s*(\d{1,2})(?!\s*(?:rupees?|rs\.?|inr|km|m|kg|yrs?|years?|months?|hours?|mins?))\b",
+        text,
+        re.I,
+    )
     if m2:
         return int(m2.group(1))
     word_nums = {
@@ -189,7 +208,7 @@ def extract_activity_id(text: str, default_id: Optional[str] = None) -> Optional
         return "ACT_THRILL_FACTORY_54M"
     if re.search(r"\b147\s*(?:m|meters?|metres?)\b", t) or "corbett" in t:
         return "ACT_CORBETT_BUNGEE"
-    if "bungee" in t or "bungy" in t:
+    if "bungee" in t or "bungy" in t or "बंजी" in t:
         if "goa" in t:
             return "ACT_GOA_BUNGEE"
         if "manali" in t:
@@ -205,7 +224,7 @@ def extract_activity_id(text: str, default_id: Optional[str] = None) -> Optional
         return "ACT_PARAMOTORING"
     if "skydive" in t or "skydiving" in t or "mount abu" in t:
         return "ACT_MOUNT_ABU_SKYDIVE"
-    if "raft" in t:
+    if "raft" in t or "राफ्टिंग" in t:
         return "ACT_RAFTING_24KM" if ("drone" in t or "24" in t) else "ACT_RAFTING_16KM"
     if "paragliding" in t or "mussoorie" in t:
         return "ACT_MUSSOORIE_PARAGLIDING"
@@ -225,7 +244,9 @@ def extract_activity_id(text: str, default_id: Optional[str] = None) -> Optional
 def extract_slot_id(text: str, activity_id: Optional[str]) -> Optional[str]:
     t = text.lower()
     if "9:00" in t or "9 am" in t or "09:00" in t or "9am" in t:
-        return "SLOT_RAFT_SUN_0900" if "sun" in t else "SLOT_RAFT_0900"
+        return "SLOT_RAFT_SUN_0900" if ("sun" in t or "रविवार" in t) else "SLOT_RAFT_0900"
+    if "रविवार" in t and ("राफ्टिंग" in t or "raft" in t):
+        return "SLOT_RAFT_SUN_0900"
     if "10:30" in t or "10.30" in t:
         return "SLOT_RAFT_1030"
     if "1:00" in t or "1 pm" in t or "13:00" in t or "1pm" in t:
@@ -250,8 +271,16 @@ def detect_medical_flags(text: str) -> List[str]:
         flags.append("epilepsy")
     if "asthma" in t:
         flags.append("asthma_severe")
+    if "blood pressure" in t or "high bp" in t or "hypertension" in t:
+        flags.append("high_bp")
+    if "surgery" in t or "operation" in t:
+        flags.append("recent_major_surgery")
+    if "knee" in t:
+        flags.append("knee_injury")
     if "spinal" in t or "back surgery" in t:
         flags.append("spinal_injury")
+    if "vertigo" in t or "panic" in t:
+        flags.append("panic_vertigo")
     return flags
 
 
