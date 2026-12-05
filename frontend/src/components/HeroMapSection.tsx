@@ -28,40 +28,14 @@ export default function HeroMapSection({
   const routeRef = useRef<SVGPathElement>(null);
   const scrollProgress = useScrollProgress(heroRef);
   const routeD = useMemo(() => smoothPath(HERO_ROUTE_POINTS, 0.5), []);
-
-  // Auto-animate route drawing from left to right on mount (respects reduced motion)
-  const [autoProgress, setAutoProgress] = useState(0.12);
   const [leadPoint, setLeadPoint] = useState<{ x: number; y: number } | null>(null);
 
-  useEffect(() => {
-    const reduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-    if (reduced) {
-      setAutoProgress(1);
-      return;
-    }
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
 
-    let rafId = 0;
-    const start = performance.now();
-    const durationMs = 5200;
-
-    const tick = (now: number) => {
-      const elapsed = now - start;
-      const t = Math.min(1, elapsed / durationMs);
-      // Smooth ease-in-out cubic
-      const eased = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-      setAutoProgress(0.08 + 0.92 * eased);
-      if (t < 1) {
-        rafId = requestAnimationFrame(tick);
-      }
-    };
-
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, []);
-
-  const drawProgress = Math.min(1, Math.max(autoProgress, scrollProgress));
+  // Purely scroll-driven route progress (starts with leading pin visible, completes at 100% scroll)
+  const drawProgress = reducedMotion ? 1 : Math.min(1, 0.06 + 0.94 * scrollProgress);
 
   useEffect(() => {
     const pathEl = routeRef.current;

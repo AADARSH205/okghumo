@@ -823,7 +823,7 @@
   /* Hero */
   .hero {
     background: var(--paper);
-    min-height: 100svh;
+    min-height: 240svh;
     position: relative;
     overflow: clip;
   }
@@ -832,7 +832,8 @@
     height: 100svh;
     min-height: 640px;
     display: grid;
-    position: relative;
+    position: sticky;
+    top: 0;
     overflow: clip;
   }
 
@@ -2707,12 +2708,14 @@
     }
 
     .hero {
-      min-height: 88svh;
+      min-height: 170svh;
     }
 
     .hero-pin {
       min-height: 88svh;
-      height: auto;
+      height: 100svh;
+      position: sticky;
+      top: 0;
     }
 
     .hero-copy {
