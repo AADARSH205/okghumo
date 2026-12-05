@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.api.auth import router as auth_router
+from app.api.bookings import router as bookings_router
 from app.api.conversations import router as conversations_router
 from app.api.dashboard import router as dashboard_router
 from app.api.demo import router as demo_router
@@ -97,6 +98,7 @@ def create_app() -> FastAPI:
     app.include_router(support_chat_router)
     app.include_router(mcp_router)
     app.include_router(dashboard_router)
+    app.include_router(bookings_router)
     app.include_router(voice_router)
     app.include_router(whatsapp_router)
     app.include_router(reschedules_router)

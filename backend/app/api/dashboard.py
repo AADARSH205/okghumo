@@ -49,9 +49,18 @@ async def get_dashboard_state(owner: dict = Depends(require_owner)):
     await availability_service.expire_stale_holds(op_id)
 
     operator = await db.operators.find_one({"operator_id": op_id}, {"_id": 0})
+    if operator:
+        for k in ("created_at", "updated_at", "river_status_updated_at"):
+            if k in operator:
+                operator[k] = _iso(operator[k])
+        operator.setdefault("river_status_updated_at", operator.get("updated_at") or operator.get("created_at"))
+    activities_docs = await db.activities.find({"operator_id": op_id}, {"_id": 0, "activity_id": 1, "name": 1}).to_list(length=50)
+    activity_names = {a["activity_id"]: a["name"] for a in activities_docs if a.get("activity_id")}
     slots = _clean_docs(
         await db.slots.find({"operator_id": op_id}).sort("starts_at", 1).to_list(length=50)
     )
+    for s in slots:
+        s["activity_name"] = activity_names.get(s.get("activity_id"), s.get("activity_id", "Adventure"))
     triage_items = _clean_docs(
         await db.triage_items.find({"operator_id": op_id}).sort("created_at", -1).to_list(length=100)
     )
@@ -295,6 +304,55 @@ async def verify_claims(owner: dict = Depends(require_owner)):
     op_id = owner.get("operator_id")
     claims = await claim_service.verify_all_claims(op_id)
     return {"claims": claims}
+
+
+@router.get("/reports/daily")
+async def get_daily_report(owner: dict = Depends(require_owner)):
+    db = get_db()
+    settings = get_settings()
+    op_id = owner.get("operator_id") or settings.default_operator_id
+
+    operator = await db.operators.find_one({"operator_id": op_id}, {"_id": 0})
+    enquiries_count = await db.enquiries.count_documents({"operator_id": op_id})
+    leads_count = await db.leads.count_documents({"operator_id": op_id})
+    confirmed_bookings = await db.bookings.find(
+        {"operator_id": op_id, "status": {"$in": ["CONFIRMED", "RESCHEDULED"]}}, {"_id": 0}
+    ).to_list(length=200)
+    cancelled_bookings = await db.bookings.count_documents({"operator_id": op_id, "status": "CANCELLED"})
+    recovered_cases = await db.rescue_cases.count_documents({"operator_id": op_id, "status": "REBOOKED"})
+    open_triage = await db.triage_items.count_documents({"operator_id": op_id, "status": {"$ne": "RESOLVED"}})
+
+    return {
+        "date": datetime.now(timezone.utc).date().isoformat(),
+        "total_enquiries": max(enquiries_count, leads_count),
+        "total_confirmed_bookings": len(confirmed_bookings),
+        "total_participants": sum(int(b.get("seats", 0)) for b in confirmed_bookings),
+        "cancellations": cancelled_bookings,
+        "recovered_bookings": recovered_cases,
+        "pending_customer_issues": open_triage,
+        "river_status": (operator or {}).get("river_status", "OPEN"),
+    }
+
+
+@router.patch("/dashboard/customers/{lead_id}/preferences")
+async def update_customer_preferences(
+    lead_id: str,
+    body: Dict[str, Any],
+    owner: dict = Depends(require_owner),
+):
+    db = get_db()
+    settings = get_settings()
+    op_id = owner.get("operator_id") or settings.default_operator_id
+    updates: Dict[str, Any] = {"updated_at": datetime.now(timezone.utc)}
+    if "do_not_call" in body:
+        updates["do_not_call"] = bool(body["do_not_call"])
+    if "do_not_whatsapp" in body:
+        updates["do_not_whatsapp"] = bool(body["do_not_whatsapp"])
+    res = await db.leads.update_one({"operator_id": op_id, "lead_id": lead_id}, {"$set": updates})
+    if res.matched_count == 0:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Customer not found.")
+    lead = await db.leads.find_one({"operator_id": op_id, "lead_id": lead_id}, {"_id": 0})
+    return {"status": "UPDATED", "lead": lead}
 
 
 @router.get("/dashboard/export-csv")

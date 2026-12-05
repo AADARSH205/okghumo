@@ -25,6 +25,14 @@ import {
 import ImpactCalculator from './ImpactCalculator';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildWhatsAppUrl } from '../utils/whatsapp';
+import CommandShell from './command-center/CommandShell';
+import TodayView from './command-center/TodayView';
+import BookingsView from './command-center/BookingsView';
+import CustomersView from './command-center/CustomersView';
+import SafetyCheckInView from './command-center/SafetyCheckInView';
+import ChangesReportsView from './command-center/ChangesReportsView';
+import SettingsManagementView from './command-center/SettingsManagementView';
+import type { Lang, PrimarySection } from '../i18n/commandCenterI18n';
 
 type CommandTab = 'promises' | 'operations' | 'rescue' | 'roster' | 'live_chat' | 'gaps' | 'claims' | 'calculator';
 
@@ -45,6 +53,9 @@ export default function CommandCenter() {
   const [state, setState] = useState<DashboardState | null>(null);
   const [selectedLead, setSelectedLead] = useState<Record<string, unknown> | null>(null);
   const [activeTab, setActiveTab] = useState<CommandTab>('promises');
+  const [activeSection, setActiveSection] = useState<PrimarySection>('today');
+  const [lang, setLang] = useState<Lang>('en');
+  const [connectionLost, setConnectionLost] = useState(false);
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [livePing, setLivePing] = useState<string | null>(null);
@@ -77,6 +88,7 @@ export default function CommandCenter() {
     try {
       const data = await api.dashboardState(token);
       setState(data);
+      setConnectionLost(false);
       const chatsRes = await api.adminListChats(token, showArchivedChats).catch(() => ({ chats: [] }));
       setSupportChats(chatsRes.chats || []);
       const ledgerRes = await api.getRescueLedger(token).catch(() => null);
@@ -89,6 +101,8 @@ export default function CommandCenter() {
       if (e instanceof Error && e.message.includes('401')) {
         sessionStorage.removeItem('okghumo_owner_token');
         setToken(null);
+      } else {
+        setConnectionLost(true);
       }
     }
   }, [token, showArchivedChats, promiseFilter, rosterSlotFilter]);
@@ -132,9 +146,19 @@ export default function CommandCenter() {
       // ignore ws init failure in test environments
     }
 
+    const onOffline = () => setConnectionLost(true);
+    const onOnline = () => {
+      setConnectionLost(false);
+      fetchState();
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+
     return () => {
       clearInterval(id);
       if (ws) ws.close();
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
     };
   }, [token, fetchState]);
 
@@ -395,1478 +419,156 @@ export default function CommandCenter() {
   const riverPill = riverStatusBadge(riverStatus);
   const pendingGapsCount = state?.knowledge_gaps.filter((g) => g.status === 'PENDING').length || 0;
   const unreadChatsCount = supportChats.filter((c) => c.unread).length;
+  const pendingSafetyCount = rosterItems.filter((p) => p.eligibility_status === 'PENDING_REVIEW').length;
+  const attentionCount =
+    (promiseBoard?.pending_callbacks.length ?? 0) +
+    pendingSafetyCount +
+    (rescueLedger?.metrics.pending_cases_count ?? 0) +
+    (riverStatus !== 'OPEN' ? 1 : 0);
+
+  const handleNotify = useCallback((msg: string, isError = false) => {
+    if (isError) {
+      setErrorMsg(msg);
+      setBusyMsg(null);
+    } else {
+      setBusyMsg(msg);
+      setErrorMsg(null);
+    }
+  }, []);
+
+  const handleSelectChat = useCallback(
+    (chatId: string) => {
+      if (!token) return;
+      api
+        .adminGetChat(token, chatId)
+        .then(setActiveSupportChat)
+        .catch(() => {});
+    },
+    [token]
+  );
+
+  const handleSelectSection = (section: PrimarySection) => {
+    setActiveSection(section);
+    if (section === 'bookings') setActiveTab('operations');
+    else if (section === 'customers') setActiveTab('live_chat');
+    else if (section === 'safety') setActiveTab('roster');
+    else if (section === 'changes') setActiveTab('rescue');
+    else if (section === 'settings') setActiveTab('gaps');
+  };
 
   return (
-    <div className="cmd-shell wrap space-y-6">
-      {/* Saturday Operations Bar */}
-      <div className="panel space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="eyebrow">Saturday Operations</span>
-            <span className="text-sm font-medium muted">
-              {state?.operator?.name || 'Ganga Rapids'}
-            </span>
-            <span className={riverPill.className} style={riverPill.style}>
-              <span className="dot pulse" aria-hidden="true" />
-              {riverStatus === 'OPEN' ? 'River Open · Safe to Launch' : riverStatus === 'WARNING_HOLD' ? 'Weather Hold' : 'Monsoon Closed'}
-            </span>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={handlePlayDemoScenario}
-              disabled={demoRunning}
-              className="btn sm"
-              title="Runs a 5-step live sample day: holds, safety blocks & 3 PM trip rescue"
-            >
-              <Play className="w-3.5 h-3.5 text-[var(--sun)]" aria-hidden="true" />
-              {demoRunning ? 'Running Sample Day...' : 'Run Sample Day'}
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSimulateRain}
-              className="btn sun sm"
-              title="Toggle heavy rain warning to test weather holds"
-            >
-              <CloudRain className="w-3.5 h-3.5" aria-hidden="true" />
-              {riverStatus === 'OPEN' ? 'Test Rain Alert' : 'Clear Rain Alert'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handlePreviewCancel('SLOT_RAFT_1500')}
-              className="btn sm"
-              style={{ '--bg': 'var(--bad)', '--fg': '#fff' } as CSSProperties}
-              title="Preview cancelling the 3 PM rafting trip and moving guests"
-            >
-              <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-              Cancel 3 PM Trip
-            </button>
-
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="btn ghost sm"
-              title="Download today's bookings and enquiries as a spreadsheet"
-            >
-              <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              Download Report
-            </button>
-
-            <button
-              type="button"
-              onClick={handleReset}
-              className="btn ghost sm"
-              title="Restore sample bookings and seats to starting state"
-            >
-              <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-              Reset Data
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                sessionStorage.removeItem('okghumo_owner_token');
-                setToken(null);
-              }}
-              className="btn ghost sm"
-            >
-              Sign Out
-            </button>
-          </div>
-        </div>
-        <p className="text-xs muted">
-          See everything happening today in one place. Pick a tab below to call guests back, manage seats, check people in, or handle cancelled trips.
-        </p>
-      </div>
-
+    <CommandShell
+      lang={lang}
+      onToggleLang={() => setLang((prev) => (prev === 'en' ? 'hi' : 'en'))}
+      activeSection={activeSection}
+      onSelectSection={handleSelectSection}
+      connectionLost={connectionLost}
+      onRefresh={fetchState}
+      onSignOut={() => {
+        sessionStorage.removeItem('okghumo_owner_token');
+        setToken(null);
+      }}
+      attentionCount={attentionCount}
+      unreadChatsCount={unreadChatsCount}
+    >
       {livePing && (
-        <div className="note warn flex flex-wrap items-center justify-between gap-2">
+        <div className="note warn flex flex-wrap items-center justify-between gap-2 text-[16px]">
           <span className="font-medium">{livePing}</span>
           <button
             type="button"
             onClick={() => setLivePing(null)}
-            className="link-u text-xs font-semibold"
+            className="link-u text-sm font-semibold"
           >
             Dismiss
           </button>
         </div>
       )}
 
-      {busyMsg && <div className="note font-medium">{busyMsg}</div>}
+      {busyMsg && <div className="note font-medium text-[16px]">{busyMsg}</div>}
 
       {errorMsg && (
-        <div className="note err font-medium" role="alert">
+        <div className="note err font-medium text-[16px]" role="alert">
           {errorMsg}
         </div>
       )}
 
-      {/* 7 Operational Metrics */}
-      {state && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-          {[
-            { label: 'People Who Asked', val: state.metrics.total_enquiries, color: 'var(--ink)' },
-            { label: 'Calls Needed', val: state.metrics.needs_owner_call, color: 'var(--bad)' },
-            { label: 'Handled by AI', val: state.metrics.auto_handled, color: 'var(--ok)' },
-            { label: 'Safety Stops', val: state.metrics.safety_blocked, color: 'var(--sun-ink)' },
-            { label: 'Seats Held (Temp)', val: state.metrics.active_holds, color: 'var(--ink)' },
-            { label: 'Confirmed Trips', val: state.metrics.confirmed_bookings, color: 'var(--ink)' },
-            { label: 'Seats Booked', val: `${state.metrics.seats_filled_pct}%`, color: 'var(--ink)' },
-          ].map((m) => (
-            <div
-              key={m.label}
-              style={{
-                background: 'var(--card)',
-                border: '1px solid var(--line-2)',
-                borderRadius: 18,
-                padding: 16,
-              }}
-            >
-              <div className="text-xs font-medium muted">{m.label}</div>
-              <div
-                className="text-2xl font-bold mt-1.5"
-                style={{ letterSpacing: '-0.04em', color: m.color }}
-              >
-                {m.val}
-              </div>
-            </div>
-          ))}
-        </div>
+      {/* 1. Today — Default Landing Dashboard */}
+      {activeSection === 'today' && state && (
+        <TodayView
+          lang={lang}
+          state={state}
+          promiseBoard={promiseBoard}
+          rescueLedger={rescueLedger}
+          rosterItems={rosterItems}
+          onNavigate={handleSelectSection}
+        />
       )}
 
-      {/* Sub-navigation Tabs */}
-      <div className="tabs" role="tablist" aria-label="Command Center sections">
-        {(
-          [
-            { id: 'promises', label: `To-Do & Promises (${promiseBoard?.summary.pending_callbacks ?? 0})` },
-            { id: 'operations', label: 'Trips & Live Seats' },
-            { id: 'rescue', label: `Cancelled Trips (${rescueLedger?.metrics.pending_cases_count ?? 0})` },
-            { id: 'roster', label: `Guest Check-In (${rosterItems.length})` },
-            { id: 'live_chat', label: `Support Messages (${unreadChatsCount > 0 ? `${unreadChatsCount} new` : supportChats.length})` },
-            { id: 'gaps', label: `Teach AI Answers (${pendingGapsCount})` },
-            { id: 'claims', label: 'AI Fact Check' },
-            { id: 'calculator', label: 'Savings Calculator' },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            onClick={() => setActiveTab(tab.id)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
-      {activeTab === 'promises' && (
-        <div className="space-y-4" data-testid="promise-risk-board">
-          {/* Today's Promise Ledger Consolidated Summary */}
-          <div className="panel space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-[22px] font-semibold">Today&apos;s To-Do &amp; Promise Board</h3>
-                <p className="text-sm muted">
-                  Guests waiting for callbacks, temporary seat holds to confirm, and safety checks to review.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  { id: 'all', label: 'All' },
-                  { id: 'pending', label: 'Pending' },
-                  { id: 'high_risk', label: 'High Risk' },
-                  { id: 'callbacks', label: 'Callbacks' },
-                  { id: 'safety', label: 'Safety' },
-                  { id: 'holds', label: 'Holds' },
-                  { id: 'resolved', label: 'Resolved' },
-                ].map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    className={`chip text-xs${promiseFilter === f.id ? ' on' : ''}`}
-                    onClick={() => setPromiseFilter(f.id)}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
-              {[
-                { label: 'Promises Created', value: promiseBoard?.summary.promises_created ?? 0 },
-                { label: 'Completed', value: promiseBoard?.summary.promises_completed ?? 0 },
-                { label: 'Pending Callbacks', value: promiseBoard?.summary.pending_callbacks ?? 0 },
-                { label: 'Group-Size Holds', value: promiseBoard?.summary.group_size_holds ?? 0 },
-                { label: 'Safety Questions', value: promiseBoard?.summary.unresolved_safety_questions ?? 0 },
-                {
-                  label: 'Est. Revenue at Risk',
-                  value: `₹${(promiseBoard?.summary.estimated_revenue_at_risk_inr ?? 0).toLocaleString('en-IN')}`,
-                },
-              ].map((m) => (
-                <div key={m.label} className="card" style={{ padding: '12px 14px' }}>
-                  <div style={{ fontSize: 11.5, opacity: 0.7, textTransform: 'uppercase' }}>{m.label}</div>
-                  <div style={{ fontSize: 21, fontWeight: 700, marginTop: 2 }}>{m.value}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* A. Pending Callbacks & B. Group-Size Holds */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
-            <div className="panel space-y-3">
-              <h4 className="text-lg font-semibold">Pending Callbacks</h4>
-              {(!promiseBoard || promiseBoard.pending_callbacks.length === 0) ? (
-                <p className="text-sm muted">No pending callbacks in this filter.</p>
-              ) : (
-                promiseBoard.pending_callbacks.map((cb) => (
-                  <div key={cb.id} className="card" style={{ padding: 14 }}>
-                    <div className="flex items-center justify-between gap-2">
-                      <strong>{cb.customer_name}</strong>
-                      <span className="pill low">{cb.status}</span>
-                    </div>
-                    <div className="text-xs muted mt-1">{cb.phone} · {cb.activity} · Owner: {cb.promise_owner}</div>
-                    <p className="text-sm mt-2">{cb.reason}</p>
-                    <div className="flex flex-wrap gap-1.5 mt-3">
-                      <button
-                        type="button"
-                        className="btn sun sm"
-                        onClick={async () => {
-                          if (!token) return;
-                          setErrorMsg(null);
-                          setBusyMsg(`Calling ${cb.customer_name} (${cb.phone})...`);
-                          try {
-                            if (cb.source === 'triage') {
-                              await api.outboundOutcome(token, cb.id, 'REACHED', 'Operator initiated call from 8 PM Promise Board.');
-                              await fetchState();
-                            }
-                            setBusyMsg(`Call logged for ${cb.customer_name} (${cb.phone}).`);
-                          } catch (e) {
-                            setErrorMsg(e instanceof Error ? e.message : 'Call action failed');
-                          }
-                        }}
-                      >
-                        Call Now
-                      </button>
-                      <button
-                        type="button"
-                        className="btn ink sm"
-                        onClick={async () => {
-                          if (!token) return;
-                          setErrorMsg(null);
-                          try {
-                            if (cb.source === 'triage') {
-                              await api.resolveTriage(token, cb.id, 'Callback completed from 8 PM Promise Board');
-                            } else {
-                              await api.completePromise(token, cb.id);
-                            }
-                            setBusyMsg(`Marked callback for ${cb.customer_name} completed.`);
-                            await fetchState();
-                          } catch (e) {
-                            setErrorMsg(e instanceof Error ? e.message : 'Failed to complete callback');
-                          }
-                        }}
-                      >
-                        Mark Completed
-                      </button>
-                      <button
-                        type="button"
-                        className="btn ghost sm"
-                        onClick={() => {
-                          setActiveTab('rescue');
-                          setBusyMsg(`Opened Batch Rescue Ledger to reschedule ${cb.customer_name}.`);
-                        }}
-                      >
-                        Reschedule
-                      </button>
-                      <button
-                        type="button"
-                        className="btn ghost sm"
-                        onClick={async () => {
-                          if (!token) return;
-                          setErrorMsg(null);
-                          try {
-                            const detail = await api.customerDetail(token, cb.lead_id);
-                            setSelectedLead(detail);
-                            setActiveTab('operations');
-                          } catch (e) {
-                            setErrorMsg(e instanceof Error ? e.message : 'Could not load conversation');
-                          }
-                        }}
-                      >
-                        View Conversation
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="panel space-y-3">
-              <h4 className="text-lg font-semibold">Group-Size Holds (Unconfirmed)</h4>
-              {(!promiseBoard || promiseBoard.group_size_holds.length === 0) ? (
-                <p className="text-sm muted">No active group-size holds awaiting confirmation.</p>
-              ) : (
-                promiseBoard.group_size_holds.map((h) => (
-                  <div key={h.hold_id} className="card" style={{ padding: 14 }}>
-                    <div className="flex items-center justify-between gap-2">
-                      <strong>{h.customer_name} ({h.current_group_size} → {h.requested_group_size} seats)</strong>
-                      <span className="pill low">HOLD · ₹{h.estimated_revenue_inr.toLocaleString('en-IN')}</span>
-                    </div>
-                    <div className="text-xs muted mt-1">
-                      {h.activity} · {h.batch_label} · {h.available_seats} live seats left
-                    </div>
-                    <div className="flex flex-wrap gap-1.5 mt-3">
-                      <button
-                        type="button"
-                        className="btn sun sm"
-                        onClick={() =>
-                          token &&
-                          api
-                            .confirmHold(token, h.hold_id)
-                            .then(() => {
-                              setBusyMsg(`Confirmed hold ${h.hold_id} for ${h.customer_name}.`);
-                              return fetchState();
-                            })
-                            .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Confirm hold failed'))
-                        }
-                      >
-                        Confirm Booking
-                      </button>
-                      <button
-                        type="button"
-                        className="btn ghost sm"
-                        onClick={() =>
-                          token &&
-                          api
-                            .releaseHold(token, h.hold_id)
-                            .then(() => {
-                              setBusyMsg(`Released hold ${h.hold_id}.`);
-                              return fetchState();
-                            })
-                            .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Release hold failed'))
-                        }
-                      >
-                        Free Up Seats
-                      </button>
-                      <a
-                        href={buildWhatsAppUrl(`Hi ${h.customer_name}, checking on your ${h.current_group_size}-seat hold for ${h.batch_label}.`, h.phone)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="btn ink sm"
-                      >
-                        Contact Customer
-                      </a>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-
-          {/* C. Health & Safety Alarms & D. Revenue at Risk */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 16 }}>
-            <div className="panel space-y-3">
-              <h4 className="text-lg font-semibold">Health &amp; Safety Alarms</h4>
-              {(!promiseBoard || promiseBoard.safety_alarms.length === 0) ? (
-                <p className="text-sm muted">No active safety alarms.</p>
-              ) : (
-                promiseBoard.safety_alarms.map((s) => (
-                  <div key={s.screening_id} className="card" style={{ padding: 14 }}>
-                    <div className="flex items-center justify-between gap-2">
-                      <strong>{s.customer_name} · {s.issue_category}</strong>
-                      <span className="pill" style={{ background: '#fee2e2', color: '#991b1b' }}>{s.severity}</span>
-                    </div>
-                    <div className="text-xs muted mt-1">{s.activity} · Status: {s.verification_status}</div>
-                    <p className="text-sm mt-1.5">{s.reason}</p>
-                    <div className="flex flex-wrap gap-1.5 mt-2.5">
-                      <button
-                        type="button"
-                        className="btn ghost sm"
-                        onClick={() =>
-                          token &&
-                          api
-                            .handleSafetyAlarm(token, s.screening_id, 'REVIEW')
-                            .then(() => {
-                              setBusyMsg(`Marked ${s.customer_name} safety alarm in review.`);
-                              return fetchState();
-                            })
-                            .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Review failed'))
-                        }
-                      >
-                        Review
-                      </button>
-                      <button
-                        type="button"
-                        className="btn ink sm"
-                        onClick={() =>
-                          token &&
-                          api
-                            .handleSafetyAlarm(token, s.screening_id, 'RESOLVE')
-                            .then(() => {
-                              setBusyMsg(`Resolved safety alarm for ${s.customer_name}.`);
-                              return fetchState();
-                            })
-                            .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Resolve failed'))
-                        }
-                      >
-                        Resolve
-                      </button>
-                      <button
-                        type="button"
-                        className="btn sun sm"
-                        onClick={() =>
-                          token &&
-                          api
-                            .handleSafetyAlarm(token, s.screening_id, 'ESCALATE')
-                            .then(() => {
-                              setBusyMsg(`Escalated safety alarm for ${s.customer_name}.`);
-                              return fetchState();
-                            })
-                            .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Escalate failed'))
-                        }
-                      >
-                        Escalate
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="panel space-y-3">
-              <h4 className="text-lg font-semibold">Revenue at Risk Breakdown</h4>
-              <div className="card" style={{ padding: 16 }}>
-                <div className="space-y-2 text-sm">
-                  <div className="flex justify-between"><span>Total Revenue at Risk</span><strong>₹{(promiseBoard?.revenue.total_revenue_at_risk_inr ?? 0).toLocaleString('en-IN')}</strong></div>
-                  <div className="flex justify-between"><span>Pending Balance (10% Deposit Bookings)</span><strong>₹{(promiseBoard?.revenue.pending_booking_value_inr ?? 0).toLocaleString('en-IN')}</strong></div>
-                  <div className="flex justify-between"><span>Cancelled Awaiting Resolution</span><strong>₹{(promiseBoard?.revenue.cancelled_awaiting_resolution_inr ?? 0).toLocaleString('en-IN')}</strong></div>
-                  <div className="flex justify-between"><span>Unconfirmed Holds (Estimated)</span><strong>₹{(promiseBoard?.revenue.unconfirmed_hold_value_inr ?? 0).toLocaleString('en-IN')}</strong></div>
-                  <div className="flex justify-between pt-2 border-t border-[var(--line)]"><span>Recovered Rescue Value</span><strong style={{ color: 'var(--ok)' }}>₹{(promiseBoard?.revenue.recovery_value_inr ?? 0).toLocaleString('en-IN')}</strong></div>
-                  <div className="flex justify-between"><span>Confirmed Collected Revenue</span><strong style={{ color: 'var(--ok)' }}>₹{(promiseBoard?.revenue.confirmed_revenue_inr ?? 0).toLocaleString('en-IN')}</strong></div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
+      {/* 2. Bookings */}
+      {activeSection === 'bookings' && state && (
+        <BookingsView
+          token={token}
+          lang={lang}
+          slots={state.slots}
+          onChanged={fetchState}
+          onNotify={handleNotify}
+        />
       )}
 
-      {/* Batch Cancellation Preview & Execute Panel */}
-      {previewJob && (
-        <div
-          className="panel space-y-4"
-          style={{ border: '2px solid var(--bad)' }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-lg font-semibold">
-              Batch Cancellation Recovery — {previewJob.source_slot_label} (Preview v{previewJob.preview_version})
-            </h3>
-            <button
-              type="button"
-              onClick={() => setPreviewJob(null)}
-              className="btn ghost sm"
-            >
-              Close
-            </button>
-          </div>
-
-          <div className="space-y-2">
-            {previewJob.plan.map((item) => (
-              <div key={item.booking_id} className="rowcard text-sm">
-                <div className="flex flex-wrap items-center gap-2">
-                  <strong>{item.customer_name}</strong>
-                  <span className="muted">
-                    ({item.seats} seats · {item.booking_id})
-                  </span>
-                  {item.do_not_call && (
-                    <span
-                      className="pill"
-                      style={{ background: '#f8dcd5', color: 'var(--bad)' }}
-                    >
-                      DNC
-                    </span>
-                  )}
-                </div>
-
-                <span
-                  className={item.action === 'MOVE_WHOLE_GROUP' ? 'pill ok' : 'pill'}
-                  style={
-                    item.action === 'MOVE_WHOLE_GROUP'
-                      ? undefined
-                      : { background: '#f8dcd5', color: 'var(--bad)' }
-                  }
-                >
-                  {item.action === 'MOVE_WHOLE_GROUP' ? `Move → ${item.target_slot_label}` : 'Needs Owner Call'}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          {!execResult ? (
-            <div className="flex flex-wrap items-end gap-3 pt-1">
-              <label className="field flex-1 min-w-[260px]">
-                <span className="sr">Confirmation phrase</span>
-                <input
-                  type="text"
-                  value={confirmInput}
-                  onChange={(e) => setConfirmInput(e.target.value)}
-                  placeholder={`Type: ${previewJob.exact_confirmation_phrase}`}
-                />
-              </label>
-              <button
-                type="button"
-                onClick={handleExecuteCancel}
-                className="btn sm"
-                style={{ '--bg': 'var(--bad)', '--fg': '#fff' } as CSSProperties}
-              >
-                Execute Batch Recovery
-              </button>
-              <button
-                type="button"
-                onClick={() => token && api.stopReschedule(token, previewJob.job_id)}
-                className="btn ghost sm"
-              >
-                Stop
-              </button>
-            </div>
-          ) : (
-            <div className="note space-y-1.5">
-              <div className="font-semibold">Execution Status: {execResult.status}</div>
-              {execResult.results.map((r) => (
-                <div key={r.booking_id}>
-                  • {r.customer_name} ({r.seats} seats): <strong>{r.outcome}</strong>{' '}
-                  {r.target_slot_label ? `→ ${r.target_slot_label}` : r.reason}
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+      {/* 3. Customers & Messages */}
+      {activeSection === 'customers' && (
+        <CustomersView
+          token={token}
+          lang={lang}
+          chats={supportChats}
+          activeChat={activeSupportChat}
+          onSelectChat={handleSelectChat}
+          onRefresh={fetchState}
+          onNotify={handleNotify}
+        />
       )}
 
-      {activeTab === 'operations' && state && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-          {/* SlotTracker + TriageFeed */}
-          <div className="lg:col-span-2 space-y-6">
-            <div className="panel space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-[22px] font-semibold">Today&apos;s Trips &amp; Live Seats</h3>
-                <span className="text-xs font-medium muted">Live 2s Polling · Backend Authoritative</span>
-              </div>
-
-              <table className="dep">
-                <thead>
-                  <tr>
-                    <th>Slot</th>
-                    <th>Cap</th>
-                    <th>Conf</th>
-                    <th>Held</th>
-                    <th>Avail</th>
-                    <th>Status</th>
-                    <th style={{ textAlign: 'right' }}>Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {state.slots.map((s) => {
-                    const occupiedPct =
-                      s.capacity > 0
-                        ? Math.round(((s.capacity - s.available) / s.capacity) * 100)
-                        : 0;
-                    const isLow = s.available > 0 && s.available <= 3;
-
-                    return (
-                      <tr key={s.slot_id}>
-                        <td data-l="Slot">
-                          <div className="font-semibold">{s.label}</div>
-                          <div className={`seatbar${isLow ? ' low' : ''}`} aria-hidden="true">
-                            <i style={{ width: `${occupiedPct}%` }} />
-                          </div>
-                        </td>
-                        <td data-l="Cap" className="muted">{s.capacity}</td>
-                        <td data-l="Conf" className="muted">{s.confirmed_seats}</td>
-                        <td data-l="Held" className="font-semibold" style={{ color: 'var(--sun-ink)' }}>
-                          {s.held_seats}
-                        </td>
-                        <td data-l="Avail" className="font-semibold">{s.available}</td>
-                        <td data-l="Status">
-                          <span
-                            className={s.status === 'OPEN' ? 'pill ok' : 'pill'}
-                            style={
-                              s.status === 'OPEN'
-                                ? undefined
-                                : { background: '#f8dcd5', color: 'var(--bad)' }
-                            }
-                          >
-                            {s.status}
-                          </span>
-                        </td>
-                        <td data-l="Action" className="act" style={{ textAlign: 'right' }}>
-                          {s.status === 'OPEN' && s.confirmed_seats > 0 && (
-                            <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                              <button
-                                type="button"
-                                onClick={() => handleCancelBatchRescue(s.slot_id)}
-                                className="btn sun sm"
-                                data-testid={`rescue-cancel-${s.slot_id}`}
-                              >
-                                Cancel Trip &amp; Move Guests
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => handlePreviewCancel(s.slot_id)}
-                                className="btn ghost sm"
-                                style={{ color: 'var(--bad)', boxShadow: 'inset 0 0 0 1.5px var(--bad)' }}
-                              >
-                                Preview Plan
-                              </button>
-                            </div>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="panel space-y-4">
-              <h3 className="text-[22px] font-semibold">Guests Needing Help</h3>
-              <div className="space-y-3">
-                {state.triage_items.map((t) => (
-                  <div
-                    key={t.triage_id}
-                    className="p-4 rounded-2xl border border-[var(--line)] space-y-2.5"
-                    style={{ background: 'var(--paper)' }}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openCustomer(t.lead_id)}
-                        className="text-[15px] font-semibold link-u text-left flex items-center gap-2 bg-transparent border-0 p-0"
-                      >
-                        <span aria-hidden="true">
-                          {t.group === 'AUTO_HANDLED' ? '🟢' : t.group === 'NEEDS_OWNER_CALL' ? '🟡' : '🔴'}
-                        </span>
-                        {t.customer_name} · {t.requested_activity}
-                      </button>
-
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={
-                            t.group === 'NEEDS_OWNER_CALL'
-                              ? 'pill low'
-                              : t.group === 'AUTO_HANDLED'
-                              ? 'pill ok'
-                              : 'pill'
-                          }
-                          style={
-                            t.group === 'SAFETY_BLOCKED'
-                              ? { background: '#f8dcd5', color: 'var(--bad)' }
-                              : undefined
-                          }
-                        >
-                          {t.group}
-                        </span>
-                        <span className="pill full">{t.status}</span>
-                      </div>
-                    </div>
-
-                    <p className="text-sm muted">{t.ai_summary}</p>
-
-                    <div className="flex flex-wrap gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => token && api.assignTriage(token, t.triage_id, 'owner').then(fetchState)}
-                        className="chip text-xs"
-                      >
-                        Assign to Owner
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => token && api.resolveTriage(token, t.triage_id, 'Resolved by owner').then(fetchState)}
-                        className="chip on text-xs"
-                      >
-                        Resolve
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleWhatsAppDispatch(t)}
-                        className="chip text-xs inline-flex items-center gap-1"
-                        style={{ borderColor: '#1f7a4c', color: '#1f7a4c' }}
-                        data-testid={`triage-whatsapp-${t.triage_id}`}
-                      >
-                        <WhatsAppIcon className="w-3 h-3" />
-                        Send WhatsApp (DNC-Safe)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleOutbound(t, 'REACHED')}
-                        className="chip text-xs"
-                      >
-                        SIMULATED: Reached
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleOutbound(t, 'NO_ANSWER')}
-                        className="chip text-xs"
-                      >
-                        SIMULATED: No Answer
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          {/* Sticky Customer Detail Panel */}
-          <div className="pk-side panel">
-            <h3 className="text-[22px] font-semibold">Customer Detail</h3>
-            {!selectedLead ? (
-              <p className="text-sm muted">
-                Click any guest under Guests Needing Help to see their booking, safety checks, and message history.
-              </p>
-            ) : (
-              (() => {
-                const lead = selectedLead.lead as Record<string, unknown>;
-                const holds = (selectedLead.active_holds as Array<Record<string, unknown>>) || [];
-                const bookings = (selectedLead.bookings as Array<Record<string, unknown>>) || [];
-                const screenings = (selectedLead.safety_screenings as Array<Record<string, unknown>>) || [];
-                const timeline = (selectedLead.timeline as Array<Record<string, unknown>>) || [];
-                return (
-                  <div className="space-y-3.5 text-sm">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-base font-semibold">{String(lead.name)}</span>
-                      {Boolean(lead.do_not_call) && (
-                        <span
-                          className="pill"
-                          style={{ background: '#f8dcd5', color: 'var(--bad)' }}
-                        >
-                          <PhoneOff className="w-3 h-3" aria-hidden="true" /> DNC
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 text-xs muted">
-                      <span>
-                        {String(lead.phone)} · Lang: {String(lead.preferred_lang)}
-                      </span>
-                      <a
-                        href={buildWhatsAppUrl(
-                          `Hi ${String(lead.name)}, OkGhumo Base Camp reaching out regarding your Rishikesh inquiry.`,
-                          String(lead.phone)
-                        )}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="pill ok"
-                      >
-                        <WhatsAppIcon className="w-3 h-3" />
-                        Open Chat
-                      </a>
-                    </div>
-
-                    <div className="note text-xs">{String(lead.rolling_profile || '')}</div>
-
-                    <div>
-                      <div className="sum-row">
-                        <span className="font-semibold">Bookings ({bookings.length})</span>
-                        <span className="font-semibold">Holds ({holds.length})</span>
-                      </div>
-                      {bookings.map((b) => (
-                        <div key={String(b.booking_id)} className="text-xs muted pt-1">
-                          • {String(b.booking_id)}: {String(b.seats)} seats ({String(b.status)})
-                        </div>
-                      ))}
-                    </div>
-
-                    <div>
-                      <div className="font-semibold mb-1">Safety Screenings ({screenings.length})</div>
-                      {screenings.map((sc) => (
-                        <div key={String(sc.screening_id)} className="text-xs muted">
-                          • <strong>{String(sc.decision)}</strong>: {String(sc.reason)}
-                        </div>
-                      ))}
-                    </div>
-
-                    <div>
-                      <div className="font-semibold mb-1.5">Interaction Timeline ({timeline.length})</div>
-                      <div className="max-h-48 overflow-y-auto space-y-1.5">
-                        {timeline.map((ev) => (
-                          <div key={String(ev.event_id)} className="note !p-2.5 text-xs">
-                            <strong>[{String(ev.actor)}]</strong> {String(ev.content)}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })()
-            )}
-          </div>
-        </div>
+      {/* 4. Safety & Check-in */}
+      {activeSection === 'safety' && state && (
+        <SafetyCheckInView
+          token={token}
+          lang={lang}
+          slots={state.slots}
+          participants={rosterItems}
+          slotFilter={rosterSlotFilter}
+          onChangeSlotFilter={setRosterSlotFilter}
+          onChanged={fetchState}
+          onNotify={handleNotify}
+        />
       )}
 
-      {activeTab === 'live_chat' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
-          {/* Left: Active / Archived Support Chats List */}
-          <div className="panel space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[20px] font-semibold">Support Chats</h3>
-              <div className="flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowArchivedChats(false);
-                    setActiveSupportChat(null);
-                  }}
-                  className={`chip text-xs${!showArchivedChats ? ' on' : ''}`}
-                >
-                  Active
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowArchivedChats(true);
-                    setActiveSupportChat(null);
-                  }}
-                  className={`chip text-xs${showArchivedChats ? ' on' : ''}`}
-                >
-                  Archived
-                </button>
-              </div>
-            </div>
-
-            {supportChats.length === 0 ? (
-              <div className="empty text-sm">
-                No {showArchivedChats ? 'archived' : 'active'} widget chats yet. Open the AI Concierge bubble in the bottom corner to start one!
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                {supportChats.map((c) => (
-                  <button
-                    key={c.id}
-                    type="button"
-                    onClick={() => {
-                      if (!token) return;
-                      api.adminGetChat(token, c.id).then((detail) => {
-                        setActiveSupportChat(detail);
-                        fetchState();
-                      });
-                    }}
-                    className={`w-full text-left p-3.5 rounded-2xl border transition ${
-                      activeSupportChat?.id === c.id
-                        ? 'border-[var(--ink)] bg-[var(--paper-2)]'
-                        : c.unread
-                        ? 'border-[var(--sun)] bg-[var(--paper)]'
-                        : 'border-[var(--line)] bg-[var(--paper)]'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <strong className="text-sm">{c.customer_name}</strong>
-                      {c.unread && <span className="pill low !text-[10px]">Unread</span>}
-                    </div>
-                    <div className="text-xs muted truncate mt-1">
-                      {c.last_message_sender === 'admin' ? 'You: ' : ''}
-                      {c.last_message_preview || 'No messages'}
-                    </div>
-                    <div className="text-[11px] muted mt-1.5 flex items-center justify-between">
-                      <span>{c.message_count} msgs</span>
-                      <span>{c.ai_autopilot ? 'AI Autopilot ON' : 'Human Only'}</span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Right: Live Conversation Thread & Reply */}
-          <div className="lg:col-span-2 panel flex flex-col min-h-[520px]">
-            {!activeSupportChat ? (
-              <div className="empty my-auto">
-                Select a visitor conversation on the left to view live history, toggle AI Autopilot, or reply directly as Base Camp Staff.
-              </div>
-            ) : (
-              <>
-                <div className="pb-3 mb-3 border-b border-[var(--line)] flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-lg font-semibold">{activeSupportChat.customer_name}</h3>
-                    <p className="text-xs muted">
-                      {activeSupportChat.customer_phone} · Chat ID: {activeSupportChat.id}
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!token) return;
-                        const next = !activeSupportChat.ai_autopilot;
-                        api.adminToggleAutopilot(token, activeSupportChat.id, next).then(() => {
-                          setActiveSupportChat({ ...activeSupportChat, ai_autopilot: next });
-                          fetchState();
-                        });
-                      }}
-                      className={`chip text-xs${activeSupportChat.ai_autopilot ? ' on' : ''}`}
-                    >
-                      {activeSupportChat.ai_autopilot ? 'AI Autopilot: ON' : 'AI Autopilot: PAUSED'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!token) return;
-                        const nextArch = !activeSupportChat.archived;
-                        api.adminArchiveChat(token, activeSupportChat.id, nextArch).then(() => {
-                          setActiveSupportChat(null);
-                          fetchState();
-                        });
-                      }}
-                      className="chip text-xs"
-                    >
-                      {activeSupportChat.archived ? 'Restore Chat' : 'Archive'}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex-1 max-h-[360px] overflow-y-auto space-y-2.5 p-2">
-                  {activeSupportChat.messages.map((m) => {
-                    const isAdmin = m.sender_type === 'admin';
-                    return (
-                      <div
-                        key={m.id}
-                        className={`flex flex-col ${isAdmin ? 'items-end' : 'items-start'}`}
-                      >
-                        <span className="text-[10px] uppercase muted mb-0.5 px-1">
-                          {isAdmin
-                            ? 'You (Operator)'
-                            : m.sender_type === 'assistant'
-                            ? 'AI Concierge'
-                            : activeSupportChat.customer_name}
-                        </span>
-                        <div
-                          className="max-w-[82%] rounded-2xl px-3.5 py-2.5 text-sm"
-                          style={
-                            isAdmin
-                              ? { background: 'var(--ink)', color: 'var(--paper)' }
-                              : m.sender_type === 'assistant'
-                              ? { background: 'var(--paper-2)', border: '1px solid var(--line)' }
-                              : { background: 'var(--card)', border: '1.5px solid var(--sun)' }
-                          }
-                        >
-                          <p className="whitespace-pre-wrap">{m.content}</p>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <form
-                  className="pt-3 mt-3 border-t border-[var(--line)] flex gap-2"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!token || !adminReplyInput.trim()) return;
-                    const text = adminReplyInput.trim();
-                    setAdminReplyInput('');
-                    api.adminReplyChat(token, activeSupportChat.id, text, true).then((res) => {
-                      setActiveSupportChat((prev) =>
-                        prev
-                          ? {
-                              ...prev,
-                              ai_autopilot: false,
-                              messages: [...prev.messages, res.message],
-                            }
-                          : prev
-                      );
-                      fetchState();
-                    });
-                  }}
-                >
-                  <label className="field flex-1">
-                    <span className="sr">Reply as operator</span>
-                    <input
-                      type="text"
-                      value={adminReplyInput}
-                      onChange={(e) => setAdminReplyInput(e.target.value)}
-                      placeholder="Reply live to visitor (pauses AI autopilot automatically)…"
-                    />
-                  </label>
-                  <button
-                    type="submit"
-                    disabled={!adminReplyInput.trim()}
-                    className="btn sun sm"
-                  >
-                    Send Reply
-                  </button>
-                </form>
-              </>
-            )}
-          </div>
-        </div>
+      {/* 5. Changes & Reports */}
+      {activeSection === 'changes' && state && (
+        <ChangesReportsView
+          token={token}
+          lang={lang}
+          state={state}
+          promiseBoard={promiseBoard}
+          rescueLedger={rescueLedger}
+          onExportCsv={handleExportCsv}
+          onChanged={fetchState}
+          onNotify={handleNotify}
+        />
       )}
 
-      {activeTab === 'gaps' && state && (
-        <div className="panel space-y-4" data-testid="rule-teaching-panel">
-          <div>
-            <h3 className="text-[22px] font-semibold">Teach AI New Answers</h3>
-            <p className="text-sm muted">
-              Questions the AI wasn&apos;t sure about. Type the right answer and click Approve so both Web Chat and WhatsApp use it right away.
-            </p>
-          </div>
-          {state.knowledge_gaps.map((g) => (
-            <div
-              key={g.gap_id}
-              className="p-4 rounded-2xl border border-[var(--line)] space-y-3"
-              style={{ background: 'var(--paper)' }}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-semibold text-[15px]">{g.question}</span>
-                <span className={g.status === 'APPROVED' ? 'pill ok' : 'pill low'}>
-                  {g.status} · {g.occurrence_count}x asked
-                </span>
-              </div>
-
-              {g.status === 'PENDING' || String(g.status) === 'EXPERT_REVIEW' ? (
-                <div className="space-y-2">
-                  <div className="flex flex-wrap gap-2">
-                    <select
-                      aria-label="Rule category"
-                      value={ruleCategoryDraft[g.gap_id] || 'operations'}
-                      onChange={(e) => setRuleCategoryDraft((prev) => ({ ...prev, [g.gap_id]: e.target.value }))}
-                      className="chip text-xs"
-                    >
-                      <option value="operations">Category: Operations</option>
-                      <option value="safety">Category: Safety (Human Lock)</option>
-                      <option value="pricing">Category: Pricing</option>
-                      <option value="policy">Category: Policy</option>
-                    </select>
-                    <select
-                      aria-label="Activity scope"
-                      value={ruleScopeDraft[g.gap_id] || 'ALL'}
-                      onChange={(e) => setRuleScopeDraft((prev) => ({ ...prev, [g.gap_id]: e.target.value }))}
-                      className="chip text-xs"
-                    >
-                      <option value="ALL">Scope: All Activities</option>
-                      <option value="ACT_RAFTING_16KM">16km River Rafting</option>
-                      <option value="ACT_BUNGEE_83M">83m OG Bungee</option>
-                      <option value="ACT_GIANT_SWING">113m Giant Swing</option>
-                    </select>
-                  </div>
-                  <div className="flex flex-wrap gap-2 items-center">
-                    <label className="field flex-1 min-w-[220px]">
-                      <span className="sr">Proposed verified rule answer</span>
-                      <input
-                        type="text"
-                        value={gapDrafts[g.gap_id] || ''}
-                        onChange={(e) => setGapDrafts((prev) => ({ ...prev, [g.gap_id]: e.target.value }))}
-                        placeholder="Edit & approve verified rule answer..."
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        if (!token) return;
-                        const draft = gapDrafts[g.gap_id]?.trim();
-                        if (!draft) {
-                          setErrorMsg('Please enter an approved rule answer before saving.');
-                          return;
-                        }
-                        setErrorMsg(null);
-                        api
-                          .teachRule(token, {
-                            gap_id: g.gap_id,
-                            title: g.question,
-                            content: draft,
-                            category: ruleCategoryDraft[g.gap_id] || 'operations',
-                            activity_scope: ruleScopeDraft[g.gap_id] || 'ALL',
-                            action: 'APPROVE',
-                            overwrite_conflict: true,
-                          })
-                          .then(() => {
-                            setBusyMsg(`Approved & saved new verified rule for "${g.question.slice(0, 48)}".`);
-                            return fetchState();
-                          })
-                          .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Rule approval failed'));
-                      }}
-                      className="btn sun sm"
-                    >
-                      Approve &amp; Save as New Rule
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        token &&
-                        api
-                          .teachRule(token, {
-                            gap_id: g.gap_id,
-                            title: g.question,
-                            content: gapDrafts[g.gap_id] || g.question,
-                            action: 'EXPERT_REVIEW',
-                          })
-                          .then(fetchState)
-                      }
-                      className="btn ghost sm"
-                    >
-                      Expert Review
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        token &&
-                        api
-                          .teachRule(token, {
-                            gap_id: g.gap_id,
-                            title: g.question,
-                            content: gapDrafts[g.gap_id] || g.question,
-                            action: 'REJECT',
-                          })
-                          .then(fetchState)
-                      }
-                      className="btn ghost sm"
-                    >
-                      Reject
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div className="note text-xs">Approved Rule Answer: {g.draft_answer}</div>
-              )}
-            </div>
-          ))}
-
-          {promiseBoard && promiseBoard.verified_rules.length > 0 && (
-            <div className="pt-4 border-t border-[var(--line)] space-y-2">
-              <h4 className="text-base font-semibold">Active Versioned Rules ({promiseBoard.verified_rules.length})</h4>
-              {promiseBoard.verified_rules.map((r) => (
-                <div key={r.rule_id} className="card" style={{ padding: 12 }}>
-                  <div className="flex justify-between items-center gap-2">
-                    <strong>{r.title}</strong>
-                    <span className="pill ok">{r.status} · v{r.version} · {r.category}</span>
-                  </div>
-                  <p className="text-sm mt-1">{r.content}</p>
-                  <div className="text-xs muted mt-1">Rule {r.rule_id} · Scope: {r.activity_scope} · Approved by {r.approved_by || 'owner'}</div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+      {/* 6. Restricted Management & Settings */}
+      {activeSection === 'settings' && state && (
+        <SettingsManagementView
+          token={token}
+          state={state}
+          demoRunning={demoRunning}
+          onPlayDemo={handlePlayDemoScenario}
+          onSimulateRain={handleSimulateRain}
+          onResetDemo={handleReset}
+          onChanged={fetchState}
+          onNotify={handleNotify}
+        />
       )}
-
-      {activeTab === 'claims' && state && (
-        <div className="panel space-y-4">
-          <h3 className="text-[22px] font-semibold flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-[var(--sun)]" aria-hidden="true" />
-            AI Fact Check — Every Price &amp; Seat Verified
-          </h3>
-          <div className="space-y-3">
-            {state.claim_evidence.map((c) => (
-              <div
-                key={c.claim_id}
-                className="p-4 rounded-2xl border border-[var(--line)] text-sm space-y-1.5"
-                style={{ background: 'var(--paper)' }}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold">
-                    {c.claim_id} ({c.claim_category})
-                  </span>
-                  <span
-                    className={
-                      c.verification_status === 'VERIFIED'
-                        ? 'pill ok'
-                        : c.verification_status === 'UNSUPPORTED'
-                        ? 'pill'
-                        : 'pill low'
-                    }
-                    style={
-                      c.verification_status === 'UNSUPPORTED'
-                        ? { background: '#f8dcd5', color: 'var(--bad)' }
-                        : undefined
-                    }
-                  >
-                    {c.verification_status === 'VERIFIED' ? (
-                      <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                    ) : (
-                      <XCircle className="w-3 h-3" aria-hidden="true" />
-                    )}
-                    {c.verification_status}
-                  </span>
-                </div>
-                <p>"{c.claim_text}"</p>
-                <p className="text-xs muted">
-                  Evidence ({c.evidence_ref}): {c.verification_reason}
-                </p>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {activeTab === 'rescue' && (
-        <div className="panel space-y-4" data-testid="batch-rescue-ledger">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-[22px] font-semibold">Batch Rescue Ledger</h3>
-              <p className="text-sm muted">
-                Real-time recovery tracking across Trip Passes, WhatsApp delivery, and 9 AM rebookings.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn sun sm"
-              onClick={() => handleCancelBatchRescue('SLOT_RAFT_1500')}
-            >
-              Trigger 3 PM River Rise Rescue
-            </button>
-          </div>
-
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))',
-              gap: 10,
-            }}
-          >
-            {[
-              { label: 'Affected Bookings', value: rescueLedger?.metrics.total_affected_bookings ?? 0 },
-              { label: 'Rebooked', value: rescueLedger?.metrics.rebooked_count ?? 0 },
-              { label: 'Callbacks Requested', value: rescueLedger?.metrics.callback_requested_count ?? 0 },
-              { label: 'No Response', value: rescueLedger?.metrics.no_response_count ?? 0 },
-              { label: 'WA Failed', value: rescueLedger?.metrics.delivery_failed_count ?? 0 },
-              { label: 'Seats Recovered', value: rescueLedger?.metrics.seats_recovered ?? 0 },
-              { label: 'Pending Cases', value: rescueLedger?.metrics.pending_cases_count ?? 0 },
-              { label: 'Revenue at Risk', value: `₹${(rescueLedger?.metrics.revenue_at_risk_inr ?? 0).toLocaleString('en-IN')}` },
-            ].map((m) => (
-              <div key={m.label} className="card" style={{ padding: '12px 14px' }}>
-                <div style={{ fontSize: 11.5, opacity: 0.7, textTransform: 'uppercase' }}>{m.label}</div>
-                <div style={{ fontSize: 22, fontWeight: 700, marginTop: 2 }}>{m.value}</div>
-              </div>
-            ))}
-          </div>
-
-          {!rescueLedger || rescueLedger.cases.length === 0 ? (
-            <p className="text-sm muted">
-              No batch rescue cases active yet. Click <strong>Cancel Batch & Rescue</strong> on any open batch (e.g. 3 PM Rafting) to trigger live Trip Pass & WhatsApp rescue.
-            </p>
-          ) : (
-            <div style={{ overflowX: 'auto' }}>
-              <table className="dep">
-                <thead>
-                  <tr>
-                    <th>Customer</th>
-                    <th>Batch / Seats</th>
-                    <th>Rescue Status</th>
-                    <th>WhatsApp</th>
-                    <th style={{ textAlign: 'right' }}>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rescueLedger.cases.map((c) => (
-                    <tr key={c.rescue_id}>
-                      <td>
-                        <strong>{c.customer_name}</strong>
-                        <div className="text-xs muted">{c.booking_id} · {c.masked_phone}</div>
-                      </td>
-                      <td>
-                        <div>{c.source_slot_label}</div>
-                        <div className="text-xs muted">
-                          {c.seats} seats · ₹{c.revenue_inr.toLocaleString('en-IN')}
-                          {c.rebooked_slot_label ? ` → ${c.rebooked_slot_label}` : ''}
-                        </div>
-                      </td>
-                      <td>
-                        <span className={c.status === 'REBOOKED' || c.status === 'CALLBACK_COMPLETED' ? 'pill ok' : 'pill low'}>
-                          {c.status}
-                        </span>
-                      </td>
-                      <td>
-                        <span className={c.whatsapp_status === 'DELIVERY_FAILED' ? 'pill' : 'pill ok'}>
-                          {c.whatsapp_status}
-                        </span>
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                          <a
-                            href={`?trip_pass=${encodeURIComponent(c.pass_token)}`}
-                            className="btn ghost sm"
-                          >
-                            Trip Pass
-                          </a>
-                          {!c.do_not_call && (
-                            <button
-                              type="button"
-                              className="btn ghost sm"
-                              onClick={async () => {
-                                if (!token) return;
-                                await api.callRescueCustomer(token, c.rescue_id).catch((e) => setErrorMsg(String(e)));
-                                setBusyMsg(`Call logged for ${c.customer_name} (${c.customer_phone}).`);
-                              }}
-                            >
-                              Call
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="btn ghost sm"
-                            onClick={async () => {
-                              if (!token) return;
-                              await api.resendRescueWhatsapp(token, c.rescue_id);
-                              await fetchState();
-                            }}
-                          >
-                            Resend WA
-                          </button>
-                          {c.status !== 'REBOOKED' && (
-                            <button
-                              type="button"
-                              className="btn sun sm"
-                              onClick={async () => {
-                                if (!token) return;
-                                await api.manualRebookRescue(token, c.rescue_id, 'SLOT_RAFT_SUN_0900').catch((e) => setErrorMsg(String(e)));
-                                await fetchState();
-                              }}
-                            >
-                              Move 9 AM
-                            </button>
-                          )}
-                          {c.status === 'CALLBACK_REQUESTED' && (
-                            <button
-                              type="button"
-                              className="btn ink sm"
-                              onClick={async () => {
-                                if (!token) return;
-                                await api.completeRescueCallback(token, c.rescue_id);
-                                await fetchState();
-                              }}
-                            >
-                              Complete CB
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {activeTab === 'roster' && (
-        <div className="panel space-y-4" data-testid="river-safety-roster">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-[22px] font-semibold">River Safety Roster</h3>
-              <p className="text-sm muted">
-                Guide check-in roster grouped by batch. Restricted &amp; Pending Review participants cannot be checked in.
-              </p>
-            </div>
-            <select
-              aria-label="Filter roster by batch"
-              value={rosterSlotFilter}
-              onChange={(e) => setRosterSlotFilter(e.target.value)}
-              className="chip text-xs"
-            >
-              <option value="">All Batches</option>
-              {(state?.slots || []).map((s) => (
-                <option key={s.slot_id} value={s.slot_id}>{s.label}</option>
-              ))}
-            </select>
-          </div>
-
-          {rosterItems.length === 0 ? (
-            <p className="text-sm muted">No active Group Passport participants found for this batch.</p>
-          ) : (
-            <div style={{ overflowX: 'auto' }}>
-              <table className="dep">
-                <thead>
-                  <tr>
-                    <th>Participant</th>
-                    <th>Batch / Age / Weight</th>
-                    <th>Passport &amp; Safety</th>
-                    <th>Check-In</th>
-                    <th style={{ textAlign: 'right' }}>Guide Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rosterItems.map((p) => (
-                    <tr key={p.participant_id}>
-                      <td>
-                        <strong>#{p.slot_index} {p.name}</strong>
-                        <div className="text-xs muted">{p.booking_id} · Owner: {p.booking_owner_name}</div>
-                      </td>
-                      <td>
-                        <div>{p.batch_label}</div>
-                        <div className="text-xs muted">
-                          {p.age ? `${p.age} yrs` : 'Age —'} · {p.weight_kg ? `${p.weight_kg} kg` : 'Weight —'} · Consent: {p.consent_given ? 'Yes' : 'No'}
-                        </div>
-                        {p.medical_flags.length > 0 && (
-                          <div className="text-xs" style={{ color: 'var(--bad)' }}>Flags: {p.medical_flags.join(', ')}</div>
-                        )}
-                      </td>
-                      <td>
-                        <span className={p.eligibility_status === 'CLEARED' ? 'pill ok' : p.eligibility_status === 'RESTRICTED' ? 'pill' : 'pill low'}>
-                          {p.eligibility_status}
-                        </span>
-                        <div className="text-xs muted mt-0.5">{p.passport_status}</div>
-                      </td>
-                      <td>
-                        <span className={p.check_in_status === 'CHECKED_IN' ? 'pill ok' : 'pill low'}>
-                          {p.check_in_status}
-                        </span>
-                      </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                          <button
-                            type="button"
-                            className="btn sun sm"
-                            disabled={p.eligibility_status !== 'CLEARED' || p.check_in_status === 'CHECKED_IN'}
-                            onClick={() =>
-                              token &&
-                              api
-                                .checkInParticipant(token, p.participant_id)
-                                .then(fetchState)
-                                .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Check-in blocked'))
-                            }
-                          >
-                            {p.check_in_status === 'CHECKED_IN' ? 'Checked In' : 'Check In'}
-                          </button>
-                          {p.eligibility_status === 'PENDING_REVIEW' && (
-                            <button
-                              type="button"
-                              className="btn ink sm"
-                              onClick={() =>
-                                token &&
-                                api
-                                  .clearRosterReview(token, p.participant_id, 'Cleared after guide review')
-                                  .then(fetchState)
-                                  .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Clear failed'))
-                              }
-                            >
-                              Clear Review
-                            </button>
-                          )}
-                          <a
-                            href={buildWhatsAppUrl(`Hi ${p.booking_owner_name}, checking on safety passport for ${p.name} (${p.booking_id}).`, p.booking_owner_phone)}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="btn ghost sm"
-                          >
-                            Contact Owner
-                          </a>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-
-      {activeTab === 'calculator' && state && (
-        <ImpactCalculator demoEnquiriesCount={state.metrics.total_enquiries} />
-      )}
-    </div>
+    </CommandShell>
   );
 }
