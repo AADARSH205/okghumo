@@ -10,7 +10,6 @@ export interface HealthReady {
 export interface SlotItem {
   slot_id: string;
   activity_id: string;
-  activity_name?: string;
   label: string;
   day_label: string;
   capacity: number;
@@ -343,13 +342,7 @@ export interface AdminSupportChatListItem {
 }
 
 export interface DashboardState {
-  operator: {
-    operator_id: string;
-    name: string;
-    hub_city: string;
-    river_status: string;
-    river_status_updated_at?: string | null;
-  };
+  operator: { operator_id: string; name: string; hub_city: string; river_status: string };
   metrics: {
     total_enquiries: number;
     needs_owner_call: number;
@@ -850,102 +843,4 @@ export const api = {
         body: JSON.stringify({ note }),
       }
     ),
-  listBookings: (
-    token: string,
-    params: { q?: string; activity_id?: string; slot_id?: string; status?: string } = {}
-  ) => {
-    const qs = new URLSearchParams();
-    if (params.q) qs.set('q', params.q);
-    if (params.activity_id) qs.set('activity_id', params.activity_id);
-    if (params.slot_id) qs.set('slot_id', params.slot_id);
-    if (params.status) qs.set('status', params.status);
-    const qstr = qs.toString();
-    return req<{
-      bookings: Array<{
-        id: string;
-        kind: 'booking';
-        lead_id: string;
-        customer_name: string;
-        customer_phone: string;
-        do_not_call: boolean;
-        do_not_whatsapp: boolean;
-        activity_id: string;
-        activity_name: string;
-        slot_id: string;
-        slot_label: string;
-        seats: number;
-        status: string;
-        total_price: number;
-      }>;
-      active_holds: Array<{
-        id: string;
-        kind: 'hold';
-        lead_id: string;
-        customer_name: string;
-        customer_phone: string;
-        do_not_call: boolean;
-        do_not_whatsapp: boolean;
-        activity_id: string;
-        activity_name: string;
-        slot_id: string;
-        slot_label: string;
-        seats: number;
-        status: string;
-        total_price: number;
-        expires_at?: string | null;
-      }>;
-      summary: { total_capacity: number; confirmed_seats: number; held_seats: number; available_seats: number };
-    }>(`/api/bookings${qstr ? `?${qstr}` : ''}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-  },
-  modifyBooking: (token: string, bookingId: string, newSeats: number, note?: string) =>
-    req<{ status: string; booking_id: string; new_seats: number; total_price: number }>(
-      `/api/bookings/${encodeURIComponent(bookingId)}/modify`,
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ new_seats: newSeats, note }),
-      }
-    ),
-  cancelBooking: (token: string, bookingId: string, reason: string, confirmed: boolean) =>
-    req<{ status: string; booking_id: string; seats_released: number }>(
-      `/api/bookings/${encodeURIComponent(bookingId)}/cancel`,
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ reason, confirmed }),
-      }
-    ),
-  getDailyReport: (token: string) =>
-    req<{
-      date: string;
-      total_enquiries: number;
-      total_confirmed_bookings: number;
-      total_participants: number;
-      cancellations: number;
-      recovered_bookings: number;
-      pending_customer_issues: number;
-      river_status: string;
-    }>('/api/reports/daily', {
-      headers: { Authorization: `Bearer ${token}` },
-    }),
-  suggestAdminReply: (token: string, chatId: string) =>
-    req<{ suggested_reply: string }>(
-      `/api/admin/chats/${encodeURIComponent(chatId)}/suggest-reply`,
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      }
-    ),
-  updateCustomerPreferences: (
-    token: string,
-    leadId: string,
-    prefs: { do_not_call?: boolean; do_not_whatsapp?: boolean }
-  ) =>
-    req<{ status: string }>(`/api/dashboard/customers/${encodeURIComponent(leadId)}/preferences`, {
-      method: 'PATCH',
-      headers: { Authorization: `Bearer ${token}` },
-      body: JSON.stringify(prefs),
-    }),
 };

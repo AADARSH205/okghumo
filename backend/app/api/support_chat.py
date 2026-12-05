@@ -305,27 +305,3 @@ async def admin_toggle_autopilot(
         chat_id=chat_id,
         ai_autopilot=body.ai_autopilot,
     )
-
-
-@router.post("/api/admin/chats/{chat_id}/suggest-reply")
-async def admin_suggest_reply(
-    chat_id: str,
-    owner: dict = Depends(require_owner),
-):
-    detail = await support_chat_service.get_admin_chat_detail(
-        operator_id=owner.get("operator_id"),
-        chat_id=chat_id,
-    )
-    msgs = detail.get("messages") or []
-    last_user = next((m for m in reversed(msgs) if m.get("sender_type") == "user"), None)
-    name = detail.get("customer_name") or "Guest"
-    if not last_user:
-        return {"suggested_reply": f"Namaste {name}! How can we help with your Rishikesh trip today?"}
-    txt = str(last_user.get("content", "")).lower()
-    if "price" in txt or "cost" in txt or "kitna" in txt:
-        reply = f"Namaste {name}! 16km Shivpuri Rafting is ₹1,000/person and 83m OG Bungee is ₹4,300/person (including video). Would you like me to hold seats for you?"
-    elif "safe" in txt or "weight" in txt or "age" in txt or "pregnan" in txt:
-        reply = f"Namaste {name}! All trips include certified guides & safety gear. For bungee, weight must be 40–110 kg (age 12–55). Let us know your group details and we'll confirm eligibility right away."
-    else:
-        reply = f"Namaste {name}! Thank you for reaching out to Ganga Rapids. We have live Saturday slots open—let us know your preferred time and group size and we'll reserve it for you."
-    return {"suggested_reply": reply}

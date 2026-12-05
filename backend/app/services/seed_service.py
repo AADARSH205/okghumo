@@ -86,8 +86,8 @@ async def reset_and_seed_demo_data() -> Dict[str, Any]:
             "guardian_required_under_age": 18,
             "capacity_mode": "raft_based",
             "seats_per_raft": 6,
-            "blocked_conditions": ["heart_condition", "severe_heart_condition", "epilepsy", "recent_major_surgery", "underweight"],
-            "escalate_conditions": ["pregnancy", "asthma_severe", "spinal_injury", "back_injury"],
+            "blocked_conditions": ["severe_heart_condition", "epilepsy", "recent_major_surgery", "underweight"],
+            "escalate_conditions": ["pregnancy", "asthma_severe", "back_injury"],
             "screening_questions": [
                 "How many people are in your group and what are their ages?",
                 "Are any participants pregnant or managing heart, epilepsy, or severe asthma conditions?",
@@ -110,8 +110,8 @@ async def reset_and_seed_demo_data() -> Dict[str, Any]:
             "guardian_required_under_age": 18,
             "capacity_mode": "slot_fixed",
             "seats_per_raft": 6,
-            "blocked_conditions": ["pregnancy", "heart_condition", "epilepsy", "high_bp", "spinal_injury", "underweight"],
-            "escalate_conditions": ["pregnancy", "asthma_severe", "knee_injury", "neck_injury"],
+            "blocked_conditions": ["pregnancy", "heart_condition", "high_bp", "spinal_injury", "underweight"],
+            "escalate_conditions": ["pregnancy", "knee_injury", "neck_injury"],
             "screening_questions": [
                 "What is each jumper's exact weight in kg (40-110 kg required)?",
                 "What is each jumper's age (12-55 years)?",
@@ -134,8 +134,8 @@ async def reset_and_seed_demo_data() -> Dict[str, Any]:
             "guardian_required_under_age": 18,
             "capacity_mode": "slot_fixed",
             "seats_per_raft": 6,
-            "blocked_conditions": ["pregnancy", "heart_condition", "epilepsy", "spinal_injury"],
-            "escalate_conditions": ["pregnancy", "asthma_severe", "back_injury"],
+            "blocked_conditions": ["pregnancy", "heart_condition", "spinal_injury"],
+            "escalate_conditions": ["pregnancy", "back_injury"],
             "screening_questions": [
                 "Weight in kg and age of each participant?",
                 "Any medical conditions or recent injuries?",

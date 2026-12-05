@@ -7,21 +7,8 @@ from app.db.mongo import get_db
 from app.models.schemas import ParticipantInput, SafetyDecision
 
 
-_FLAG_ALIASES = {
-    "severe_heart_condition": "heart_condition",
-    "heart": "heart_condition",
-    "back_injury": "spinal_injury",
-    "back_surgery": "spinal_injury",
-    "severe_asthma": "asthma_severe",
-    "asthma": "asthma_severe",
-    "epileptic": "epilepsy",
-    "pregnant": "pregnancy",
-}
-
-
 def _norm_flag(flag: str) -> str:
-    norm = flag.strip().lower().replace(" ", "_").replace("-", "_")
-    return _FLAG_ALIASES.get(norm, norm)
+    return flag.strip().lower().replace(" ", "_").replace("-", "_")
 
 
 class SafetyService:
