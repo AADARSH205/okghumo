@@ -89,6 +89,17 @@ describe('OkGhumo Frontend', () => {
     expect(chatTab).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByLabelText(/Message AI & Support Concierge/i)).toBeInTheDocument();
 
+    // Pressing Escape closes the AI Concierge dialog
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('live-chat-panel')).not.toBeInTheDocument();
+
+    // Re-open, switch to WhatsApp tab, and click "Try Bot" to simulate in-page WhatsApp webhook
+    fireEvent.click(fab);
+    fireEvent.click(screen.getByTestId('concierge-tab-whatsapp'));
+    fireEvent.click(screen.getByRole('button', { name: /Try Bot/i }));
+    expect(screen.queryByTestId('live-chat-panel')).not.toBeInTheDocument();
+    expect(screen.getByText(/Live WhatsApp Webhook Simulator/i)).toBeInTheDocument();
+
     expect(screen.getByTestId('hero-whatsapp')).toHaveAttribute(
       'href',
       expect.stringContaining('https://wa.me/918511838237')

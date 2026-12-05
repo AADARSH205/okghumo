@@ -21,7 +21,7 @@ export interface WhatsAppFloatProps {
   onSimulateInPage?: (prompt: string) => void;
 }
 
-const WA_QUICK_ACTIONS = [
+export const WA_QUICK_ACTIONS = [
   {
     label: 'Hold Saturday Rafting Seats',
     prompt: 'Hi OkGhumo! Please hold 4 seats for Saturday 10:30 AM 16km Shivpuri rafting.',

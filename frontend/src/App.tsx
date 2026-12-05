@@ -36,7 +36,10 @@ export default function App() {
 
   const scrollToReceptionist = (switchingFromOwner: boolean) => {
     const scroll = () => {
-      document.querySelector('#receptionist')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const el = document.querySelector('#receptionist');
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
     };
     if (switchingFromOwner) {
       window.setTimeout(scroll, 60);

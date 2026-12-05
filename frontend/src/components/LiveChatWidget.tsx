@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { api, API_BASE, type SupportMessageItem } from '../api';
 import type { HoldUpdatePayload } from './CustomerReceptionist';
-import { WhatsAppIcon } from './WhatsAppFloat';
+import { WA_QUICK_ACTIONS, WhatsAppIcon } from './WhatsAppFloat';
 import { evaluateOfflineConcierge } from '../utils/offlineConcierge';
 import { buildHoldShareMessage, buildWhatsAppUrl, formatWhatsAppDisplay } from '../utils/whatsapp';
 
@@ -21,25 +21,6 @@ export interface LiveChatWidgetProps {
   onHoldUpdate?: (update: HoldUpdatePayload) => void;
   onSimulateInPage?: (prompt: string) => void;
 }
-
-const WA_QUICK_ACTIONS = [
-  {
-    label: 'Hold Saturday Rafting Seats',
-    prompt: 'Hi OkGhumo! Please hold 4 seats for Saturday 10:30 AM 16km Shivpuri rafting.',
-  },
-  {
-    label: '83m Bungee Weight & Slot Check',
-    prompt: 'Hi OkGhumo! Can I check Saturday 11:30 AM 83m Jumpin Heights bungee eligibility and slots?',
-  },
-  {
-    label: 'Resize Group (6 → 9 Seats)',
-    prompt: 'Hi OkGhumo! Our group grew—can we resize our rafting hold from 6 to 9 seats?',
-  },
-  {
-    label: 'Tapovan Reporting Pin & Gear FAQ',
-    prompt: 'Hi OkGhumo! Please share the Tapovan reporting location pin and dry-bag details.',
-  },
-];
 
 function safeStorage(): Storage | null {
   try {
@@ -175,9 +156,9 @@ export default function LiveChatWidget({
     };
   }, [onlineBackend, chatId, chatToken]);
 
-  // Mark admin/assistant messages read when panel opens
+  // Mark admin/assistant messages read when Web Chat tab is visible
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || activeTab !== 'chat') return;
     const nowIso = new Date().toISOString();
     setMessages((prev) =>
       prev.map((m) =>
@@ -187,14 +168,26 @@ export default function LiveChatWidget({
     if (onlineBackend && chatId && chatToken) {
       api.markSupportChatRead(chatId, chatToken).catch(() => {});
     }
-  }, [isOpen, onlineBackend, chatId, chatToken]);
+  }, [isOpen, activeTab, onlineBackend, chatId, chatToken]);
 
-  // Auto-scroll on new messages
+  // Close dialog on Escape key
   useEffect(() => {
-    if (isOpen && typeof endRef.current?.scrollIntoView === 'function') {
+    if (!isOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen]);
+
+  // Auto-scroll on new messages or when returning to Web Chat tab
+  useEffect(() => {
+    if (isOpen && activeTab === 'chat' && typeof endRef.current?.scrollIntoView === 'function') {
       endRef.current.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages, isOpen]);
+  }, [messages, isOpen, activeTab]);
 
   const unreadCount = messages.filter(
     (m) => m.sender_type === 'admin' && !m.read_at
@@ -353,7 +346,7 @@ export default function LiveChatWidget({
                     : { background: 'rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.85)' }
                 }
               >
-                Web Chat
+                Web Chat{activeTab === 'whatsapp' && unreadCount > 0 ? ` (${unreadCount})` : ''}
               </button>
               <button
                 type="button"

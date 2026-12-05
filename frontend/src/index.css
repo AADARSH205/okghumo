@@ -2790,6 +2790,7 @@
   .chat-widget-panel {
     width: min(370px, calc(100vw - 28px));
     height: min(560px, calc(100vh - 120px));
+    height: min(560px, calc(100dvh - 110px));
     background: var(--card);
     color: var(--ink);
     border: 1.5px solid var(--line);
@@ -2919,7 +2920,8 @@
   }
 
   @media (max-width: 600px) {
-    .wa-fab {
+    .wa-fab,
+    .chat-widget-fab {
       padding: 8px 12px 8px 8px;
     }
 
