@@ -285,20 +285,27 @@ class ConversationOrchestrator:
         if settings.gemini_api_key.strip():
             def _call_gemini_sync() -> Optional[str]:
                 from google import genai
+                from google.genai import types
 
                 client = genai.Client(api_key=settings.gemini_api_key.strip())
                 resp = client.models.generate_content(
                     model=settings.gemini_model,
                     contents=prompt,
+                    config=types.GenerateContentConfig(
+                        temperature=0.3,
+                        max_output_tokens=320,
+                    ),
                 )
                 return resp.text.strip() if resp and getattr(resp, "text", None) else None
 
             try:
-                polished = await asyncio.wait_for(asyncio.to_thread(_call_gemini_sync), timeout=4.0)
+                polished = await asyncio.wait_for(asyncio.to_thread(_call_gemini_sync), timeout=4.5)
                 if polished:
                     return polished
-            except Exception:
-                pass
+            except Exception as exc:
+                from app.core.logging import get_logger
+
+                get_logger("okghumo.orchestrator").warning("Gemini fallback triggered: %s", exc)
 
         if settings.groq_api_key.strip():
             try:
