@@ -9,41 +9,43 @@ export interface SiteFooterProps {
   businessNumber?: string | null;
 }
 
+const CDN = 'https://d1kxjw4xo8k4dx.cloudfront.net/uploads/images';
+
 const FOOTER_STAMPS = [
   {
-    label: '16km Shivpuri',
-    price: '₹1,500',
-    image: '/media/rafting-shivpuri.svg',
+    label: '16km Rafting',
+    price: '₹1,000',
+    image: `${CDN}/1774815317587-nc19k1l1-WhatsApp_Image_2026-03-30_at_01.41.01__2_.jpeg`,
     style: { left: '2%', top: '6%', '--r': '-8deg' } as React.CSSProperties,
   },
   {
-    label: '83m Bungee',
-    price: '₹3,700',
-    image: '/media/bungee-rishikesh.svg',
+    label: '83m OG Bungee',
+    price: '₹4,300',
+    image: `${CDN}/1774810087476-ajumx55q-1773671626234-di2yqfh9-Jumpin_4.png`,
     style: { left: '24%', top: '30%', '--r': '6deg' } as React.CSSProperties,
   },
   {
-    label: 'Giant Swing',
-    price: '₹3,500',
-    image: '/media/giant-swing.svg',
+    label: '117m Himalayan',
+    price: '₹4,600',
+    image: `${CDN}/Extreme_Highest_Bungee_Image1.webp`,
     style: { left: '47%', top: '2%', '--r': '-3deg' } as React.CSSProperties,
   },
   {
-    label: 'Cliff Camp',
-    price: '₹1,200',
-    image: '/media/riverside-camp.svg',
+    label: '219m Maa Ganga',
+    price: '₹5,800',
+    image: `${CDN}/MaaGangaBungee.webp`,
     style: { left: '66%', top: '34%', '--r': '9deg' } as React.CSSProperties,
   },
   {
-    label: 'Tapovan',
-    price: 'Base',
-    image: '/media/tapovan-ghats.svg',
+    label: 'Jaipur Safari',
+    price: '₹1,500',
+    image: `${CDN}/Jaipur+-+bucketlistt.com+(cities+page).webp`,
     style: { left: '12%', top: '52%', '--r': '4deg' } as React.CSSProperties,
   },
   {
-    label: 'Devprayag',
-    price: 'Route',
-    image: '/media/planner-map.svg',
+    label: 'Abu Skydive',
+    price: '₹35,399',
+    image: `${CDN}/file_00000000100c81f5b89b0da01e70867f.avif`,
     style: { left: '56%', top: '58%', '--r': '-10deg' } as React.CSSProperties,
   },
 ];
@@ -185,19 +187,22 @@ export default function SiteFooter({ onSwitchView, onSelectPrompt, businessNumbe
 
         <div className="ftr-cols">
           <div>
-            <h4>Base Camp</h4>
+            <h4>Base Camp &amp; Offices</h4>
             <p style={{ color: '#cfc8bb', fontSize: 15 }}>
-              Tapovan / Laxman Jhula Road, Rishikesh 249192
+              901, Awas Vikas, Rishikesh, Uttarakhand 249201
             </p>
-            <p style={{ color: '#cfc8bb', fontSize: 15, marginTop: 8 }}>
-              Daily, 6:30 am – 8:30 pm IST
+            <p style={{ color: '#cfc8bb', fontSize: 14, marginTop: 6 }}>
+              4th Floor, iHub, KCG Campus, Navrangpura, Ahmedabad 380015
             </p>
-            <a href="tel:+911355550147" data-testid="footer-phone" style={{ marginTop: 10 }}>
-              +91 135 555 0147
+            <p style={{ color: '#cfc8bb', fontSize: 14, marginTop: 6 }}>
+              24/7 Expert Support · Pay 10% to Reserve
+            </p>
+            <a href="tel:+918511838237" data-testid="footer-phone" style={{ marginTop: 10 }}>
+              +91 85118 38237
             </a>
             <a
               href={buildWhatsAppUrl(
-                'Hi OkGhumo Base Camp! I would like to check Saturday slots and Tapovan reporting info.',
+                'Hi! I would like to check slots and book an experience.',
                 businessNumber
               )}
               target="_blank"
@@ -208,31 +213,34 @@ export default function SiteFooter({ onSwitchView, onSelectPrompt, businessNumbe
               <WhatsAppIcon className="w-4 h-4" />
               WhatsApp: {formatWhatsAppDisplay(businessNumber)}
             </a>
-            <a href="mailto:hello@okghumo.in">hello@okghumo.in</a>
+            <a href="mailto:support@bucketlistt.com">support@bucketlistt.com</a>
           </div>
 
           <div>
-            <h4>Adventures</h4>
-            <button type="button" onClick={() => scrollCustomerSection('#departures')}>
-              Live Saturday Slots
+            <h4>All 9 Destinations</h4>
+            <button
+              type="button"
+              onClick={() => askReceptionist('What bungee heights, zipline, paramotoring, yoga, and bike rentals do you have in Rishikesh?')}
+            >
+              Rishikesh (160) &amp; Tehri (12)
             </button>
             <button
               type="button"
-              onClick={() => askReceptionist('Check 16km Shivpuri rafting availability for Saturday')}
+              onClick={() => askReceptionist('What adventure activities and prices are available in Mussoorie and Kanatal?')}
             >
-              16km Shivpuri Rafting
+              Mussoorie &amp; Kanatal (34)
             </button>
             <button
               type="button"
-              onClick={() => askReceptionist('Check 83m Jumpin Heights bungee eligibility and slots')}
+              onClick={() => askReceptionist('What experiences and prices are available in Jaipur, Ranthambore, and Jawai?')}
             >
-              83m Jumpin Heights Bungee
+              Jaipur (32) &amp; Mount Abu (2)
             </button>
             <button
               type="button"
-              onClick={() => askReceptionist('Tell me about Giant Swing & Riverside Cliff Camp')}
+              onClick={() => askReceptionist('What bungee jumping locations and prices are in Goa, Manali, Jim Corbett, and Bir Billing?')}
             >
-              Giant Swing &amp; Cliff Camp
+              Jim Corbett, Goa, Manali &amp; Bir Billing
             </button>
           </div>
 

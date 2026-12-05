@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     bolna_webhook_secret: str = "okghumo-dev-bolna-webhook-secret-2026"
     bolna_base_url: str = "https://api.bolna.ai"
 
-    whatsapp_business_number: str = "+919876543210"
+    whatsapp_business_number: str = "+918511838237"
     whatsapp_provider: str = "SIMULATED"  # SIMULATED | META | TWILIO
     whatsapp_verify_token: str = "okghumo-dev-whatsapp-verify-2026"
     whatsapp_webhook_secret: str = "okghumo-dev-whatsapp-webhook-secret-2026"

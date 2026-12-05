@@ -11,6 +11,7 @@ import type { HealthReady } from '../api';
 import {
   ACTIVITIES,
   BASE_SLOTS,
+  DESTINATIONS,
   FIELD_STORIES,
   KEY_METRICS,
   MOSAIC_ZONES,
@@ -142,6 +143,11 @@ export function DeparturesBoardSection({
                 </div>
 
                 <div className="price">
+                  {slot.originalPrice && (
+                    <small style={{ textDecoration: 'line-through', opacity: 0.65 }}>
+                      ₹{slot.originalPrice.toLocaleString('en-IN')}
+                    </small>
+                  )}
                   <strong>₹{slot.pricePerPerson.toLocaleString('en-IN')}</strong>
                   <small>per person</small>
                 </div>
@@ -204,6 +210,15 @@ export function EditorialShowcaseSections({
 }: EditorialShowcaseProps) {
   const [activeStop, setActiveStop] = useState(0);
   const [openFaq, setOpenFaq] = useState<string | null>(SAFETY_FAQS[0].id);
+  const [selectedDest, setSelectedDest] = useState<string>('All');
+
+  const filteredActivities = useMemo(
+    () =>
+      selectedDest === 'All'
+        ? ACTIVITIES
+        : ACTIVITIES.filter((a) => a.location === selectedDest),
+    [selectedDest]
+  );
 
   const fullRoutePath = useMemo(
     () =>
@@ -228,15 +243,15 @@ export function EditorialShowcaseSections({
         <div className="wrap">
           <div className="sec-head" data-reveal="">
             <div>
-              <span className="eyebrow">Rishikesh Corridor</span>
+              <span className="eyebrow">9 Destinations · 252 Verified Experiences</span>
               <h2>
-                Eight corners of the <em>canyon</em>
+                All locations &amp; <em>experiences</em>
               </h2>
             </div>
             <div className="side">
               <p>
-                Tap any rapid zone, jump ridge, or camp sandbank to prefill a grounded question
-                in the AI receptionist above.
+                Explore Rishikesh (160), Mussoorie (34), Jaipur (32), Tehri (12), Jim Corbett (6),
+                Goa (3), Manali (2), Mount Abu (2) &amp; Bir Billing—pay only 10% to reserve.
               </p>
             </div>
           </div>
@@ -263,8 +278,36 @@ export function EditorialShowcaseSections({
             ))}
           </div>
 
-          <div className="grid g4 mt-10" data-reveal="">
-            {ACTIVITIES.map((act) => (
+          <div className="flex flex-wrap gap-2 mt-10" data-reveal="">
+            <button
+              type="button"
+              aria-pressed={selectedDest === 'All'}
+              onClick={() => setSelectedDest('All')}
+              className={`chip${selectedDest === 'All' ? ' on' : ''}`}
+            >
+              All 9 Locations ({ACTIVITIES.length} Featured · 252 Total)
+            </button>
+            {DESTINATIONS.map((dest) => (
+              <button
+                key={dest.id}
+                type="button"
+                aria-pressed={selectedDest === dest.name}
+                onClick={() => {
+                  if (dest.comingSoon) {
+                    onSelectPrompt(dest.prompt);
+                  } else {
+                    setSelectedDest(dest.name);
+                  }
+                }}
+                className={`chip${selectedDest === dest.name ? ' on' : ''}`}
+              >
+                {dest.name} · {dest.comingSoon ? 'Coming Soon' : `${dest.activitiesCount}`}
+              </button>
+            ))}
+          </div>
+
+          <div className="grid g4 mt-6" data-reveal="">
+            {filteredActivities.map((act) => (
               <article key={act.activity_id} className="pcard">
                 <div className="pcard-img">
                   <img src={act.image} alt={act.name} loading="lazy" />
@@ -274,6 +317,9 @@ export function EditorialShowcaseSections({
                   </div>
                 </div>
                 <div className="pcard-body">
+                  <small className="muted text-xs font-semibold uppercase tracking-wider">
+                    {act.operatorName}
+                  </small>
                   <h3>{act.name}</h3>
                   <p className="muted text-sm">{act.tagline}</p>
                   <div className="pcard-meta">
@@ -282,7 +328,13 @@ export function EditorialShowcaseSections({
                   </div>
                   <div className="pcard-foot">
                     <div className="price">
-                      <small>Fixed rate</small>
+                      {act.originalPrice ? (
+                        <small style={{ textDecoration: 'line-through', opacity: 0.7 }}>
+                          ₹{act.originalPrice.toLocaleString('en-IN')}
+                        </small>
+                      ) : (
+                        <small>Pay 10% to book</small>
+                      )}
                       <strong>₹{act.pricePerPerson.toLocaleString('en-IN')}</strong>
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -295,7 +347,7 @@ export function EditorialShowcaseSections({
                       </button>
                       <a
                         href={buildWhatsAppUrl(
-                          `Hi OkGhumo! ${act.prompt} (${act.name}, ₹${act.pricePerPerson.toLocaleString('en-IN')}/person)`,
+                          `Hi! I want to book ${act.name} in ${act.location} (₹${act.pricePerPerson.toLocaleString('en-IN')}/person).`,
                           businessNumber
                         )}
                         target="_blank"
@@ -688,8 +740,8 @@ export function EditorialShowcaseSections({
             </div>
             <div className="ph">
               <img
-                src="/media/rafting-shivpuri.svg"
-                alt="16km Shivpuri River Rafting in Rishikesh"
+                src="https://d1kxjw4xo8k4dx.cloudfront.net/uploads/images/1774815653128-v5lychj6-WhatsApp_Image_2026-03-30_at_01.50.36.jpeg"
+                alt="16 KM Shivpuri River Rafting in Rishikesh"
                 loading="lazy"
               />
             </div>

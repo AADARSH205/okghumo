@@ -36,11 +36,11 @@ def _extract_weight(text: str) -> Optional[float]:
 
 def _extract_activity_id(text: str, default_id: Optional[str] = None) -> Optional[str]:
     t = text.lower()
-    if "bungee" in t:
+    if "bungee" in t or "bungy" in t:
         return "ACT_BUNGEE_83M"
     if "swing" in t:
         return "ACT_GIANT_SWING"
-    if "camp" in t or "cliff" in t:
+    if "camp" in t or "cliff" in t or "aarti" in t or "triveni" in t:
         return "ACT_CLIFF_CAMP"
     if "raft" in t:
         return "ACT_RAFTING_16KM"

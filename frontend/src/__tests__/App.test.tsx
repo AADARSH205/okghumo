@@ -16,12 +16,12 @@ beforeEach(() => {
             backend: { status: 'ok', mode: 'SIMULATED' },
             database: { status: 'ok', replica_set: true },
             voice_bolna: { configured: false, mode: 'SIMULATED', status: 'not_configured' },
-            whatsapp: { configured: false, provider: 'SIMULATED', mode: 'SIMULATED', business_number: '+919876543210' },
+            whatsapp: { configured: false, provider: 'SIMULATED', mode: 'SIMULATED', business_number: '+918511838237' },
             llm: { gemini_configured: false, groq_configured: false, fallback: 'deterministic_orchestrator' },
             mode: 'SIMULATED',
             provider: 'SIMULATED',
-            business_number: '+919876543210',
-            wa_me_base: 'https://wa.me/919876543210',
+            business_number: '+918511838237',
+            wa_me_base: 'https://wa.me/918511838237',
             dnc_safe_channel: true,
             bolna_configured: false,
             consent_prompts: {
@@ -59,15 +59,15 @@ describe('OkGhumo Frontend', () => {
     fireEvent.click(fab);
     expect(screen.getByTestId('whatsapp-drawer')).toBeInTheDocument();
     const directLink = screen.getByTestId('whatsapp-open-direct');
-    expect(directLink).toHaveAttribute('href', expect.stringContaining('https://wa.me/919876543210'));
+    expect(directLink).toHaveAttribute('href', expect.stringContaining('https://wa.me/918511838237'));
 
     expect(screen.getByTestId('hero-whatsapp')).toHaveAttribute(
       'href',
-      expect.stringContaining('https://wa.me/919876543210')
+      expect.stringContaining('https://wa.me/918511838237')
     );
     expect(screen.getByTestId('footer-whatsapp')).toHaveAttribute(
       'href',
-      expect.stringContaining('https://wa.me/919876543210')
+      expect.stringContaining('https://wa.me/918511838237')
     );
 
     const waToggle = screen.getByTestId('toggle-whatsapp-channel');

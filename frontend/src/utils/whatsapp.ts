@@ -1,9 +1,9 @@
-export const DEFAULT_WHATSAPP_NUMBER = '+919876543210';
+export const DEFAULT_WHATSAPP_NUMBER = '+918511838237';
 
 export function getWhatsAppNumber(override?: string | null): string {
   const raw = (override || import.meta.env.VITE_WHATSAPP_NUMBER || DEFAULT_WHATSAPP_NUMBER).trim();
   const digits = raw.replace(/\D/g, '');
-  if (!digits) return '919876543210';
+  if (!digits) return '918511838237';
   if (digits.length === 10) return `91${digits}`;
   return digits;
 }

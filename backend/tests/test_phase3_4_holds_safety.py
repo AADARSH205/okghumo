@@ -123,7 +123,7 @@ async def test_t3_group_resize_6_to_9_and_capacity_preservation():
         )
         assert resize_ok["modified"] is True
         assert resize_ok["seats"] == 9
-        assert resize_ok["total_price"] == 9 * 1500
+        assert resize_ok["total_price"] == 9 * 1000
 
         # Attempt resize 9 -> 10 fails and preserves 9 seats
         resize_fail = await hold_service.modify_hold(

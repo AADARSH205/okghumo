@@ -22,93 +22,95 @@ interface MegaExpeditionCard {
   target: string;
 }
 
-const MEGA_EXPEDITIONS: Record<'Rishikesh' | 'Himalayas', MegaExpeditionCard[]> = {
-  Rishikesh: [
+const CDN = 'https://d1kxjw4xo8k4dx.cloudfront.net/uploads/images';
+
+const MEGA_EXPEDITIONS: Record<'Uttarakhand' | 'All India', MegaExpeditionCard[]> = {
+  Uttarakhand: [
+    {
+      id: 'rishikesh-hub',
+      title: 'Rishikesh',
+      meta: '160 activities · From ₹500',
+      image: `${CDN}/rishikesh-destination-image.avif`,
+      target: '#expeditions',
+    },
+    {
+      id: 'mussoorie-hub',
+      title: 'Mussoorie',
+      meta: '34 activities · From ₹300',
+      image: `${CDN}/mussorie-destination-image.avif`,
+      target: '#expeditions',
+    },
+    {
+      id: 'tehri-hub',
+      title: 'Tehri Lake',
+      meta: '12 water sports · From ₹300',
+      image: `${CDN}/tehri-destination-image.avif`,
+      target: '#expeditions',
+    },
+    {
+      id: 'jim-corbett-hub',
+      title: 'Jim Corbett',
+      meta: '6 jumps · 147m ₹5,800',
+      image: `${CDN}/jimcorbett.avif`,
+      target: '#expeditions',
+    },
     {
       id: 'shivpuri-16km',
-      title: '16km Shivpuri',
-      meta: '5 Sat/Sun slots · ₹1,500',
-      image: '/media/rafting-shivpuri.svg',
+      title: '16km Rafting',
+      meta: 'Shivpuri · ₹1,000',
+      image: `${CDN}/1774815317587-nc19k1l1-WhatsApp_Image_2026-03-30_at_01.41.01__2_.jpeg`,
       target: '#departures',
     },
     {
       id: 'bungee-83m',
-      title: '83m Bungee',
-      meta: 'Mohanchatti · ₹3,700',
-      image: '/media/bungee-rishikesh.svg',
+      title: '83m OG Bungee',
+      meta: 'Jumpin Heights · ₹4,300',
+      image: `${CDN}/1774810087476-ajumx55q-1773671626234-di2yqfh9-Jumpin_4.png`,
       target: '#departures',
     },
-    {
-      id: 'giant-swing',
-      title: 'Giant Swing',
-      meta: '40–110 kg · ₹3,500',
-      image: '/media/giant-swing.svg',
-      target: '#expeditions',
-    },
-    {
-      id: 'riverside-camp',
-      title: 'Cliff & Camp',
-      meta: 'Bonfire nights · ₹1,200',
-      image: '/media/riverside-camp.svg',
-      target: '#expeditions',
-    },
-    {
-      id: 'tapovan-ghats',
-      title: 'Tapovan Base',
-      meta: 'Laxman Jhula · 6:30 AM',
-      image: '/media/tapovan-ghats.svg',
-      target: '#route',
-    },
-    {
-      id: 'river-route',
-      title: 'River Route',
-      meta: '6 rapid waypoints',
-      image: '/media/planner-map.svg',
-      target: '#route',
-    },
   ],
-  Himalayas: [
+  'All India': [
     {
-      id: 'kaudiyala-grade4',
-      title: 'Kaudiyala 28km',
-      meta: 'Grade IV · ₹2,400',
-      image: '/media/rafting-shivpuri.svg',
-      target: '#route',
-    },
-    {
-      id: 'devprayag-sangam',
-      title: 'Devprayag',
-      meta: 'Confluence run · ₹2,900',
-      image: '/media/tapovan-ghats.svg',
+      id: 'jaipur-hub',
+      title: 'Jaipur',
+      meta: '32 tours & safaris · ₹250+',
+      image: `${CDN}/Jaipur+-+bucketlistt.com+(cities+page).webp`,
       target: '#expeditions',
     },
     {
-      id: 'mohanchatti-gorge',
-      title: 'Mohanchatti',
-      meta: 'Canyon leap · ₹3,700',
-      image: '/media/bungee-rishikesh.svg',
+      id: 'mount-abu-hub',
+      title: 'Mount Abu',
+      meta: '10,000ft Skydive · ₹35,399',
+      image: `${CDN}/file_00000000100c81f5b89b0da01e70867f.avif`,
       target: '#expeditions',
     },
     {
-      id: 'byasi-sandbank',
-      title: 'Byasi Bank',
-      meta: 'Overnight camp · ₹1,800',
-      image: '/media/riverside-camp.svg',
-      target: '#styles',
+      id: 'goa-hub',
+      title: 'Goa',
+      meta: '61m & Mayem Bungy · ₹3,250',
+      image: `${CDN}/Goa-destination-image.avif`,
+      target: '#expeditions',
     },
     {
-      id: 'high-ridge-swing',
-      title: 'Gorge Swing',
-      meta: 'Dual arc · ₹3,500',
-      image: '/media/giant-swing.svg',
-      target: '#styles',
+      id: 'manali-hub',
+      title: 'Manali',
+      meta: '65m Bungee · ₹3,500',
+      image: `${CDN}/manali-image.avif`,
+      target: '#expeditions',
     },
     {
-      id: 'ganga-corridor',
-      title: 'Corridor Map',
-      meta: 'Oct–Jun season',
-      image: '/media/planner-map.svg',
-      target: '#calendar',
+      id: 'bir-billing-hub',
+      title: 'Bir Billing',
+      meta: 'Himachal · Coming Soon',
+      image: `${CDN}/birblings-image.avif`,
+      target: '#expeditions',
+    },
+    {
+      id: 'maa-ganga-219m',
+      title: '219m Maa Ganga',
+      meta: 'India’s Highest · ₹5,800',
+      image: `${CDN}/MaaGangaBungee.webp`,
+      target: '#expeditions',
     },
   ],
 };
@@ -132,7 +134,7 @@ export default function SiteHeader({
   const [hidden, setHidden] = useState(false);
   const [megaOpen, setMegaOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [region, setRegion] = useState<'Rishikesh' | 'Himalayas'>('Rishikesh');
+  const [region, setRegion] = useState<'Uttarakhand' | 'All India'>('Uttarakhand');
 
   const lastScrollY = useRef(0);
   const closeTimer = useRef<number | undefined>(undefined);
@@ -405,13 +407,13 @@ export default function SiteHeader({
                 Where to <em className="h-em">next?</em>
               </h3>
               <div className="mega-tabs">
-                {(['Rishikesh', 'Himalayas'] as const).map((tab) => (
+                {(['Uttarakhand', 'All India'] as const).map((tab) => (
                   <button
                     key={tab}
                     type="button"
                     className={`chip${region === tab ? ' on' : ''}`}
                     aria-pressed={region === tab}
-                    data-testid={`mega-tab-${tab.toLowerCase()}`}
+                    data-testid={`mega-tab-${tab.toLowerCase().replace(/\s+/g, '-')}`}
                     tabIndex={megaOpen ? 0 : -1}
                     onClick={() => setRegion(tab)}
                   >
@@ -420,13 +422,13 @@ export default function SiteHeader({
                 ))}
               </div>
               <a
-                href="#departures"
+                href="#expeditions"
                 className="link-u"
                 data-testid="mega-all"
                 tabIndex={megaOpen ? 0 : -1}
-                onClick={(event) => navigateToSection('#departures', event)}
+                onClick={(event) => navigateToSection('#expeditions', event)}
               >
-                All 7 Saturday &amp; Sunday slots →
+                All 9 Destinations &amp; 252 Experiences →
               </a>
             </div>
 
@@ -524,7 +526,7 @@ export default function SiteHeader({
         </nav>
 
         <div className="mnav-dests">
-          {MEGA_EXPEDITIONS.Rishikesh.map((item) => (
+          {[...MEGA_EXPEDITIONS.Uttarakhand.slice(0, 4), ...MEGA_EXPEDITIONS['All India'].slice(0, 5)].map((item) => (
             <button
               key={item.id}
               type="button"
@@ -538,9 +540,9 @@ export default function SiteHeader({
         </div>
 
         <p style={{ marginTop: 24, opacity: 0.8, fontSize: 14 }}>
-          Base camp dispatch:{' '}
-          <a href="tel:+911355550147" className="link-u">
-            +91 135 555 0147
+          Booking desk:{' '}
+          <a href="tel:+918511838237" className="link-u">
+            +91 85118 38237
           </a>
           {' · '}
           <a

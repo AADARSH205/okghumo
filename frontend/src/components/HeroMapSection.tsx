@@ -96,14 +96,14 @@ export default function HeroMapSection({
         </div>
 
         <div className="wrap hero-copy">
-          <span className="eyebrow">Ganga Rapids Adventure Co. · Rishikesh</span>
+          <span className="eyebrow">Collect Moments, Not Things · 9 Destinations · 252 Experiences</span>
           <h1>
             Rapids <em>woven</em> by hand.
           </h1>
           <div className="hero-row">
             <p>
-              16km Shivpuri Grade III+ runs, 83m Mohanchatti canyon jumps, and live 15-minute
-              seat holds—safety-screened honestly in Hinglish or English.
+              Hand-picked adventures across Rishikesh, Mussoorie, Jaipur, Tehri, Jim Corbett, Goa,
+              Manali, Mount Abu &amp; Bir Billing—pay only 10% to book or lock a live 15-minute hold.
             </p>
             <div className="hero-actions">
               <button type="button" className="btn sun" onClick={onAskReceptionist}>
