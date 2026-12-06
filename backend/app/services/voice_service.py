@@ -201,11 +201,16 @@ class VoiceService:
             try:
                 ext = base_mime.split("/")[-1].replace("x-", "")
                 upload_name = filename or f"voice.{ext}"
+                groq_form = {"model": settings.groq_stt_model, "response_format": "json"}
+                if norm_lang == "hindi":
+                    groq_form["language"] = "hi"
+                elif norm_lang == "english":
+                    groq_form["language"] = "en"
                 async with httpx.AsyncClient(timeout=timeout_s) as client:
                     resp = await client.post(
                         "https://api.groq.com/openai/v1/audio/transcriptions",
                         headers={"Authorization": f"Bearer {groq_key}"},
-                        data={"model": settings.groq_stt_model, "response_format": "json"},
+                        data=groq_form,
                         files={"file": (upload_name, data, base_mime)},
                     )
                     resp.raise_for_status()

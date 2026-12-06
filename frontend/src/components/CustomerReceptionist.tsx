@@ -1032,6 +1032,11 @@ export default function CustomerReceptionist({
       return;
     }
 
+    if (sessionToken === 'local_concierge') {
+      setVoiceHint('Offline mode: server speech transcription is unavailable. Type below or use a browser with Web Speech.');
+      return;
+    }
+
     setVoiceHint('Transcribing your voice…');
     try {
       const stt = await api.transcribeVoiceAudio(
@@ -1051,8 +1056,11 @@ export default function CustomerReceptionist({
       setVoiceHint('Checking live availability and safety rules…');
       await handleSend(stt.transcript.trim(), true);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Speech recognition unavailable.';
-      setVoiceHint(`${msg} You can tap to retry or type below.`);
+      const rawMsg = err instanceof Error ? err.message : 'Speech recognition unavailable.';
+      const friendly = rawMsg.includes('Failed to fetch')
+        ? 'Could not reach voice server.'
+        : rawMsg;
+      setVoiceHint(`${friendly} You can tap to retry or type below.`);
     }
   }, [consentLang, sessionId, sessionToken, handleSend]);
 

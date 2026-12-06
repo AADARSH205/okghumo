@@ -32,7 +32,7 @@ def _make_wav_bytes(duration_bytes: int = 400) -> bytes:
 
 
 def test_zero_gemini_default_and_guardrail():
-    s = Settings(gemini_api_key="fake-test-key-never-use")
+    s = Settings(gemini_api_key="fake-test-key-never-use", groq_api_key="")
     assert s.disable_gemini is True
     assert s.use_gemini_live is False
     assert s.llm_configured is False
