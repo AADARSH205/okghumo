@@ -7,11 +7,10 @@ import {
   ShieldCheck,
   Waves,
 } from 'lucide-react';
-import type { HealthReady } from '../api';
 import { useAnimatedMetric } from '../hooks/useMotionPrimitives';
 import {
   ACTIVITIES,
-  BASE_SLOTS,
+  type BaseSlotData,
   DESTINATIONS,
   FIELD_STORIES,
   KEY_METRICS,
@@ -27,9 +26,11 @@ import { Compass, Contours, Graticule, smoothPath } from './TopographySvg';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildWhatsAppUrl } from '../utils/whatsapp';
 
+type Departure = BaseSlotData & { canBook: boolean };
+
 export interface DeparturesBoardSectionProps {
-  health: HealthReady | null;
-  slotDeltas: Record<string, number>;
+  slots: Departure[];
+  status: 'loading' | 'sample' | 'live';
   onSelectPrompt: (prompt: string) => void;
   businessNumber?: string | null;
 }
@@ -40,18 +41,19 @@ export interface EditorialShowcaseProps {
   businessNumber?: string | null;
 }
 
-export function DepartureTicker() {
-  const items = [...BASE_SLOTS, ...BASE_SLOTS];
+export function DepartureTicker({ slots, sample }: { slots: Departure[]; sample: boolean }) {
+  if (!slots.length) return null;
+  const items = [...slots, ...slots];
 
   return (
-    <div className="ticker" aria-label="Live weekend departure ticker">
+    <div className="ticker" aria-label={sample ? 'Sample weekend departures' : 'Live weekend departures'}>
       <div className="ticker-track">
         {items.map((slot, idx) => (
-          <div key={`${slot.slot_id}-${idx}`} className="ticker-item">
+          <div key={`${slot.slot_id}-${idx}`} className="ticker-item" aria-hidden={idx >= slots.length}>
             <b>{slot.label}</b>
             <span className="serif">{slot.activityName}</span>
             <span>
-              {slot.available}/{slot.capacity} open
+              {sample ? 'Sample departure' : slot.canBook ? `${slot.available}/${slot.capacity} open` : 'Unavailable'}
             </span>
             <span>₹{slot.pricePerPerson.toLocaleString('en-IN')}</span>
             <i className="sep" aria-hidden="true" />
@@ -63,8 +65,8 @@ export function DepartureTicker() {
 }
 
 export function DeparturesBoardSection({
-  health,
-  slotDeltas,
+  slots,
+  status,
   onSelectPrompt,
   businessNumber,
 }: DeparturesBoardSectionProps) {
@@ -80,26 +82,23 @@ export function DeparturesBoardSection({
           </div>
           <div className="side">
             <p>
-              Seven seeded weekend departures across 16km Shivpuri rafting and 83m Jumpin
-              Heights bungee. Seat counts adjust live when you hold or resize seats below.
+              Weekend departures for 16km Shivpuri rafting and 83m Jumpin Heights bungee.
             </p>
-            <span
-              className={`pill ${
-                health ? (health.status === 'ready' ? 'ok' : 'low') : 'full'
-              }`}
-            >
-              <span className="dot pulse" aria-hidden="true" />
-              {health
-                ? `DB: ${health.database.status} · Mode: ${health.backend.mode}`
-                : 'Connecting to Rishikesh dispatch…'}
+            <span className={`pill ${status === 'live' ? 'ok' : 'low'}`} role="status">
+              <span className="dot" aria-hidden="true" />
+              {status === 'loading' ? 'Connecting to Rishikesh dispatch…'
+                : status === 'sample' ? 'Showing sample availability. Check with the desk before booking.'
+                : 'Live availability'}
             </span>
           </div>
         </div>
 
         <div className="board" data-reveal="">
-          {BASE_SLOTS.map((slot) => {
-            const delta = slotDeltas[slot.slot_id] ?? 0;
-            const available = Math.max(0, Math.min(slot.capacity, slot.available - delta));
+          {slots.length === 0 && <p>No departures are scheduled right now.</p>}
+          {slots.map((slot) => {
+            const { available, canBook } = slot;
+            const sample = status !== 'live';
+            const canAsk = sample || canBook;
             const filledPct = Math.round(((slot.capacity - available) / slot.capacity) * 100);
             const isLow = available > 0 && available <= 3;
 
@@ -122,7 +121,7 @@ export function DeparturesBoardSection({
 
                 <div>
                   <div className="text-sm font-semibold">
-                    {available} of {slot.capacity} open
+                    {sample ? `${available} of ${slot.capacity} open in sample` : canBook ? `${available} of ${slot.capacity} open` : available === 0 ? 'Sold out' : 'Booking closed'}
                   </div>
                   <div className={`seatbar${isLow ? ' low' : ''}`} aria-hidden="true">
                     <i style={{ width: `${filledPct}%` }} />
@@ -132,19 +131,19 @@ export function DeparturesBoardSection({
                 <div>
                   <span
                     className={`pill ${
-                      available === 0 ? 'full' : isLow ? 'low' : 'ok'
+                      sample ? 'low' : !canBook ? 'full' : isLow ? 'low' : 'ok'
                     }`}
                   >
                     <span
                       className={isLow ? 'dot pulse' : 'dot'}
                       aria-hidden="true"
                     />
-                    {available === 0 ? 'Full' : isLow ? 'Low seats' : 'Open'}
+                    {sample ? 'Sample' : !canBook ? (available === 0 ? 'Full' : 'Closed') : isLow ? 'Low seats' : 'Open'}
                   </span>
                 </div>
 
                 <div className="price">
-                  {slot.originalPrice && (
+                  {slot.originalPrice && slot.originalPrice > slot.pricePerPerson && (
                     <small style={{ textDecoration: 'line-through', opacity: 0.65 }}>
                       ₹{slot.originalPrice.toLocaleString('en-IN')}
                     </small>
@@ -157,15 +156,15 @@ export function DeparturesBoardSection({
                   <button
                     type="button"
                     className="btn sm"
-                    disabled={available === 0}
-                    onClick={() => onSelectPrompt(slot.holdPrompt)}
+                    disabled={!canAsk}
+                    onClick={() => onSelectPrompt(sample ? `Can you check availability for ${slot.label}, ${slot.activityName}?` : slot.holdPrompt)}
                   >
-                    Hold seats
+                    {sample ? 'Ask about seats' : 'Hold seats'}
                   </button>
-                  {available > 0 && (
+                  {canAsk && (
                     <a
                       href={buildWhatsAppUrl(
-                        `Hi OkGhumo! Please hold seats for ${slot.label} (${slot.activityName}, ₹${slot.pricePerPerson.toLocaleString('en-IN')}/person).`,
+                        `Hi OkGhumo! Please check seats for ${slot.label} (${slot.activityName}, ₹${slot.pricePerPerson.toLocaleString('en-IN')}/person).`,
                         businessNumber
                       )}
                       target="_blank"

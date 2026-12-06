@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Response
 
 from app.core.config import get_settings
 from app.db.mongo import mongo
@@ -7,9 +7,11 @@ router = APIRouter(prefix="/api", tags=["health"])
 
 
 @router.get("/health/ready")
-async def health_ready():
+async def health_ready(response: Response):
     settings = get_settings()
     db_ok = await mongo.ping()
+    if not db_ok:
+        response.status_code = 503
     wa_provider = (
         "META"
         if settings.whatsapp_meta_configured

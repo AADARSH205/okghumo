@@ -1,3 +1,11 @@
+export interface DepartureAvailability {
+  slot_id: string;
+  available: number;
+  capacity: number;
+  price_per_person: number;
+  can_fit_party: boolean;
+}
+
 export interface HealthReady {
   status: string;
   backend: { status: string; mode: string };
@@ -658,7 +666,9 @@ async function req<T>(url: string, options: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
-  health: () => req<HealthReady>('/api/health/ready'),
+  health: () => req<HealthReady>('/api/health/ready', { signal: AbortSignal.timeout(8000) }),
+  departures: (signal: AbortSignal) =>
+    req<{ slots: DepartureAvailability[] }>('/api/departures', { signal }),
   voiceReadiness: () => req<VoiceReadiness>('/api/voice/readiness'),
   transcribeVoiceAudio: async (
     audioBlob: Blob,

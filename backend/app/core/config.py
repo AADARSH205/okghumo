@@ -43,7 +43,7 @@ class Settings(BaseSettings):
 
     gemini_api_key: str = ""
     disable_gemini: bool = Field(
-        default=True,
+        default=False,
         validation_alias=AliasChoices("OKGHUMO_DISABLE_GEMINI", "DISABLE_GEMINI"),
     )
     gemini_model: str = "gemini-3.5-flash-lite"

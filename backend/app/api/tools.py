@@ -15,6 +15,14 @@ from app.services.safety_service import safety_service
 from app.services.triage_service import triage_service
 
 router = APIRouter(prefix="/api/tools", tags=["tools"])
+public_router = APIRouter(prefix="/api", tags=["departures"])
+
+
+@public_router.get("/departures")
+async def public_departures():
+    availability = await availability_service.check_availability()
+    public_fields = ("slot_id", "available", "capacity", "price_per_person", "can_fit_party")
+    return {"slots": [{field: slot[field] for field in public_fields} for slot in availability["slots"]]}
 
 
 @router.post("/availability")

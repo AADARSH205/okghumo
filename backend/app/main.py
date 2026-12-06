@@ -17,6 +17,7 @@ from app.api.promises import router as promises_router
 from app.api.reschedules import router as reschedules_router
 from app.api.rescue import router as rescue_router
 from app.api.support_chat import router as support_chat_router
+from app.api.tools import public_router as departures_router
 from app.api.tools import router as tools_router
 from app.api.voice import router as voice_router
 from app.api.whatsapp import router as whatsapp_router
@@ -34,6 +35,7 @@ RATE_LIMITS = {
     # and operations handovers; keep credential-stuffing resistance without
     # locking a legitimate operator out of the console.
     "/api/auth/login": (60, 60),
+    "/api/departures": (30, 60),
     "/api/conversations": (120, 60),
     "/api/support_chat": (120, 60),
     "/api/voice/session": (20, 60),
@@ -130,6 +132,7 @@ def create_app() -> FastAPI:
     app.include_router(auth_router)
     app.include_router(demo_router)
     app.include_router(tools_router)
+    app.include_router(departures_router)
     app.include_router(conversations_router)
     app.include_router(support_chat_router)
     app.include_router(mcp_router)

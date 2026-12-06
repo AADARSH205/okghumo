@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { act, render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 import App from '../App';
 import ImpactCalculator from '../components/ImpactCalculator';
@@ -61,6 +61,44 @@ describe('OkGhumo Frontend', () => {
 
     fireEvent.click(screen.getByTestId('nav-owner'));
     expect(await screen.findByText('Owner Console Login')).toBeInTheDocument();
+  });
+
+  it('shows authoritative seat counts and disables closed departures', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input).endsWith('/api/departures')) {
+        return Response.json({ slots: [
+          { slot_id: 'SLOT_RAFT_0900', available: 8, capacity: 12, price_per_person: 1200, can_fit_party: true },
+          { slot_id: 'SLOT_RAFT_1030', available: 4, capacity: 12, price_per_person: 1000, can_fit_party: false },
+        ] });
+      }
+      return Response.json({}, { status: 503 });
+    }));
+    const { container } = render(<App />);
+    const board = within(container.querySelector('#departures') as HTMLElement);
+
+    expect(await board.findByText('8 of 12 open')).toBeInTheDocument();
+    expect(board.getByText('₹1,200')).toBeInTheDocument();
+    expect(board.getAllByRole('button', { name: 'Hold seats' })[1]).toBeDisabled();
+    expect(board.getByText('Closed')).toBeInTheDocument();
+  });
+
+  it('labels the sample schedule when live availability is unreachable', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
+    const { container } = render(<App />);
+    const board = within(container.querySelector('#departures') as HTMLElement);
+
+    expect(await board.findByText(/Showing sample availability/i)).toBeInTheDocument();
+    expect(board.queryByText(/Connecting to Rishikesh dispatch/i)).not.toBeInTheDocument();
+    expect(board.getAllByRole('button', { name: 'Ask about seats' }).length).toBeGreaterThan(0);
+  });
+
+  it('offers WhatsApp for dispatch updates without collecting a subscription', async () => {
+    render(<App />);
+    await act(async () => {});
+    const footer = within(screen.getByTestId('site-footer'));
+    expect(footer.getByRole('link', { name: /Ask on WhatsApp/i }))
+      .toHaveAttribute('href', expect.stringContaining('https://wa.me/'));
+    expect(footer.queryByRole('textbox', { name: /dispatch alerts/i })).not.toBeInTheDocument();
   });
 
   it('renders ImpactCalculator with exact disclaimer and live recalculation', () => {

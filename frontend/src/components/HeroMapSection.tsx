@@ -10,7 +10,7 @@ import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildWhatsAppUrl } from '../utils/whatsapp';
 
 export interface HeroMapSectionProps {
-  openSeatsCount: number;
+  openSeatsCount?: number;
   onAskReceptionist: () => void;
   onOpenOwner: () => void;
   businessNumber?: string | null;
@@ -122,7 +122,7 @@ export default function HeroMapSection({
           })}
         </div>
 
-        <div className="hero-badge" aria-label={`${openSeatsCount} open seats across Saturday base schedule`}>
+        <div className="hero-badge" aria-label={openSeatsCount === undefined ? 'Check weekend seats' : `${openSeatsCount} open weekend seats`}>
           <svg viewBox="0 0 120 120" aria-hidden="true">
             <defs>
               <path
@@ -137,8 +137,8 @@ export default function HeroMapSection({
             </text>
           </svg>
           <div>
-            <strong>{openSeatsCount}</strong>
-            <small>open seats</small>
+            <strong>{openSeatsCount ?? '–'}</strong>
+            <small>{openSeatsCount === undefined ? 'check seats' : 'open seats'}</small>
           </div>
         </div>
 
