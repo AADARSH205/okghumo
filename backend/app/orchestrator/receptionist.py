@@ -1145,6 +1145,9 @@ class ConversationOrchestrator:
                     "latency_ms": round((time.perf_counter() - t_start) * 1000.0, 2),
                 },
             )
+        except asyncio.CancelledError:
+            logger.info("receptionist_stream_cancelled", extra={"session_id": session_id})
+            raise
         except HTTPException as exc:
             logger.warning(
                 "receptionist_stream_error",

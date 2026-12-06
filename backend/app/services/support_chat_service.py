@@ -265,7 +265,7 @@ class SupportChatService:
                 "client_msg_id": f"ai_{uuid.uuid4().hex[:10]}",
                 "reply_to_client_msg_id": user_msg["client_msg_id"],
                 "content": (
-                    "I have alerted our live Base Camp operator in the Saturday Command Center! "
+                    "I have alerted our live Base Camp operator in the Owner Console! "
                     "An admin can reply right here in real time, or you can tap WhatsApp (+91 85118 38237) for instant call/chat."
                 ),
                 "sender_type": "assistant",

@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, Optional
@@ -108,7 +109,7 @@ class TriageService:
         norm_q = question.strip()
 
         existing = await db.knowledge_gaps.find_one(
-            {"operator_id": op_id, "question": {"$regex": f"^{norm_q[:40]}", "$options": "i"}}
+            {"operator_id": op_id, "question": {"$regex": f"^{re.escape(norm_q[:40])}", "$options": "i"}}
         )
         if existing:
             upd: Dict[str, Any] = {

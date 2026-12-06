@@ -815,7 +815,11 @@ async def run_agentic_turn(
         for fc in fn_calls:
             fn_name = fc.name
             fn_args = dict(fc.args or {})
-            result = await executor.execute(fn_name, fn_args)
+            try:
+                result = await executor.execute(fn_name, fn_args)
+            except Exception as tool_exc:
+                _logger.warning("Tool execution failed (%s): %s", fn_name, type(tool_exc).__name__)
+                result = {"error": f"Tool {fn_name} could not complete.", "fallback": True}
             tool_outputs.append({"name": fn_name, "result": result})
             fn_response_parts.append(
                 types.Part.from_function_response(name=fn_name, response=result)

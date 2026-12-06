@@ -193,6 +193,14 @@ AGENT_TOOL_DECLARATIONS: List[types.FunctionDeclaration] = [
 ]
 
 
+def _safe_int(val: Any, default: int, lo: int, hi: int) -> int:
+    try:
+        parsed = int(float(val))
+    except (TypeError, ValueError):
+        parsed = default
+    return max(lo, min(hi, parsed))
+
+
 class AgentToolExecutor:
     def __init__(
         self,
@@ -353,7 +361,7 @@ class AgentToolExecutor:
 
         if fn_name == "evaluate_safety":
             activity_id = args.get("activity_id") or self.default_activity_id
-            seats = max(1, min(30, int(args.get("seats") or self.default_party_size or 2)))
+            seats = _safe_int(args.get("seats"), self.default_party_size or 2, 1, 30)
             weight_kg = args.get("weight_kg")
             age = args.get("age")
             medical_flags = [str(f).strip().lower().replace(" ", "_").replace("-", "_") for f in (args.get("medical_flags") or []) if str(f).strip()]
@@ -427,7 +435,7 @@ class AgentToolExecutor:
             slot_id = args.get("slot_id") or (
                 "SLOT_BUNGEE_1130" if activity_id == "ACT_BUNGEE_83M" else "SLOT_RAFT_1030"
             )
-            seats = max(1, min(30, int(args.get("seats") or self.default_party_size or 2)))
+            seats = _safe_int(args.get("seats"), self.default_party_size or 2, 1, 30)
             self.updated_activity_id = activity_id
             self.updated_slot_id = slot_id
             self.updated_party_size = seats

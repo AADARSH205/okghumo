@@ -138,13 +138,13 @@ async def stream_support_message(
         phrase in text.lower()
         for phrase in ("talk to human", "human agent", "live agent", "speak to owner", "call me")
     )
-    if wants_human:
+    if wants_human or not chat.get("ai_autopilot", True):
         check_rate_limit(chat["session_id"])
 
     async def _persisted_stream():
         if wants_human:
             handoff_text = (
-                "I have alerted our live Base Camp operator in the Saturday Command Center! "
+                "I have alerted our live Base Camp operator in the Owner Console! "
                 "An admin can reply right here in real time, or you can tap WhatsApp (+91 85118 38237) for instant call/chat."
             )
             reply_now = datetime.now(timezone.utc)
@@ -222,7 +222,11 @@ async def stream_support_message(
                     _logger.warning("Failed to persist streamed assistant message: %s", exc)
             yield frame
 
-    return StreamingResponse(_persisted_stream(), media_type="text/event-stream")
+    return StreamingResponse(
+        _persisted_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.patch("/api/support_chat/{chat_id}/mark_read")

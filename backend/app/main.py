@@ -34,6 +34,8 @@ RATE_LIMITS = {
     # and operations handovers; keep credential-stuffing resistance without
     # locking a legitimate operator out of the console.
     "/api/auth/login": (60, 60),
+    "/api/conversations": (120, 60),
+    "/api/support_chat": (120, 60),
     "/api/voice/session": (20, 60),
     "/api/voice/livekit/token": (30, 60),
     "/api/voice/stt": (30, 60),

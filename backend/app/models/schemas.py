@@ -404,7 +404,15 @@ class CreateConversationRequest(BaseModel):
 
 class ConversationMessageRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
-    request_key: Optional[str] = None
+    request_key: Optional[str] = Field(default=None, max_length=120)
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _clean_message_text(cls, v: Any) -> str:
+        cleaned = ("" if v is None else str(v)).strip()
+        if not cleaned:
+            raise ValueError("Message text cannot be empty.")
+        return cleaned
 
 
 class ChatMessageRequest(BaseModel):
@@ -414,7 +422,15 @@ class ChatMessageRequest(BaseModel):
     name: str = "Demo Guest"
     text: str = Field(min_length=1, max_length=2000)
     channel: str = "chat"
-    request_key: Optional[str] = None
+    request_key: Optional[str] = Field(default=None, max_length=120)
+
+    @field_validator("text", mode="before")
+    @classmethod
+    def _clean_chat_text(cls, v: Any) -> str:
+        cleaned = ("" if v is None else str(v)).strip()
+        if not cleaned:
+            raise ValueError("Message text cannot be empty.")
+        return cleaned
 
 
 class GetInfoRequest(BaseModel):
