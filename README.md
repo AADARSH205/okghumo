@@ -177,12 +177,14 @@ Frontend (`frontend/.env`):
 ## Testing & Verification
 
 ```bash
-# Backend test suite
+# Backend test suite (58 tests: API, ACID holds, safety gates, voice pipeline & latency)
 cd backend && .venv/bin/pytest -v
 
-# Frontend typecheck, unit tests, and production build
+# Frontend typecheck, unit tests (32 tests across 6 files), and production build
 cd frontend && npm run typecheck && npm test && npm run build
 ```
+
+- **Oki Voice Pipeline:** Supports WebRTC (`livekit-client` + Gemini Live / Deepgram + Cartesia), browser Voice Orb (`voiceAudio.ts`), mic device selection, echo-guard delay, and barge-in interruption handling.
 
 ---
 
