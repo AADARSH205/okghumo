@@ -50,6 +50,23 @@ _RECENT_REQUEST_RESULTS: Dict[str, Dict[str, Any]] = {}
 _PRICE_BY_ACTIVITY: Dict[str, int] = {item.activity_id: item.price_inr for item in VERIFIED_CATALOG}
 
 
+_OUT_OF_DOMAIN_TRANSPORT_TERMS = (
+    "bus", "बस", "train", "flight", "airlines", "pune", "mumbai", "पुणे", "मुंबई", "volvo", "sleeper"
+)
+_ADVENTURE_SCOPE_TERMS = (
+    "rafting", "bungee", "bungy", "camp", "camping", "kayak", "paragliding",
+    "safari", "swing", "skydive", "rishikesh", "shivpuri", "tapovan",
+    "राफ्टिंग", "बंजी", "कैंप", "ऋषिकेश",
+)
+
+
+def _is_out_of_domain_transport(text: str) -> bool:
+    low = (text or "").lower()
+    has_transport = any(term in low for term in _OUT_OF_DOMAIN_TRANSPORT_TERMS)
+    has_adventure = any(term in low for term in _ADVENTURE_SCOPE_TERMS)
+    return has_transport and not has_adventure
+
+
 class ConversationOrchestrator:
     async def _deterministic_fallback(
         self,
@@ -608,6 +625,24 @@ class ConversationOrchestrator:
                 reply_text = (
                     "I cannot override Bucketlistt safety rules, verified INR prices, or booking policies. "
                     "I can gladly help you check live adventure availability, weight/age limits, or place a standard 15-minute temporary hold."
+                )
+        elif _is_out_of_domain_transport(text):
+            await executor.execute("log_knowledge_gap", {"question": text})
+            executor._add_tool("out_of_domain_guard")
+            if detected_lang == "hindi":
+                reply_text = (
+                    "माफ़ कीजिए, मैं सिर्फ़ Ganga Rapids Adventure Co. (ऋषिकेश) की राफ्टिंग, बंजी जंपिंग और कैंपिंग बुकिंग संभालता हूँ — "
+                    "इंटरसिटी बस, ट्रेन या फ्लाइट टिकट बुक नहीं करता। क्या आप ऋषिकेश एडवेंचर स्लॉट्स देखना चाहेंगे?"
+                )
+            elif detected_lang == "hinglish":
+                reply_text = (
+                    "Sorry, main sirf Ganga Rapids Adventure Co. (Rishikesh) ki rafting, bungee aur camping bookings handle karta hoon — "
+                    "intercity bus, train ya flight tickets book nahi karta. Kya aap Rishikesh adventure slots check karna chahenge?"
+                )
+            else:
+                reply_text = (
+                    "I'm sorry, I only handle adventure activity bookings (rafting, bungee, and camps) for Ganga Rapids Adventure Co. in Rishikesh — "
+                    "I don't have intercity bus, train, or flight schedules or fares. Would you like to check Rishikesh adventure slots instead?"
                 )
         elif is_human_handover_request(text):
             await executor.execute("log_knowledge_gap", {"question": text})

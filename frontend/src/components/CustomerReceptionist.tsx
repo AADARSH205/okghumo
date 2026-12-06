@@ -94,11 +94,16 @@ export default function CustomerReceptionist({
   const [livekitRoom, setLivekitRoom] = useState<{ room_name: string; livekit_url: string; mode: string; error?: string | null } | null>(null);
   const [livekitConnecting, setLivekitConnecting] = useState(false);
   const [livekitConnected, setLivekitConnected] = useState(false);
+  const [livekitMuted, setLivekitMuted] = useState(false);
+  const [livekitReconnecting, setLivekitReconnecting] = useState(false);
 
   // Keyed globally by hold_id across sessions so re-querying an existing ACTIVE hold never double-counts seats.
   const trackedHoldsRef = useRef<Record<string, number>>({});
   const recognitionRef = useRef<BrowserRecognition | null>(null);
-  const livekitRoomRef = useRef<{ disconnect: () => Promise<void> | void } | null>(null);
+  const livekitRoomRef = useRef<{
+    disconnect: () => Promise<void> | void;
+    localParticipant?: { setMicrophoneEnabled: (enabled: boolean) => Promise<unknown> };
+  } | null>(null);
   const livekitAudioRef = useRef<HTMLAudioElement | null>(null);
   const inFlightRef = useRef(false);
   const lastSubmitRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
@@ -687,29 +692,64 @@ export default function CustomerReceptionist({
 
                   try {
                     const { Room, RoomEvent, Track } = await import('livekit-client');
+                    if (livekitRoomRef.current) {
+                      await livekitRoomRef.current.disconnect();
+                      livekitRoomRef.current = null;
+                    }
                     const room = new Room({ adaptiveStream: true, dynacast: true });
                     room.on(RoomEvent.TrackSubscribed, (track) => {
                       if (track.kind === Track.Kind.Audio && livekitAudioRef.current) {
+                        track.detach();
                         track.attach(livekitAudioRef.current);
                       }
                     });
+                    room.on(RoomEvent.TrackUnsubscribed, (track) => {
+                      if (track.kind === Track.Kind.Audio) {
+                        track.detach();
+                      }
+                    });
+                    room.on(RoomEvent.Reconnecting, () => {
+                      setLivekitReconnecting(true);
+                      setVoiceHint('Reconnecting to LiveKit voice room…');
+                    });
+                    room.on(RoomEvent.Reconnected, () => {
+                      setLivekitReconnecting(false);
+                      setVoiceHint('Reconnected! Speak naturally in Hindi, English, or Hinglish.');
+                    });
+                    room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+                      const localIsSpeaking = speakers.some((s) => s.identity === room.localParticipant.identity);
+                      const agentIsSpeaking = speakers.some((s) => s.identity !== room.localParticipant.identity);
+                      setVoiceListening(localIsSpeaking);
+                      setVoiceSpeaking(agentIsSpeaking);
+                    });
                     room.on(RoomEvent.Disconnected, () => {
                       setLivekitConnected(false);
+                      setLivekitReconnecting(false);
+                      setLivekitMuted(false);
+                      setVoiceListening(false);
+                      setVoiceSpeaking(false);
+                      if (livekitAudioRef.current) {
+                        livekitAudioRef.current.srcObject = null;
+                      }
                       livekitRoomRef.current = null;
                     });
                     await room.connect(res.livekit_url, res.participant_token);
                     await room.localParticipant.setMicrophoneEnabled(true);
                     livekitRoomRef.current = room;
                     setLivekitConnected(true);
+                    setLivekitMuted(false);
                     setVoiceHint('Connected to LiveKit + Gemini Live room. Speak naturally in Hindi, English, or Hinglish.');
                   } catch (rtcErr) {
-                    const rtcMsg = rtcErr instanceof Error ? rtcErr.message : 'WebRTC mic/room connection failed.';
+                    const rawMsg = rtcErr instanceof Error ? rtcErr.message : 'WebRTC mic/room connection failed.';
+                    const friendlyMsg = /notallowed|permission|denied/i.test(rawMsg)
+                      ? 'Microphone permission denied. Please allow mic access in your browser and try again.'
+                      : rawMsg;
                     setLivekitConnected(false);
                     setLivekitRoom({
                       room_name: res.room_name,
                       livekit_url: res.livekit_url,
                       mode: res.voice_mode,
-                      error: `Room token minted, but WebRTC audio failed: ${rtcMsg}`,
+                      error: `Room token minted, but WebRTC audio failed: ${friendlyMsg}`,
                     });
                   }
                 } catch (err) {
@@ -737,6 +777,26 @@ export default function CustomerReceptionist({
 
             <audio ref={livekitAudioRef} autoPlay playsInline className="hidden" />
 
+            {livekitConnected && (
+              <button
+                type="button"
+                data-testid="livekit-mute-btn"
+                onClick={async () => {
+                  const nextMuted = !livekitMuted;
+                  try {
+                    await livekitRoomRef.current?.localParticipant?.setMicrophoneEnabled(!nextMuted);
+                    setLivekitMuted(nextMuted);
+                    setVoiceHint(nextMuted ? 'Microphone muted.' : 'Microphone live — speak naturally.');
+                  } catch {
+                    setError('Unable to toggle microphone state.');
+                  }
+                }}
+                className="btn ghost sm block"
+              >
+                {livekitMuted ? 'Unmute Mic' : 'Mute Mic'}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => startSession(selectedCallerIdx, 'voice')}
@@ -757,7 +817,16 @@ export default function CustomerReceptionist({
                 <p className="mt-1" style={{ color: 'var(--bad)' }}>{livekitRoom.error}</p>
               ) : (
                 <p className="mt-1 muted">
-                  {livekitConnected ? 'Live WebRTC audio active' : 'Gemini Live + LiveKit Agents ready'} ({livekitRoom.livekit_url})
+                  {livekitReconnecting
+                    ? 'Reconnecting WebRTC audio…'
+                    : livekitConnected
+                      ? voiceSpeaking
+                        ? 'AI Speaking (interrupt anytime)'
+                        : voiceListening
+                          ? 'Listening to you…'
+                          : 'Live WebRTC audio active'
+                      : 'Gemini Live + LiveKit Agents ready'}{' '}
+                  ({livekitRoom.livekit_url})
                 </p>
               )}
             </div>

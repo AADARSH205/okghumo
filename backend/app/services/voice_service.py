@@ -61,6 +61,8 @@ class VoiceService:
                 detail="LiveKit is not configured. Set LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET.",
             )
 
+        import json
+
         now = datetime.now(timezone.utc)
         room_name = f"okghumo-{sess['session_id'].lower()}"
         identity = sess["lead_id"]
@@ -70,7 +72,11 @@ class VoiceService:
             "name": name or "OkGhumo Guest",
             "nbf": int(now.timestamp()),
             "exp": int((now + timedelta(hours=2)).timestamp()),
-            "metadata": f'{{"session_id":"{sess["session_id"]}","lang":"{consent_lang}"}}',
+            "metadata": json.dumps({
+                "session_id": sess["session_id"],
+                "lang": consent_lang,
+                "phone": phone or "",
+            }),
             "video": {
                 "roomJoin": True,
                 "room": room_name,

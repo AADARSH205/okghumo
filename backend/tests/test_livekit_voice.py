@@ -86,6 +86,21 @@ async def test_livekit_readiness_health_and_token_minting():
             assert decoded["iss"] == "lk_key_test"
             assert decoded["video"]["roomJoin"] is True
             assert decoded["video"]["room"] == data["room_name"]
+            assert '"+919800007702"' in decoded["metadata"]
+
+            # 3b. Out-of-domain transport queries in Hindi, English, and Hinglish must refuse politely without hallucinating
+            sess = (await client.post("/api/conversations", json={"phone": "+919800007703", "name": "QA", "channel": "voice"})).json()
+            hdrs = {"X-Session-Token": sess["session_token"]}
+            for q in [
+                "मुझे पुणे से मुंबई जाना है। कितना किराया पड़ेगा?",
+                "Is bus ka exact fare kya hai aur kya seats guaranteed available hain?",
+                "I need to book a bus from Pune to Mumbai.",
+            ]:
+                r = await client.post(f"/api/conversations/{sess['session_id']}/messages", json={"text": q}, headers=hdrs)
+                assert r.status_code == 200
+                body = r.json()
+                assert "out_of_domain_guard" in body["tools_used"]
+                assert "Ganga Rapids Adventure Co." in body["reply"]
 
         # 4. Verify livekit_agent.py syntax compiles cleanly
         worker_path = Path(__file__).resolve().parents[1] / "livekit_agent.py"
