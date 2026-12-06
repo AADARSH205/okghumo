@@ -221,8 +221,11 @@ export function EditorialShowcaseSections({
   businessNumber,
 }: EditorialShowcaseProps) {
   const [activeStop, setActiveStop] = useState(0);
+  const [routeProgress, setRouteProgress] = useState(0);
+  const [routeLead, setRouteLead] = useState<{ x: number; y: number } | null>(null);
   const [activeZoneId, setActiveZoneId] = useState<string | null>(null);
   const stopRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const routePathRef = useRef<SVGPathElement | null>(null);
 
   useEffect(() => {
     let rafId = 0;
@@ -230,7 +233,17 @@ export function EditorialShowcaseSections({
       if (rafId) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = 0;
-        const targetY = (window.innerHeight || 800) * 0.4;
+        const targetY = (window.innerHeight || 800) * 0.42;
+        const firstEl = stopRefs.current[0];
+        const lastEl = stopRefs.current[stopRefs.current.length - 1];
+        if (firstEl && lastEl) {
+          const firstCenter = firstEl.getBoundingClientRect().top + firstEl.getBoundingClientRect().height * 0.5;
+          const lastCenter = lastEl.getBoundingClientRect().top + lastEl.getBoundingClientRect().height * 0.5;
+          const span = Math.max(1, lastCenter - firstCenter);
+          const continuous = Math.max(0, Math.min(1, (targetY - firstCenter) / span));
+          setRouteProgress(continuous);
+        }
+
         let bestIdx = 0;
         let bestDist = Infinity;
         stopRefs.current.forEach((el, idx) => {
@@ -275,14 +288,24 @@ export function EditorialShowcaseSections({
       ),
     []
   );
-  const activeRoutePath = useMemo(
-    () =>
-      smoothPath(
-        RIVER_ROUTE_STOPS.slice(0, activeStop + 1).map(({ x, y }) => ({ x, y })),
-        0.5
-      ),
-    [activeStop]
-  );
+
+  useEffect(() => {
+    const pathEl = routePathRef.current;
+    if (!pathEl || typeof pathEl.getTotalLength !== 'function') return;
+    try {
+      const total = pathEl.getTotalLength();
+      const pt = pathEl.getPointAtLength(total * routeProgress);
+      setRouteLead({ x: pt.x, y: pt.y });
+    } catch {
+      // ignore in jsdom
+    }
+  }, [routeProgress, fullRoutePath]);
+
+  const selectStop = (idx: number) => {
+    setActiveStop(idx);
+    const totalStops = Math.max(1, RIVER_ROUTE_STOPS.length - 1);
+    setRouteProgress(idx / totalStops);
+  };
 
   return (
     <>
@@ -452,20 +475,45 @@ export function EditorialShowcaseSections({
                 <Compass x={520} y={76} s={0.85} color="var(--paper)" />
 
                 <path className="route-dash" d={fullRoutePath} />
-                <path className="route-path" d={activeRoutePath} />
+                <path
+                  ref={routePathRef}
+                  className="route-path"
+                  d={fullRoutePath}
+                  pathLength={1}
+                  strokeDasharray="1"
+                  strokeDashoffset={1 - routeProgress}
+                  style={{ transition: 'stroke-dashoffset 260ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+                />
 
                 {RIVER_ROUTE_STOPS.map((stop, idx) => {
                   const isActive = idx === activeStop;
+                  const threshold = idx / Math.max(1, RIVER_ROUTE_STOPS.length - 1);
+                  const reached = routeProgress >= threshold * 0.94;
                   return (
-                    <g key={stop.id} transform={`translate(${stop.x} ${stop.y})`}>
+                    <g
+                      key={stop.id}
+                      transform={`translate(${stop.x} ${stop.y})`}
+                      style={{ opacity: reached || isActive ? 1 : 0.45, transition: 'opacity 320ms ease' }}
+                    >
                       {isActive && <circle className="pin-ring" r={12} />}
-                      <circle className="pin-dot" r={isActive ? 5.5 : 3.5} />
+                      <circle
+                        className="pin-dot"
+                        r={isActive ? 5.5 : 3.5}
+                        style={{ transition: 'r 260ms ease' }}
+                      />
                       <text className="map-label" x={12} y={-8}>
                         {stop.step} · {stop.name.split(' ')[0]}
                       </text>
                     </g>
                   );
                 })}
+
+                {routeLead && (
+                  <g transform={`translate(${routeLead.x} ${routeLead.y})`} style={{ transition: 'transform 180ms linear' }}>
+                    <circle className="route-lead-halo" r={14} />
+                    <circle className="route-lead-core" r={5} />
+                  </g>
+                )}
               </svg>
               <span
                 className="pill glacier"
@@ -485,8 +533,8 @@ export function EditorialShowcaseSections({
                   type="button"
                   aria-pressed={activeStop === idx}
                   className={`rday${activeStop === idx ? ' on' : ''} w-full bg-transparent border-t-0 border-x-0 text-left`}
-                  onClick={() => setActiveStop(idx)}
-                  onMouseEnter={() => setActiveStop(idx)}
+                  onClick={() => selectStop(idx)}
+                  onMouseEnter={() => selectStop(idx)}
                 >
                   <div className="rday-n">
                     Stop
