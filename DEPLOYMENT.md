@@ -17,19 +17,28 @@
 3. Under **Variables**, add:
    - `APP_ENV=production`
    - `APP_MODE=LIVE`
-   - `MONGO_URI=<your MongoDB Atlas connection string>`
-   - `MONGO_DB_NAME=okghumo_demo`
-   - `JWT_SECRET=<random-32-char-secret>`
-   - `INTERNAL_API_KEY=<random-key>`
-   - `BOLNA_WEBHOOK_SECRET=<random-secret>`
-   - `OWNER_USERNAME=owner`
-   - `OWNER_PASSWORD=<strong-password>`
+   - `ALLOW_DEMO_RESET=false` (demo reset & weather simulation endpoints return HTTP 403 in production)
+   - `MONGO_URI=<your production MongoDB Atlas connection string>`
+   - `MONGO_DB_NAME=okghumo_prod` (must NOT share the same database as `DEMO_MONGO_DB_NAME`)
+   - `DEMO_MONGO_URI=<optional isolated demo cluster URI, distinct from MONGO_URI>`
+   - `DEMO_MONGO_DB_NAME=okghumo_demo`
+   - `JWT_SECRET=<unique random 32+ char secret>`
+   - `INTERNAL_API_KEY=<unique random 32+ char key>`
+   - `BOLNA_WEBHOOK_SECRET=<unique random 32+ char secret>`
+   - `WHATSAPP_VERIFY_TOKEN=<unique random token>`
+   - `WHATSAPP_WEBHOOK_SECRET=<unique random 32+ char secret>`
+   - `OWNER_USERNAME=<non-default operator username>`
+   - `OWNER_PASSWORD=<strong unique 16+ char password>`
    - `GEMINI_API_KEY=<your-gemini-key>`
    - `BOLNA_API_KEY=<your-bolna-key>`
    - `BOLNA_AGENT_ID=<your-bolna-agent-id>`
-   - `CORS_ORIGINS=https://<your-vercel-app>.vercel.app,http://localhost:5173`
-4. Copy your Railway public URL (e.g. `https://okghumo-backend.up.railway.app`).
-5. Verify `https://<your-railway-url>/api/health/ready` returns `{"status": "ready"}`.
+   - `CORS_ORIGINS=https://<your-vercel-app>.vercel.app` (wildcards `*` are rejected in production)
+4. **Production Security Rules (Fail-Closed Startup):**
+   - `create_app()` runs `validate_production_security(settings)` at boot when `APP_ENV=production` or `APP_MODE=LIVE`.
+   - Default/placeholder values, short secrets (<16 chars), reused secrets across JWT/internal/voice/WhatsApp, and wildcard CORS (`*`) cause immediate startup failure.
+   - Rotate all secrets immediately if any secret was ever committed to git, `.env`, or shared logs.
+5. Copy your Railway public URL (e.g. `https://okghumo-backend.up.railway.app`).
+6. Verify `https://<your-railway-url>/api/health/ready` returns `{"status": "ready"}`.
 
 ---
 
@@ -43,5 +52,5 @@
 
 ---
 
-## Step 4: Seed Demo Data
-Open your deployed Vercel app → **Saturday Command Center** → sign in → click **Reset Demo** (this seeds MongoDB Atlas deterministically).
+## Step 4: Demo / Staging Environment Only
+In **non-production** (`APP_ENV=development` or `APP_ENV=staging` with `ALLOW_DEMO_RESET=true` and an isolated `DEMO_MONGO_DB_NAME`), open the **Saturday Command Center** → sign in → click **Reset Demo** to seed synthetic data. Production (`APP_ENV=production` / `APP_MODE=LIVE`) blocks `/api/demo/reset` and `/api/demo/weather` with HTTP `403` and skips auto-seeding at startup.
