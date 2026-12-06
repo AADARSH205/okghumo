@@ -102,9 +102,25 @@ async def test_livekit_readiness_health_and_token_minting():
                 assert "out_of_domain_guard" in body["tools_used"]
                 assert "Ganga Rapids Adventure Co." in body["reply"]
 
-        # 4. Verify livekit_agent.py syntax compiles cleanly
+        # 4. Verify livekit_agent.py syntax compiles cleanly and INTERNAL_API_KEY default aligns
         worker_path = Path(__file__).resolve().parents[1] / "livekit_agent.py"
         py_compile.compile(str(worker_path), doraise=True)
+        import livekit_agent
+        assert livekit_agent.OKGHUMO_INTERNAL_API_KEY == settings.internal_api_key
+
+        # 5. Verify call_okghumo_tool handles backend HTTP errors gracefully without raising
+        from unittest.mock import AsyncMock, MagicMock, patch
+        mock_err = MagicMock()
+        mock_err.status_code = 400
+        mock_err.json.return_value = {"detail": "Insufficient seats"}
+        with patch("livekit_agent.httpx.AsyncClient") as mock_cls:
+            mc = AsyncMock()
+            mc.post = AsyncMock(return_value=mock_err)
+            mock_cls.return_value.__aenter__.return_value = mc
+            res = await livekit_agent.call_okghumo_tool("/api/tools/modify-hold", {"hold_id": "H1", "new_seats": 9})
+            assert res["ok"] is False
+            assert res["status_code"] == 400
+            assert "Insufficient seats" in res["error"]
     finally:
         (
             settings.livekit_url,

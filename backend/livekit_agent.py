@@ -20,21 +20,32 @@ load_dotenv()
 
 OKGHUMO_API_URL = os.getenv("OKGHUMO_API_URL", "http://127.0.0.1:8000").rstrip("/")
 OKGHUMO_WEBHOOK_SECRET = os.getenv("VOICE_WEBHOOK_SECRET", "okghumo-dev-voice-webhook-secret-2026")
-OKGHUMO_INTERNAL_API_KEY = os.getenv("INTERNAL_API_KEY", "okghumo-dev-internal-key-2026")
+OKGHUMO_INTERNAL_API_KEY = os.getenv("INTERNAL_API_KEY", "okghumo-dev-internal-tool-key-2026")
 CARTESIA_VOICE_ID = os.getenv("CARTESIA_VOICE_ID", "228ba45f-710c-4a62-8425-7a0090965239")
 USE_GEMINI_LIVE = os.getenv("USE_GEMINI_LIVE", "1") == "1"
+DEFAULT_GEMINI_LIVE_MODEL = os.getenv("GEMINI_LIVE_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025")
 
 
 async def call_okghumo_tool(path: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Call an authoritative OkGhumo backend tool endpoint."""
+    """Call an authoritative OkGhumo backend tool endpoint without crashing the voice session."""
     headers = {
         "X-API-Key": OKGHUMO_INTERNAL_API_KEY,
         "Content-Type": "application/json",
     }
-    async with httpx.AsyncClient(timeout=8.0) as client:
-        res = await client.post(f"{OKGHUMO_API_URL}{path}", json=payload, headers=headers)
-        res.raise_for_status()
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            res = await client.post(f"{OKGHUMO_API_URL}{path}", json=payload, headers=headers)
+        if res.status_code >= 400:
+            detail = ""
+            try:
+                err_body = res.json()
+                detail = str(err_body.get("detail") or err_body.get("message") or "")
+            except Exception:
+                detail = (res.text or "")[:200]
+            return {"ok": False, "status_code": res.status_code, "error": detail or f"HTTP {res.status_code}"}
         return res.json()
+    except Exception as exc:
+        return {"ok": False, "error": f"Backend tool request failed: {type(exc).__name__}"}
 
 
 async def forward_turn_to_okghumo(
@@ -150,6 +161,7 @@ def _run_worker() -> None:
                     "seats": seats,
                     "customer_name": customer_name,
                     "customer_phone": customer_phone or self._caller_phone or "+919800000999",
+                    "request_key": f"lk_{self._call_id}_{slot_id}_{seats}",
                 },
             )
 
@@ -212,17 +224,27 @@ def _run_worker() -> None:
             pass
 
         if USE_GEMINI_LIVE:
-            session = AgentSession(
-                allow_interruptions=True,
-                min_interruption_duration=0.4,
-                min_endpointing_delay=0.6,
-                llm=google.beta.realtime.RealtimeModel(
-                    model=os.getenv("GEMINI_LIVE_MODEL", "gemini-2.0-flash-exp"),
-                    voice="Puck",
-                    temperature=0.4,
-                    instructions=VOICE_SYSTEM_PROMPT,
-                ),
-            )
+            try:
+                session = AgentSession(
+                    allow_interruptions=True,
+                    min_interruption_duration=0.4,
+                    min_endpointing_delay=0.6,
+                    llm=google.beta.realtime.RealtimeModel(
+                        model=DEFAULT_GEMINI_LIVE_MODEL,
+                        voice="Puck",
+                        temperature=0.4,
+                        instructions=VOICE_SYSTEM_PROMPT,
+                    ),
+                )
+            except Exception:
+                session = AgentSession(
+                    allow_interruptions=True,
+                    min_interruption_duration=0.4,
+                    min_endpointing_delay=0.6,
+                    vad=silero.VAD.load(),
+                    stt=deepgram.STT(model="nova-3", language="multi"),
+                    tts=cartesia.TTS(model="sonic-2", voice=CARTESIA_VOICE_ID),
+                )
         else:
             session = AgentSession(
                 allow_interruptions=True,

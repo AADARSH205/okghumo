@@ -722,6 +722,10 @@ export default function CustomerReceptionist({
                       setVoiceListening(localIsSpeaking);
                       setVoiceSpeaking(agentIsSpeaking);
                     });
+                    room.on(RoomEvent.MediaDevicesError, (deviceErr) => {
+                      const msg = deviceErr instanceof Error ? deviceErr.message : 'Microphone or audio device error.';
+                      setError(`Audio device error: ${msg}`);
+                    });
                     room.on(RoomEvent.Disconnected, () => {
                       setLivekitConnected(false);
                       setLivekitReconnecting(false);
