@@ -804,16 +804,6 @@ export default function CustomerReceptionist({
             >
               Web Chat
             </button>
-            <button
-              type="button"
-              aria-pressed={whatsappView}
-              onClick={() => setWhatsappView(true)}
-              className={`chip${whatsappView ? ' on' : ''} inline-flex items-center gap-1.5`}
-              data-testid="toggle-whatsapp-channel"
-            >
-              <WhatsAppIcon className="w-3.5 h-3.5 text-[#1f7a4c]" />
-              WhatsApp AI
-            </button>
           </div>
 
           {isVoiceActive && (

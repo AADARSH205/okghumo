@@ -135,9 +135,8 @@ describe('OkGhumo Frontend', () => {
       expect.stringContaining('https://wa.me/918511838237')
     );
 
-    const waToggle = screen.getByTestId('toggle-whatsapp-channel');
-    fireEvent.click(waToggle);
-    expect(screen.getByText(/Live WhatsApp Webhook Simulator/i)).toBeInTheDocument();
+    expect(screen.queryByTestId('toggle-whatsapp-channel')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Web Chat$/i })).toBeInTheDocument();
   });
 
   it('supports accessible FAQ accordion and river route waypoint selection', async () => {
