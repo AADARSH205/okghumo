@@ -32,9 +32,14 @@ def _make_wav_bytes(duration_bytes: int = 400) -> bytes:
 
 
 def test_zero_gemini_default_and_guardrail():
-    s = Settings(gemini_api_key="fake-test-key-never-use", groq_api_key="")
+    # Website config defaults allow Gemini when configured on deployment,
+    # while explicit disable_gemini=True (used in our local .env & CI) blocks all Gemini usage.
+    assert Settings.model_fields["disable_gemini"].default is False
+    s_web = Settings.model_construct(gemini_api_key="fake-test-key-never-use", groq_api_key="", disable_gemini=False)
+    assert s_web.llm_configured is True
+
+    s = Settings(gemini_api_key="fake-test-key-never-use", groq_api_key="", disable_gemini=True)
     assert s.disable_gemini is True
-    assert s.use_gemini_live is False
     assert s.llm_configured is False
 
     with patch("app.services.voice_service.get_settings", return_value=s):

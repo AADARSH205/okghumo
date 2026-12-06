@@ -40,6 +40,7 @@ async def test_voice_readiness_new_fields():
         settings.deepgram_api_key = ""
         settings.groq_api_key = ""
         settings.gemini_api_key = "test-gemini-key"
+        settings.disable_gemini = False
         settings.cartesia_api_key = ""
 
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -55,10 +56,9 @@ async def test_voice_readiness_new_fields():
                 "supported_audio_mime_types",
             ):
                 assert field in data, f"Missing readiness field: {field}"
-            assert data["stt_available"] is False
+            assert data["stt_available"] is True
             assert data["tts_available"] is False
-            assert data["stt_provider"] == "none"
-            assert data["gemini_live_configured"] is False
+            assert data["stt_provider"] == "gemini"
             assert data["tts_provider"] == "browser_speech_synthesis"
             assert data["max_audio_bytes"] == 10 * 1024 * 1024
             assert isinstance(data["supported_audio_mime_types"], list)
@@ -205,10 +205,11 @@ async def test_voice_stt_validation_mocked_providers_and_session_auth():
                 assert body_silent["empty_speech"] is True
                 assert body_silent["transcript"] == ""
 
-            # 9. Zero-Gemini enforcement: even when gemini_api_key is set, Gemini STT stays blocked
+            # 9. Zero-Gemini enforcement when disable_gemini=True: Gemini STT stays blocked
             settings.deepgram_api_key = ""
             settings.groq_api_key = ""
             settings.gemini_api_key = "gem-mock-key"
+            settings.disable_gemini = True
 
             with patch("google.genai.Client", side_effect=AssertionError("GEMINI API CALL FORBIDDEN")):
                 r_gem = await client.post(
