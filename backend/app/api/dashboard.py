@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import io
 import re
@@ -50,47 +51,52 @@ async def get_dashboard_state(owner: dict = Depends(require_owner)):
 
     await availability_service.expire_stale_holds(op_id)
 
-    operator = await db.operators.find_one({"operator_id": op_id}, {"_id": 0})
-    slots = _clean_docs(
-        await db.slots.find({"operator_id": op_id}).sort("starts_at", 1).to_list(length=50)
+    (
+        operator,
+        raw_slots,
+        raw_triage,
+        raw_gaps,
+        raw_faqs,
+        raw_holds,
+        raw_bookings,
+        raw_all_bookings,
+        raw_leads,
+        raw_owner_actions,
+        raw_interactions,
+        raw_voice_sessions,
+        raw_voice_calls,
+        raw_whatsapp_logs,
+        claims,
+    ) = await asyncio.gather(
+        db.operators.find_one({"operator_id": op_id}, {"_id": 0}),
+        db.slots.find({"operator_id": op_id}).sort("starts_at", 1).to_list(length=50),
+        db.triage_items.find({"operator_id": op_id}).sort("created_at", -1).to_list(length=100),
+        db.knowledge_gaps.find({"operator_id": op_id}).sort("created_at", -1).to_list(length=50),
+        db.operator_faqs.find({"operator_id": op_id}).sort("approved_at", -1).to_list(length=50),
+        db.holds.find({"operator_id": op_id, "status": "ACTIVE"}).to_list(length=50),
+        db.bookings.find({"operator_id": op_id, "status": {"$in": ["CONFIRMED", "RESCHEDULED"]}}).to_list(length=100),
+        db.bookings.find({"operator_id": op_id}).sort("created_at", -1).to_list(length=150),
+        db.leads.find({"operator_id": op_id}).sort("updated_at", -1).to_list(length=200),
+        db.owner_actions.find({"operator_id": op_id}).sort("created_at", -1).limit(20).to_list(length=20),
+        db.interactions.find({"operator_id": op_id}).sort("created_at", -1).limit(25).to_list(length=25),
+        db.customer_sessions.find({"operator_id": op_id, "channel": "voice"}).sort("created_at", -1).limit(15).to_list(length=15),
+        db.voice_calls.find({"operator_id": op_id}).sort("created_at", -1).limit(15).to_list(length=15),
+        db.whatsapp_messages.find({"operator_id": op_id}).sort("created_at", -1).limit(20).to_list(length=20),
+        claim_service.verify_all_claims(op_id),
     )
-    triage_items = _clean_docs(
-        await db.triage_items.find({"operator_id": op_id}).sort("created_at", -1).to_list(length=100)
-    )
-    knowledge_gaps = _clean_docs(
-        await db.knowledge_gaps.find({"operator_id": op_id}).sort("created_at", -1).to_list(length=50)
-    )
-    approved_faqs = _clean_docs(
-        await db.operator_faqs.find({"operator_id": op_id}).sort("approved_at", -1).to_list(length=50)
-    )
-    active_holds = _clean_docs(
-        await db.holds.find({"operator_id": op_id, "status": "ACTIVE"}).to_list(length=50)
-    )
-    bookings = _clean_docs(
-        await db.bookings.find({"operator_id": op_id, "status": {"$in": ["CONFIRMED", "RESCHEDULED"]}}).to_list(length=100)
-    )
-    raw_all_bookings = _clean_docs(
-        await db.bookings.find({"operator_id": op_id}).sort("created_at", -1).to_list(length=150)
-    )
-    leads_docs = _clean_docs(
-        await db.leads.find({"operator_id": op_id}).sort("updated_at", -1).to_list(length=200)
-    )
-    owner_actions = _clean_docs(
-        await db.owner_actions.find({"operator_id": op_id}).sort("created_at", -1).limit(20).to_list(length=20)
-    )
-    recent_interactions = _clean_docs(
-        await db.interactions.find({"operator_id": op_id}).sort("created_at", -1).limit(25).to_list(length=25)
-    )
-    voice_sessions = _clean_docs(
-        await db.customer_sessions.find({"operator_id": op_id, "channel": "voice"}).sort("created_at", -1).limit(15).to_list(length=15)
-    )
-    voice_calls = _clean_docs(
-        await db.voice_calls.find({"operator_id": op_id}).sort("created_at", -1).limit(15).to_list(length=15)
-    )
-    whatsapp_logs = _clean_docs(
-        await db.whatsapp_messages.find({"operator_id": op_id}).sort("created_at", -1).limit(20).to_list(length=20)
-    )
-    claims = await claim_service.verify_all_claims(op_id)
+    slots = _clean_docs(raw_slots)
+    triage_items = _clean_docs(raw_triage)
+    knowledge_gaps = _clean_docs(raw_gaps)
+    approved_faqs = _clean_docs(raw_faqs)
+    active_holds = _clean_docs(raw_holds)
+    bookings = _clean_docs(raw_bookings)
+    raw_all_bookings = _clean_docs(raw_all_bookings)
+    leads_docs = _clean_docs(raw_leads)
+    owner_actions = _clean_docs(raw_owner_actions)
+    recent_interactions = _clean_docs(raw_interactions)
+    voice_sessions = _clean_docs(raw_voice_sessions)
+    voice_calls = _clean_docs(raw_voice_calls)
+    whatsapp_logs = _clean_docs(raw_whatsapp_logs)
 
     leads_by_id = {ld["lead_id"]: ld for ld in leads_docs if "lead_id" in ld}
     slots_by_id = {sl["slot_id"]: sl for sl in slots if "slot_id" in sl}

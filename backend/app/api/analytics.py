@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Literal, Optional
@@ -171,16 +172,37 @@ async def get_analytics_summary(
         preset, start_date, end_date
     )
 
-    # Fetch scoped collections
-    activities = [_clean(a) for a in await db.activities.find({"operator_id": op_id}).to_list(length=50)]
-    slots = [_clean(s) for s in await db.slots.find({"operator_id": op_id}).sort("starts_at", 1).to_list(length=100)]
-    all_bookings = [_clean(b) for b in await db.bookings.find({"operator_id": op_id}).to_list(length=1000)]
-    all_enquiries = [_clean(e) for e in await db.enquiries.find({"operator_id": op_id}).to_list(length=1000)]
-    all_holds = [_clean(h) for h in await db.holds.find({"operator_id": op_id}).to_list(length=1000)]
-    all_leads = [_clean(l) for l in await db.leads.find({"operator_id": op_id}).to_list(length=1000)]
-    all_expenses = [_clean(x) for x in await db.expenses.find({"operator_id": op_id}).to_list(length=1000)]
-    rescue_cases = [_clean(r) for r in await db.rescue_cases.find({"operator_id": op_id}).to_list(length=500)]
-    sessions = [_clean(s) for s in await db.customer_sessions.find({"operator_id": op_id}).to_list(length=1000)]
+    # Fetch scoped collections concurrently
+    (
+        raw_activities,
+        raw_slots,
+        raw_bookings,
+        raw_enquiries,
+        raw_holds,
+        raw_leads,
+        raw_expenses,
+        raw_rescue,
+        raw_sessions,
+    ) = await asyncio.gather(
+        db.activities.find({"operator_id": op_id}).to_list(length=50),
+        db.slots.find({"operator_id": op_id}).sort("starts_at", 1).to_list(length=100),
+        db.bookings.find({"operator_id": op_id}).to_list(length=1000),
+        db.enquiries.find({"operator_id": op_id}).to_list(length=1000),
+        db.holds.find({"operator_id": op_id}).to_list(length=1000),
+        db.leads.find({"operator_id": op_id}).to_list(length=1000),
+        db.expenses.find({"operator_id": op_id}).to_list(length=1000),
+        db.rescue_cases.find({"operator_id": op_id}).to_list(length=500),
+        db.customer_sessions.find({"operator_id": op_id}).to_list(length=1000),
+    )
+    activities = [_clean(a) for a in raw_activities]
+    slots = [_clean(s) for s in raw_slots]
+    all_bookings = [_clean(b) for b in raw_bookings]
+    all_enquiries = [_clean(e) for e in raw_enquiries]
+    all_holds = [_clean(h) for h in raw_holds]
+    all_leads = [_clean(l) for l in raw_leads]
+    all_expenses = [_clean(x) for x in raw_expenses]
+    rescue_cases = [_clean(r) for r in raw_rescue]
+    sessions = [_clean(s) for s in raw_sessions]
 
     act_name_map = {a["activity_id"]: a["name"] for a in activities if "activity_id" in a}
     slot_map = {s["slot_id"]: s for s in slots if "slot_id" in s}
