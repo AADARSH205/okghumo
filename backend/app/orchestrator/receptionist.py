@@ -51,7 +51,7 @@ _PRICE_BY_ACTIVITY: Dict[str, int] = {item.activity_id: item.price_inr for item 
 
 
 _OUT_OF_DOMAIN_TRANSPORT_TERMS = (
-    "bus", "बस", "train", "flight", "airlines", "pune", "mumbai", "पुणे", "मुंबई", "volvo", "sleeper"
+    "bus", "बस", "train", "flight", "airlines", "volvo", "sleeper", "पुणे से मुंबई", "pune se mumbai"
 )
 _ADVENTURE_SCOPE_TERMS = (
     "rafting", "bungee", "bungy", "camp", "camping", "kayak", "paragliding",
@@ -629,6 +629,7 @@ class ConversationOrchestrator:
         elif _is_out_of_domain_transport(text):
             await executor.execute("log_knowledge_gap", {"question": text})
             executor._add_tool("out_of_domain_guard")
+            executor._add_tool("concierge_redirect")
             if detected_lang == "hindi":
                 reply_text = (
                     "माफ़ कीजिए, मैं सिर्फ़ Ganga Rapids Adventure Co. (ऋषिकेश) की राफ्टिंग, बंजी जंपिंग और कैंपिंग बुकिंग संभालता हूँ — "

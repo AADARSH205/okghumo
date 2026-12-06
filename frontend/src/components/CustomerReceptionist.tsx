@@ -686,6 +686,7 @@ export default function CustomerReceptionist({
                       if (track.kind === Track.Kind.Audio && livekitAudioRef.current) {
                         track.detach();
                         track.attach(livekitAudioRef.current);
+                        void livekitAudioRef.current.play().catch(() => {});
                       }
                     });
                     room.on(RoomEvent.TrackUnsubscribed, (track) => {
@@ -712,6 +713,7 @@ export default function CustomerReceptionist({
                       setError(`Audio device error: ${msg}`);
                     });
                     room.on(RoomEvent.Disconnected, () => {
+                      room.removeAllListeners();
                       setLivekitConnected(false);
                       setLivekitReconnecting(false);
                       setLivekitMuted(false);
