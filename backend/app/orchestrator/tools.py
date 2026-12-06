@@ -15,6 +15,13 @@ from app.services.safety_service import safety_service
 from app.services.timeline_service import timeline_service
 from app.services.triage_service import triage_service
 
+VOICE_BOOKING_ACTIONS = {
+    "create_temporary_hold": "hold",
+    "confirm_booking": "confirm",
+    "cancel_temporary_hold": "cancel",
+    "modify_active_hold": "resize_hold",
+    "sync_booking_party_size": "resize_booking",
+}
 
 AGENT_TOOL_DECLARATIONS: List[types.FunctionDeclaration] = [
     types.FunctionDeclaration(
@@ -242,6 +249,7 @@ class AgentToolExecutor:
         default_activity_id: str,
         default_party_size: int,
         default_destination: Optional[str],
+        authorized_voice_action: Optional[str] = None,
     ) -> None:
         self.operator_id = operator_id
         self.session_id = session_id
@@ -254,6 +262,7 @@ class AgentToolExecutor:
         self.default_activity_id = default_activity_id
         self.default_party_size = default_party_size
         self.default_destination = default_destination
+        self.authorized_voice_action = authorized_voice_action
 
         self.tools_used: List[str] = []
         self.action_result: Dict[str, Any] = {}
@@ -269,6 +278,14 @@ class AgentToolExecutor:
             self.tools_used.append(name)
 
     async def execute(self, fn_name: str, args: Dict[str, Any]) -> Dict[str, Any]:
+        if (
+            self.authorized_voice_action is not None
+            and fn_name in VOICE_BOOKING_ACTIONS
+            and VOICE_BOOKING_ACTIONS[fn_name] != self.authorized_voice_action
+        ):
+            message = "Please state the booking change you want. I did not change any bookings."
+            self.action_result["voice_action_denied"] = message
+            return {"message": message, "error": "VOICE_ACTION_NOT_AUTHORIZED"}
         if fn_name == "check_availability":
             activity_id = args.get("activity_id") or self.default_activity_id
             party_size = max(1, min(30, int(args.get("party_size") or self.default_party_size or 2)))

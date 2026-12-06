@@ -1,6 +1,7 @@
 import asyncio
 import hmac
 import json
+import re
 import secrets
 import time
 from datetime import datetime, timedelta, timezone
@@ -20,12 +21,17 @@ from app.db.mongo import get_db
 from app.models.schemas import VapiVoiceSessionRequest
 from app.orchestrator.receptionist import orchestrator
 from app.services.session_service import session_service
+from app.services.voice_moderation import (
+    ModerationUnavailable, authorized_voice_action, classify_transcript, normalize_transcript,
+)
 
 logger = get_logger("okghumo.vapi")
 VAPI_API = "https://api.vapi.ai"
 TOOL_NAME = "ask_okghumo"
 START_WINDOW = timedelta(minutes=2)
 TOOL_TIMEOUT = 15
+RECENT_TRANSCRIPT = timedelta(seconds=30)
+MUTATION_RETRY_WINDOW = timedelta(seconds=60)
 CALL_FIELDS = {
     "_id": 0, "call_id": 1, "vapi_call_id": 1, "status": 1, "created_at": 1,
     "started_at": 1, "ended_at": 1, "ended_reason": 1, "transcript": 1, "history": 1,
@@ -149,8 +155,7 @@ async def _bind_call(provider_call: dict, now: datetime) -> dict | None:
     if call:
         return call
 
-    overrides = provider_call.get("assistantOverrides") or {}
-    launch = (overrides.get("variableValues") or {}).get("okghumoLaunch")
+    launch = _launch_value(provider_call)
     if not launch or not all(provider_call.get(field) for field in ("type", "assistantId", "createdAt")):
         # Some server messages carry an abbreviated call object.
         try:
@@ -159,7 +164,9 @@ async def _bind_call(provider_call: dict, now: datetime) -> dict | None:
             if exc.response.status_code == 404:
                 return None
             raise
-        launch = ((provider_call.get("assistantOverrides") or {}).get("variableValues") or {}).get("okghumoLaunch")
+        if not isinstance(provider_call, dict):
+            return None
+        launch = _launch_value(provider_call)
     if not isinstance(launch, str) or len(launch) != 43:
         return None
     if provider_call.get("type") != "webCall" or provider_call.get("assistantId") != settings.vapi_assistant_id.strip():
@@ -183,7 +190,16 @@ async def _bind_call(provider_call: dict, now: datetime) -> dict | None:
         return await calls.find_one({**identity, "vapi_call_id": provider_id})
 
 
+def _launch_value(provider_call: dict) -> str | None:
+    overrides = provider_call.get("assistantOverrides")
+    variables = overrides.get("variableValues") if isinstance(overrides, dict) else None
+    value = variables.get("okghumoLaunch") if isinstance(variables, dict) else None
+    return value if isinstance(value, str) else None
+
+
 def _date(value: Any) -> datetime | None:
+    if isinstance(value, datetime):
+        return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value
     if isinstance(value, str):
         try:
             date = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -194,7 +210,54 @@ def _date(value: Any) -> datetime | None:
     return None
 
 
-async def _tool_result(call: dict, item: dict) -> dict:
+def _spoken_turns(message: dict) -> list[dict]:
+    artifact = message.get("artifact")
+    history = artifact.get("messages") if isinstance(artifact, dict) else None
+    if not isinstance(history, list):
+        return []
+    return [
+        {"role": turn["role"], "text": turn["message"]}
+        for turn in history
+        if isinstance(turn, dict) and turn.get("role") in ("user", "bot", "assistant")
+        and isinstance(turn.get("message"), str) and turn["message"].strip()
+    ]
+
+
+async def _moderation_error(call: dict, spoken_text: str) -> str | None:
+    category = await classify_transcript(spoken_text)
+    if category == "allow":
+        return None
+    updated = await get_db().voice_calls.find_one_and_update(
+        {"call_id": call["call_id"], "operator_id": call["operator_id"]},
+        {"$inc": {"moderation_strikes": 1}},
+        return_document=ReturnDocument.AFTER,
+        projection={"moderation_strikes": 1},
+    )
+    strikes = updated["moderation_strikes"]
+    if strikes >= get_settings().vapi_abuse_strike_limit:
+        return "Booking tools are restricted for this call. Please contact staff for assistance."
+    if category == "personal_abuse":
+        if strikes == 1:
+            return "Easy, yaar. Let's keep it friendly. What can I help you plan?"
+        return "I can help with your trip when we keep the conversation respectful."
+    return "I can't help with that request. I can help with general trip questions."
+
+
+async def _reserve_voice_mutation(call: dict, spoken_text: str) -> bool:
+    now = datetime.now(timezone.utc)
+    field = f"voice_mutation_attempts.{hash_token(' '.join(_speech_words(spoken_text)))}"
+    updated = await get_db().voice_calls.update_one(
+        {
+            "operator_id": call["operator_id"], "call_id": call["call_id"],
+            "status": {"$nin": ["ENDED", "FAILED"]},
+            "$or": [{field: {"$exists": False}}, {field: {"$lt": now - MUTATION_RETRY_WINDOW}}],
+        },
+        {"$set": {field: now}},
+    )
+    return bool(updated.modified_count)
+
+
+async def _tool_result(call: dict, item: dict, spoken_text: str | None) -> dict:
     tool_id = item["id"]
     function = item.get("function") or {}
     args = function.get("arguments") or {}
@@ -204,7 +267,10 @@ async def _tool_result(call: dict, item: dict) -> dict:
         except ValueError:
             args = {}
     utterance = args.get("utterance") if isinstance(args, dict) else None
-    if function.get("name") != TOOL_NAME or not isinstance(utterance, str) or not 1 <= len(utterance.strip()) <= 2000:
+    if (
+        function.get("name") != TOOL_NAME or not isinstance(utterance, str)
+        or set(args) != {"utterance"} or not 1 <= len(utterance.strip()) <= 2000
+    ):
         return {"toolCallId": tool_id, "error": "Unsupported tool or invalid utterance."}
     events = get_db().voice_events
     key = {"call_id": call["call_id"], "event_id": tool_id}
@@ -222,35 +288,76 @@ async def _tool_result(call: dict, item: dict) -> dict:
             "toolCallId": tool_id, "error": "This request was already submitted. Do not repeat the action.",
         }
 
+    result = {"toolCallId": tool_id}
+    settings = get_settings()
+    strikes = call.get("moderation_strikes", 0)
     try:
-        response = await asyncio.wait_for(orchestrator.handle_message(
-            operator_id=call["operator_id"],
-            session_id=call["call_id"],
-            lead_id=call["lead_id"],
-            text=utterance.strip(),
-            channel="voice",
-            request_key=tool_id,
-            lang_override=call["consent_lang"],
-        ), timeout=TOOL_TIMEOUT)
-        result = {"toolCallId": tool_id, "result": response.get("spoken_reply") or response["reply"]}
+        if strikes >= settings.vapi_abuse_strike_limit:
+            result["error"] = "Booking tools are restricted for this call. Please contact staff for assistance."
+        elif not isinstance(spoken_text, str) or not 1 <= len(spoken_text.strip()) <= 2000:
+            result["error"] = "I could not verify the latest spoken request. Please repeat it briefly."
+        else:
+            error = await _moderation_error(call, spoken_text)
+            action = authorized_voice_action(spoken_text)
+            if error:
+                result["error"] = error
+            elif _speech_words(spoken_text) != _speech_words(utterance):
+                result["error"] = "I could not verify the latest spoken request. Please repeat it briefly."
+            elif action != "read" and not await _reserve_voice_mutation(call, spoken_text):
+                result["error"] = "That booking change was already requested or this call ended. Check its status before trying again."
+            else:
+                response = await asyncio.wait_for(orchestrator.handle_message(
+                    operator_id=call["operator_id"],
+                    session_id=call["call_id"],
+                    lead_id=call["lead_id"],
+                    text=spoken_text.strip(),
+                    channel="voice",
+                    request_key=tool_id,
+                    lang_override=call["consent_lang"],
+                    authorized_voice_action=action,
+                ), timeout=TOOL_TIMEOUT)
+                result["result"] = response.get("spoken_reply") or response["reply"]
+    except ModerationUnavailable:
+        result["error"] = "I could not verify that request. Please contact staff for help."
     except Exception as exc:
         logger.warning("Vapi tool failed for session %s (%s)", call["call_id"], type(exc).__name__)
-        result = {"toolCallId": tool_id, "error": "The booking desk could not verify the result. Ask the guest to check with staff before retrying."}
+        result["error"] = "The booking desk could not verify the result. Ask the guest to check with staff before retrying."
 
     await events.update_one(key, {"$set": {"result": result}})
+    logger.info("Vapi booking tool completed call=%s success=%s", call.get("vapi_call_id"), "result" in result)
     return result
+
+
+def _speech_words(text: str) -> list[str]:
+    return re.findall(r"[\w\u0900-\u097f]+(?:'[\w]+)?", normalize_transcript(text))
+
+
+def _latest_speech(message: dict, call: dict, now: datetime) -> str | None:
+    for turn in reversed(_spoken_turns(message)):
+        if turn["role"] == "user":
+            return turn["text"]
+    received = _date(call.get("latest_transcript_at"))
+    if received and now - RECENT_TRANSCRIPT <= received <= now:
+        return call.get("latest_transcript")
+    return None
 
 
 async def handle_event(message: dict) -> dict:
     event = message.get("type")
-    if event not in {"status-update", "end-of-call-report", "tool-calls"}:
+    is_transcript = event in ("transcript", 'transcript[transcriptType="final"]')
+    if is_transcript and (
+        message.get("role") != "user"
+        or (event == "transcript" and message.get("transcriptType") != "final")
+    ):
+        return {}
+    if not is_transcript and event not in {"status-update", "end-of-call-report", "tool-calls"}:
         return {}
     provider_call = message.get("call")
     provider_id = provider_call.get("id") if isinstance(provider_call, dict) else None
     if not isinstance(provider_id, str) or not provider_id or len(provider_id) > 128:
         raise HTTPException(422, "Vapi call identifier required.")
     items = message.get("toolCallList") if event == "tool-calls" else []
-    if not isinstance(items, list) or not all(
+    if not isinstance(items, list) or len(items) > 8 or not all(
         isinstance(item, dict) and isinstance(item.get("id"), str) and 0 < len(item["id"]) <= 128
         and isinstance(item.get("function"), dict) for item in items
     ):
@@ -267,10 +374,39 @@ async def handle_event(message: dict) -> dict:
             return {"results": [{"toolCallId": item["id"], "error": "Open a consented voice call from OkGhumo."} for item in items]}
         return {}
     if event == "tool-calls":
-        return {"results": [await _tool_result(call, item) for item in items]}
+        spoken_text = _latest_speech(message, call, now)
+        if len(items) > 1:
+            return {"results": [
+                {"toolCallId": item["id"], "error": "Please send one booking desk request per spoken turn."}
+                for item in items
+            ]}
+        return {"results": [await _tool_result(call, item, spoken_text) for item in items]}
 
     status = message.get("status") or provider_call.get("status")
     identity = {"operator_id": call["operator_id"], "call_id": call["call_id"]}
+    if is_transcript:
+        transcript = message.get("transcript")
+        if isinstance(transcript, str) and transcript.strip():
+            captured = now
+            timestamp = message.get("timestamp")
+            if type(timestamp) in (int, float):
+                lower = (now - RECENT_TRANSCRIPT).timestamp() * 1000
+                upper = (now + timedelta(seconds=5)).timestamp() * 1000
+                if not lower <= timestamp <= upper:
+                    return {}
+                captured = min(now, datetime.fromtimestamp(timestamp / 1000, tz=timezone.utc))
+            identity["status"] = {"$nin": ["ENDED", "FAILED"]}
+            identity["$or"] = [
+                {"latest_transcript_at": {"$exists": False}},
+                {"latest_transcript_at": {"$lt": captured}},
+            ]
+            # Preserve an overlong turn as an explicit denial instead of reusing the previous turn.
+            await get_db().voice_calls.update_one(identity, {"$set": {
+                "latest_transcript": transcript if len(transcript) <= 2000 else None,
+                "latest_transcript_at": captured,
+            }})
+        return {}
+
     updates: dict[str, Any] = {"updated_at": now}
     started = _date(message.get("startedAt") or provider_call.get("startedAt"))
     if started:
@@ -285,17 +421,21 @@ async def handle_event(message: dict) -> dict:
         updates["status"] = "FAILED" if failure_reason else "ENDED"
         updates["ended_at"] = _date(message.get("endedAt") or provider_call.get("endedAt")) or now
         if event == "end-of-call-report":
+            artifact = message.get("artifact")
+            transcript = artifact.get("transcript") if isinstance(artifact, dict) else None
+            history = _spoken_turns(message)
+            transcript = transcript if isinstance(transcript, str) else ""
+            if not transcript.strip() and history:
+                transcript = "\n".join(
+                    f"{'Caller' if turn['role'] == 'user' else 'Oki'}: {turn['text']}" for turn in history
+                )
             identity["report_received_at"] = {"$exists": False}
-            artifact = message.get("artifact") or {}
-            transcript = artifact.get("transcript")
-            history = artifact.get("messages")
-            updates["transcript"] = transcript if isinstance(transcript, str) else ""
-            # Save spoken turns without persisting internal prompts, tool arguments, or recording URLs.
-            updates["history"] = [
-                {"role": turn["role"], "text": turn["message"]}
-                for turn in history if isinstance(turn, dict)
-                and turn.get("role") in ("user", "bot", "assistant") and isinstance(turn.get("message"), str)
-            ] if isinstance(history, list) else []
+            if transcript.strip():
+                # A report with spoken turns can repair an earlier empty report.
+                identity.pop("report_received_at")
+                identity["$or"] = [{"report_received_at": {"$exists": False}}, {"transcript": ""}]
+            updates["transcript"] = transcript.strip()
+            updates["history"] = history
             updates["report_received_at"] = now
         else:
             identity["status"] = {"$nin": ["ENDED", "FAILED"]}
@@ -304,5 +444,10 @@ async def handle_event(message: dict) -> dict:
         updates.update(status="ACTIVE", started_at=started or now)
     else:
         return {}
-    await get_db().voice_calls.update_one(identity, {"$set": updates})
+    changes = {"$set": updates}
+    if "ended_at" in updates:
+        changes["$unset"] = {"latest_transcript": "", "latest_transcript_at": ""}
+    written = await get_db().voice_calls.update_one(identity, changes)
+    if event == "end-of-call-report" and written.modified_count:
+        logger.info("Vapi report stored call=%s transcript_characters=%d", provider_id, len(updates["transcript"]))
     return {}

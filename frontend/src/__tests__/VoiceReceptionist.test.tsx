@@ -135,7 +135,8 @@ describe('Vapi voice receptionist', () => {
     await waitFor(() => expect(sdk.stop).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: 'Load saved transcript' }));
     expect(await screen.findByText('Customer: Namaste')).toBeInTheDocument();
-    expect(replies.voiceCall).toHaveBeenCalledWith('SES_TEST', 'scoped-session-token');
+    expect(replies.voiceCall).toHaveBeenCalledWith('SES_TEST', 'scoped-session-token', expect.any(AbortSignal));
+    expect(screen.getByText('Vapi call ID call')).toBeInTheDocument();
   });
 
   it.each([
@@ -171,5 +172,21 @@ describe('Vapi voice receptionist', () => {
     await waitFor(() => expect(sdk.stop).toHaveBeenCalled());
     expect(stopTrack).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('Previous guest data')).not.toBeInTheDocument();
+  });
+
+  it('ignores a late saved transcript when a new call starts', async () => {
+    let resolveTranscript: (call: { status: string; transcript: string }) => void = () => {};
+    replies.voiceCall.mockImplementationOnce(() => new Promise((resolve) => { resolveTranscript = resolve; }));
+    render(<CustomerReceptionist />);
+    fireEvent.click(await enableConsent());
+    await waitFor(() => expect(sdk.start).toHaveBeenCalled());
+    emit('call-start');
+    fireEvent.click(screen.getByRole('button', { name: 'End voice call' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load saved transcript' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start voice call' }));
+    await act(async () => resolveTranscript({ status: 'ENDED', transcript: 'Data from the previous call' }));
+    await waitFor(() => expect(sdk.start).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('Data from the previous call')).not.toBeInTheDocument();
+    expect(screen.queryByText('Loading transcript…')).not.toBeInTheDocument();
   });
 });
