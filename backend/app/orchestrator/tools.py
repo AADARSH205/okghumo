@@ -683,7 +683,9 @@ class AgentToolExecutor:
             if not hold_id:
                 return {"confirmed": False, "status": "HOLD_NOT_ACTIVE", "message": "No active seat lock found to confirm."}
             self._add_tool("confirm_booking")
-            bk_res = await hold_service.confirm_hold(hold_id, operator_id=self.operator_id)
+            bk_res = await hold_service.confirm_hold(
+                hold_id, operator_id=self.operator_id, channel=self.channel
+            )
             self.action_result["booking"] = bk_res
             return bk_res
 

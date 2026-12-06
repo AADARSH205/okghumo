@@ -10,6 +10,20 @@ from app.core.security import generate_session_token, hash_token
 from app.db.mongo import get_db
 
 
+def normalize_customer_phone(raw: Optional[str]) -> str:
+    s = (raw or "").strip()
+    if s.lower().startswith("whatsapp:"):
+        s = s[9:].strip()
+    digits = "".join(ch for ch in s if ch.isdigit())
+    if len(digits) < 7:
+        return s
+    if len(digits) == 10:
+        return f"+91{digits}"
+    if len(digits) == 12 and digits.startswith("91"):
+        return f"+{digits}"
+    return f"+{digits}"
+
+
 class SessionService:
     async def create_session(
         self,
@@ -24,7 +38,8 @@ class SessionService:
         op_id = operator_id or settings.default_operator_id
         now = datetime.now(timezone.utc)
 
-        clean_phone = (phone or "").strip() or f"+9199{uuid.uuid4().hex[:8]}"
+        norm = normalize_customer_phone(phone)
+        clean_phone = norm or f"+9199{uuid.uuid4().hex[:8]}"
         lead = await db.leads.find_one({"operator_id": op_id, "phone": clean_phone})
         if not lead:
             lead_id = f"LEAD_{uuid.uuid4().hex[:8].upper()}"

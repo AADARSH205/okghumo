@@ -1,6 +1,6 @@
-from typing import Optional
+from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Depends, File, Form, Header, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, Header, UploadFile
 from fastapi.responses import JSONResponse, Response
 
 from app.core.config import get_settings
@@ -106,4 +106,37 @@ async def voice_webhook(
         utterance=body.utterance,
         consent_given=body.consent_given,
         sequence_num=body.sequence_num,
+    )
+
+
+@router.post("/api/webhooks/vapi")
+async def vapi_voice_webhook(
+    payload: Dict[str, Any] = Body(...),
+    auth: dict = Depends(verify_webhook_auth),
+):
+    """Vapi AI Voice Assistant webhook adapter routing into the shared voice session & manifest orchestrator."""
+    msg = payload.get("message") if isinstance(payload.get("message"), dict) else payload
+    call_obj = msg.get("call") if isinstance(msg.get("call"), dict) else {}
+    cust_obj = call_obj.get("customer") if isinstance(call_obj.get("customer"), dict) else {}
+    call_id = str(call_obj.get("id") or msg.get("call_id") or "VAPI_CALL_DEFAULT")
+    caller_phone = cust_obj.get("number") or msg.get("caller_phone")
+    raw_type = str(msg.get("type") or msg.get("event_type") or "call.turn")
+    if raw_type in ("status-update", "assistant-request"):
+        event_type = "call.started"
+    elif raw_type in ("end-of-call-report", "hang"):
+        event_type = "call.ended"
+    else:
+        event_type = "call.turn"
+    utterance = msg.get("transcript") or msg.get("utterance")
+    event_id = str(msg.get("id") or payload.get("event_id") or f"vapi_{call_id}_{msg.get('sequence_num', 1)}")
+    return await voice_service.handle_webhook_event(
+        event_id=event_id,
+        event_type=event_type,
+        call_id=call_id,
+        operator_id=auth.get("operator_id"),
+        caller_phone=caller_phone,
+        transcript=utterance,
+        utterance=utterance,
+        consent_given=msg.get("consent_given", True),
+        sequence_num=int(msg.get("sequence_num") or 1),
     )

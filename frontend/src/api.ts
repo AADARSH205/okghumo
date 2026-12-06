@@ -599,8 +599,55 @@ export interface ExpenseItem {
   created_at?: string;
 }
 
+export interface LiveOperatorManifest {
+  generated_at: string;
+  operator: {
+    operator_id: string;
+    name: string;
+    hub_city: string;
+    river_status: string;
+    river_rise_workflow_time: string;
+  };
+  activities: Array<Record<string, unknown>>;
+  slots: Array<{
+    slot_id: string;
+    activity_id: string;
+    activity_name: string;
+    label: string;
+    day_label: string;
+    starts_at: string;
+    status: string;
+    availability_status: 'OPEN' | 'FULL' | 'BLOCKED' | 'CLOSED';
+    price_per_person: number;
+    capacity: number;
+    confirmed_seats: number;
+    held_seats: number;
+    available_seats: number;
+    seat_allocation_pct: number;
+    confirmed_bookings: Array<Record<string, unknown>>;
+    pending_reservations: Array<Record<string, unknown>>;
+    check_ins: {
+      checked_in_count: number;
+      pending_check_in_count: number;
+      restricted_count: number;
+      participants: Array<Record<string, unknown>>;
+    };
+  }>;
+  summary: {
+    total_capacity: number;
+    total_confirmed_seats: number;
+    total_held_seats: number;
+    total_available_seats: number;
+    confirmed_bookings_count: number;
+    active_soft_locks_count: number;
+    total_checked_in_participants: number;
+    total_pending_check_in_participants: number;
+  };
+}
+
 export interface DashboardState {
   operator: { operator_id: string; name: string; hub_city: string; river_status: string };
+  live_manifest?: LiveOperatorManifest;
   metrics: {
     total_enquiries: number;
     needs_owner_call: number;
@@ -667,6 +714,11 @@ async function req<T>(url: string, options: RequestInit = {}): Promise<T> {
 
 export const api = {
   health: () => req<HealthReady>('/api/health/ready', { signal: AbortSignal.timeout(8000) }),
+  dashboardManifest: (token: string, slotId?: string) =>
+    req<LiveOperatorManifest>(
+      `/api/dashboard/manifest${slotId ? `?slot_id=${encodeURIComponent(slotId)}` : ''}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    ),
   departures: (signal: AbortSignal) =>
     req<{ slots: DepartureAvailability[] }>('/api/departures', { signal }),
   voiceReadiness: () => req<VoiceReadiness>('/api/voice/readiness'),

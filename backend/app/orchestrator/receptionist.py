@@ -380,6 +380,33 @@ class ConversationOrchestrator:
             gp_res = await executor.execute("get_group_passport_status", {})
             return gp_res["message"]
 
+        if (
+            ctx.get("active_holds")
+            and "hold kar" not in t_lower
+            and any(
+                p in t_lower
+                for p in (
+                    "confirm booking",
+                    "confirm my booking",
+                    "confirm my hold",
+                    "finalize booking",
+                    "finalize my booking",
+                    "booking confirm kar",
+                    "hold confirm kar",
+                    "बुकिंग कन्फर्म",
+                )
+            )
+        ):
+            active_hold = ctx["active_holds"][0]
+            conf_res = await executor.execute("confirm_booking", {"hold_id": active_hold["hold_id"]})
+            if conf_res.get("confirmed"):
+                msgs = conf_res.get("messages") or {}
+                return msgs.get(lang) or msgs.get("english") or (
+                    f"Booking {conf_res['booking_id']} confirmed for {conf_res['seats']} seat(s) on {conf_res['slot_id']} (INR {conf_res['total_price']:,})."
+                )
+            msgs = conf_res.get("messages") or {}
+            return msgs.get(lang) or conf_res.get("message", "Could not confirm hold; please re-check live availability.")
+
         if any(k in t_lower for k in ("booking status", "current booking", "hold status", "my booking", "my hold", "meri booking", "mera hold", "मेरी बुकिंग")):
             status_res = await executor.execute("get_booking_status", {})
             executor._add_tool("get_booking_status")

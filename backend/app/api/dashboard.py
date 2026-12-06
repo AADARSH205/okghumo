@@ -20,6 +20,7 @@ from app.models.schemas import (
 )
 from app.services.availability_service import availability_service
 from app.services.claim_service import claim_service
+from app.services.manifest_service import manifest_service
 from app.services.timeline_service import timeline_service
 from app.services.triage_service import triage_service
 from app.services.voice_service import voice_service
@@ -251,8 +252,11 @@ async def get_dashboard_state(owner: dict = Depends(require_owner)):
         "conversion_rate_pct": conversion_rate_pct,
     }
 
+    live_manifest = await manifest_service.get_live_manifest(operator_id=op_id)
+
     return {
         "operator": operator,
+        "live_manifest": live_manifest,
         "metrics": metrics,
         "conversion_funnel": conversion_funnel,
         "customers_summary": customers_summary,
@@ -268,6 +272,15 @@ async def get_dashboard_state(owner: dict = Depends(require_owner)):
         "claim_evidence": claims,
         "recent_owner_actions": owner_actions,
     }
+
+
+@router.get("/dashboard/manifest")
+async def get_dashboard_manifest(
+    slot_id: str | None = None,
+    owner: dict = Depends(require_owner),
+):
+    op_id = owner.get("operator_id") or get_settings().default_operator_id
+    return await manifest_service.get_live_manifest(operator_id=op_id, slot_id=slot_id)
 
 
 @router.get("/dashboard/customers/{lead_id}")

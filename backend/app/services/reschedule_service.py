@@ -1,6 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
+from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
 from motor.motor_asyncio import AsyncIOMotorClientSession
@@ -8,6 +9,13 @@ from motor.motor_asyncio import AsyncIOMotorClientSession
 from app.core.config import get_settings
 from app.db.mongo import get_db, run_transaction
 from app.services.triage_service import triage_service
+
+IST = ZoneInfo("Asia/Kolkata")
+APPROVED_RIVER_TRIGGER_SOURCES = {
+    "CWC_GAUGE_VERIFIED",
+    "OPERATOR_FIELD_VERIFIED",
+    "SINGLE_WINDOW_ALERT",
+}
 
 
 class RescheduleService:
@@ -191,7 +199,24 @@ class RescheduleService:
                     )
                     await db.bookings.update_one(
                         {"operator_id": op_id, "booking_id": bk_id},
-                        {"$set": {"slot_id": target_id, "status": "RESCHEDULED", "updated_at": datetime.now(timezone.utc)}},
+                        {
+                            "$set": {
+                                "slot_id": target_id,
+                                "rescheduled_from_slot_id": job["source_slot_id"],
+                                "status": "RESCHEDULED",
+                                "updated_at": datetime.now(timezone.utc),
+                            }
+                        },
+                        session=session,
+                    )
+                    await db.group_passports.update_many(
+                        {"operator_id": op_id, "booking_id": bk_id},
+                        {"$set": {"slot_id": target_id, "updated_at": datetime.now(timezone.utc)}},
+                        session=session,
+                    )
+                    await db.passport_participants.update_many(
+                        {"operator_id": op_id, "booking_id": bk_id},
+                        {"$set": {"slot_id": target_id, "updated_at": datetime.now(timezone.utc)}},
                         session=session,
                     )
                     return {
@@ -205,6 +230,25 @@ class RescheduleService:
                     }
 
                 res = await run_transaction(_move_group)
+                if res["outcome"] == "RESCHEDULED":
+                    lead_doc = await db.leads.find_one({"operator_id": op_id, "lead_id": item["lead_id"]})
+                    phone = (lead_doc or {}).get("phone", "")
+                    if phone and not item.get("do_not_call"):
+                        try:
+                            from app.services.whatsapp_service import whatsapp_service
+
+                            wa_res = await whatsapp_service.send_provider_message(
+                                to_phone=phone,
+                                body_text=(
+                                    f"Operator-approved safety update ({job['reason']}): your booking {bk_id} "
+                                    f"({item['seats']} seats) has been moved to {item['target_slot_label']}."
+                                ),
+                            )
+                            res["notification_status"] = "SENT" if wa_res.get("delivered") else "FAILED"
+                        except Exception:
+                            res["notification_status"] = "FAILED"
+                    else:
+                        res["notification_status"] = "SKIPPED_DNC_OR_NO_PHONE"
                 results.append(res)
                 if res["outcome"] == "NEEDS_OWNER_CALL":
                     await self._create_unmovable_triage(op_id, item, res["reason"])
@@ -235,6 +279,15 @@ class RescheduleService:
             target_id=job_id,
             note=f"Cancelled {job['source_slot_id']}: {len(results)} groups processed.",
         )
+        try:
+            from app.api.ws import ws_manager
+
+            await ws_manager.broadcast(
+                "manifest_updated",
+                {"job_id": job_id, "source_slot_id": job["source_slot_id"], "results_count": len(results)},
+            )
+        except Exception:
+            pass
 
         return {
             "job_id": job_id,
@@ -290,6 +343,126 @@ class RescheduleService:
             note="Stopped batch reschedule between transactions.",
         )
         return {"job_id": job_id, "status": "STOPPED"}
+
+    async def evaluate_river_rise_workflow(
+        self,
+        *,
+        operator_id: Optional[str] = None,
+        trigger_source: str,
+        verified_trigger: bool,
+        reason: str = "Verified river-rise safety alert",
+        workflow_time: Optional[str] = None,
+        slot_ids: Optional[List[str]] = None,
+        owner_username: str,
+    ) -> Dict[str, Any]:
+        """Evaluate river-rise impact at the operator's configured workflow time (default 15:00 IST).
+        Never auto-executes or reschedules on unverified environmental information.
+        """
+        db = get_db()
+        settings = get_settings()
+        op_id = operator_id or settings.default_operator_id
+        now = datetime.now(timezone.utc)
+
+        operator = await db.operators.find_one({"operator_id": op_id}, {"_id": 0})
+        configured_time = (workflow_time or (operator or {}).get("river_rise_workflow_time") or "15:00").strip()
+
+        norm_source = (trigger_source or "").strip().upper()
+        if not verified_trigger or norm_source not in APPROVED_RIVER_TRIGGER_SOURCES:
+            await triage_service.log_owner_action(
+                operator_id=op_id,
+                owner_username=owner_username,
+                action_type="RIVER_RISE_UNVERIFIED_REJECTED",
+                target_id=op_id,
+                note=f"Rejected unverified trigger source '{trigger_source}'.",
+            )
+            return {
+                "status": "UNVERIFIED_TRIGGER_REJECTED",
+                "approved_trigger": False,
+                "auto_executed": False,
+                "requires_operator_approval": True,
+                "configured_workflow_time": configured_time,
+                "trigger_source": trigger_source,
+                "reason": "Unverified environmental information cannot trigger rescheduling; verified gauge/operator/Single Window source required.",
+                "recommendations": [],
+            }
+
+        try:
+            hh, mm = [int(x) for x in configured_time.split(":", 1)]
+        except ValueError:
+            hh, mm = 15, 0
+        cutoff_minutes = hh * 60 + mm
+
+        # Identify open river/rafting slots matching explicit slot_ids or >= configured workflow time on current day
+        query: Dict[str, Any] = {"operator_id": op_id, "status": "OPEN"}
+        if slot_ids:
+            query["slot_id"] = {"$in": slot_ids}
+        else:
+            query["activity_id"] = {"$regex": "^ACT_RAFTING"}
+
+        open_slots = await db.slots.find(query, {"_id": 0}).sort("starts_at", 1).to_list(length=50)
+        affected_slots: List[Dict[str, Any]] = []
+        for s in open_slots:
+            if slot_ids:
+                affected_slots.append(s)
+                continue
+            st = s.get("starts_at")
+            if isinstance(st, datetime):
+                st_ist = st.astimezone(IST) if st.tzinfo else st.replace(tzinfo=timezone.utc).astimezone(IST)
+                if s.get("day_label", "Saturday") == "Saturday" and (st_ist.hour * 60 + st_ist.minute) >= cutoff_minutes:
+                    affected_slots.append(s)
+            elif "03:00 PM" in str(s.get("label", "")) or "15:00" in str(s.get("label", "")):
+                affected_slots.append(s)
+
+        recommendations: List[Dict[str, Any]] = []
+        impacted_bookings_total = 0
+        for s in affected_slots:
+            preview = await self.preview_cancellation(
+                operator_id=op_id,
+                slot_id=s["slot_id"],
+                reason=f"{reason} (source: {norm_source}, workflow_time: {configured_time})",
+                owner_username=owner_username,
+            )
+            impacted_bookings_total += len(preview["plan"])
+            recommendations.append(preview)
+
+        # Notify operator on dashboard triage queue without mutating live bookings until operator approves
+        alert_id = f"TRG_{uuid.uuid4().hex[:10].upper()}"
+        await db.triage_items.insert_one({
+            "operator_id": op_id,
+            "triage_id": alert_id,
+            "lead_id": "SYSTEM_RIVER_ALERT",
+            "customer_name": "River Safety Workflow",
+            "customer_phone": "",
+            "requested_activity": "River Rafting",
+            "original_enquiry": f"Verified {norm_source} alert at configured {configured_time} workflow.",
+            "ai_summary": f"{len(affected_slots)} slot(s) and {impacted_bookings_total} booking(s) evaluated for operator-approved rescheduling.",
+            "what_was_promised": "No automatic rescheduling executed; awaiting operator confirmation.",
+            "what_remains_unresolved": "Review recommendations and execute approved reschedule jobs.",
+            "why_human_needed": "Safety-related batch rescheduling requires explicit operator approval.",
+            "group": "NEEDS_OWNER_CALL",
+            "reason_code": "RIVER_RISE_WORKFLOW_REVIEW",
+            "status": "OPEN",
+            "assigned_to": owner_username,
+            "estimated_value_inr": 0,
+            "revenue_recovered_inr": 0,
+            "hold_id": None,
+            "session_id": None,
+            "created_at": now,
+            "updated_at": now,
+        })
+
+        return {
+            "status": "RECOMMENDATIONS_READY",
+            "approved_trigger": True,
+            "auto_executed": False,
+            "requires_operator_approval": True,
+            "configured_workflow_time": configured_time,
+            "trigger_source": norm_source,
+            "operator_alert_triage_id": alert_id,
+            "affected_slots_count": len(affected_slots),
+            "impacted_bookings_count": impacted_bookings_total,
+            "recommendations": recommendations,
+        }
 
 
 reschedule_service = RescheduleService()

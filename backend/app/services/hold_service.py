@@ -10,6 +10,7 @@ from app.models.schemas import ModifyHoldRequest, ValidateAndHoldRequest
 from app.services.availability_service import availability_service
 from app.services.pricing_service import compute_price_breakdown, localized_messages, pricing_service
 from app.services.safety_service import safety_service
+from app.services.session_service import normalize_customer_phone
 
 
 class HoldService:
@@ -22,13 +23,14 @@ class HoldService:
     ) -> Dict[str, Any]:
         db = get_db()
         now = datetime.now(timezone.utc)
-        lead = await db.leads.find_one({"operator_id": operator_id, "phone": phone}, session=session)
+        norm_phone = normalize_customer_phone(phone) or phone
+        lead = await db.leads.find_one({"operator_id": operator_id, "phone": norm_phone}, session=session)
         if lead:
             return lead
         lead_doc = {
             "operator_id": operator_id,
             "lead_id": f"LEAD_{uuid.uuid4().hex[:8].upper()}",
-            "phone": phone,
+            "phone": norm_phone,
             "name": name or "Guest",
             "preferred_lang": "hinglish",
             "do_not_call": False,
@@ -58,7 +60,8 @@ class HoldService:
             return existing_req["response"]
 
         # Ensure lead exists for screening linkage
-        lead = await db.leads.find_one({"operator_id": op_id, "phone": req.phone})
+        norm_req_phone = normalize_customer_phone(req.phone) or req.phone
+        lead = await db.leads.find_one({"operator_id": op_id, "phone": norm_req_phone})
         lead_id = lead["lead_id"] if lead else f"LEAD_{uuid.uuid4().hex[:8].upper()}"
 
         # 2. Server-side Safety Screening before any hold
@@ -212,6 +215,7 @@ class HoldService:
                     "request_key": req.request_key,
                     "seats": req.seats,
                     "total_price": total_price,
+                    "channel": req.channel,
                     "status": "ACTIVE",
                     "keep_hold": req.keep_hold,
                     "created_at": now,
@@ -412,7 +416,13 @@ class HoldService:
             )
         return resp
 
-    async def confirm_hold(self, hold_id: str, operator_id: Optional[str] = None, attributed_to_ai: bool = True) -> Dict[str, Any]:
+    async def confirm_hold(
+        self,
+        hold_id: str,
+        operator_id: Optional[str] = None,
+        attributed_to_ai: bool = True,
+        channel: Optional[str] = None,
+    ) -> Dict[str, Any]:
         settings = get_settings()
         op_id = operator_id or settings.default_operator_id
         hold_call_id: str = ""
@@ -541,6 +551,7 @@ class HoldService:
                     "seats": seats,
                     "total_price": verified_total,
                     "status": "CONFIRMED",
+                    "conversion_channel": channel or hold.get("channel") or "web_chat",
                     "attributed_to_ai": attributed_to_ai,
                     "created_at": now,
                     "updated_at": now,
@@ -581,6 +592,30 @@ class HoldService:
                     }
                 },
             )
+            if not res.get("idempotent_replay"):
+                try:
+                    from app.services.group_passport_service import group_passport_service
+                    from app.services.trip_pass_service import trip_pass_service
+
+                    gp = await group_passport_service.ensure_group_passport(
+                        operator_id=op_id, booking_id=res["booking_id"], send_whatsapp=False
+                    )
+                    tp = await trip_pass_service.ensure_trip_pass(
+                        operator_id=op_id, booking_id=res["booking_id"]
+                    )
+                    res["passport_token"] = gp.get("passport_token")
+                    res["pass_token"] = tp.get("pass_token")
+                except Exception:
+                    pass
+                try:
+                    from app.api.ws import ws_manager
+
+                    await ws_manager.broadcast(
+                        "manifest_updated",
+                        {"booking_id": res["booking_id"], "slot_id": res["slot_id"], "seats": res["seats"]},
+                    )
+                except Exception:
+                    pass
         return res
 
     async def cancel_hold(self, hold_id: str, operator_id: Optional[str] = None) -> Dict[str, Any]:
