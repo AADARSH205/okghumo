@@ -72,7 +72,7 @@ function isAbortError(err: unknown): boolean {
 
 export default function LiveChatWidget({
   businessNumber,
-  openSeatsCount = 39,
+  openSeatsCount,
   onHoldUpdate,
   onSimulateInPage,
 }: LiveChatWidgetProps) {
@@ -187,7 +187,8 @@ export default function LiveChatWidget({
       if (disposed) return;
       try {
         const ws = new WebSocket(
-          `${wsBase}/api/ws/support/${encodeURIComponent(chatId)}?token=${encodeURIComponent(chatToken)}`,
+          `${wsBase}/api/ws/support/${encodeURIComponent(chatId)}`,
+          ['okghumo-chat', chatToken],
         );
         currentWs = ws;
         wsRef.current = ws;
@@ -1021,7 +1022,7 @@ export default function LiveChatWidget({
             >
               <div>
                 <div className="wa-bubble">
-                  Namaste! Tapovan river desk is online ({openSeatsCount} weekend seats open). Lock a
+                  Namaste! {openSeatsCount === undefined ? 'Ask the Tapovan river desk about weekend seats.' : `${openSeatsCount} weekend seats open.`} Request a
                   15-minute provisional hold or ask safety questions directly on WhatsApp, with zero spam calls.
                 </div>
 

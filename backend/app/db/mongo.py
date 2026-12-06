@@ -56,7 +56,7 @@ class MongoManager:
         if self.client is None:
             try:
                 db = await self.connect()
-                if await db.operators.count_documents({}) == 0:
+                if not get_settings().is_production and await db.operators.count_documents({}) == 0:
                     from app.services.seed_service import reset_and_seed_demo_data
 
                     await reset_and_seed_demo_data()

@@ -195,6 +195,7 @@ describe('LiveChatWidget voice, reconnect, fallback & interruption', () => {
 
     const wsInstances: Array<{
       url: string;
+      protocols?: string[];
       readyState: number;
       onopen: (() => void) | null;
       onclose: ((evt?: unknown) => void) | null;
@@ -206,6 +207,7 @@ describe('LiveChatWidget voice, reconnect, fallback & interruption', () => {
       static OPEN = 1;
       static CLOSED = 3;
       url: string;
+      protocols?: string[];
       readyState = 1;
       onopen: (() => void) | null = null;
       onclose: ((evt?: unknown) => void) | null = null;
@@ -214,8 +216,9 @@ describe('LiveChatWidget voice, reconnect, fallback & interruption', () => {
         this.readyState = 3;
       });
       send = vi.fn();
-      constructor(url: string) {
+      constructor(url: string, protocols?: string[]) {
         this.url = url;
+        this.protocols = protocols;
         wsInstances.push(this);
       }
     }
@@ -283,6 +286,8 @@ describe('LiveChatWidget voice, reconnect, fallback & interruption', () => {
     await act(async () => {});
 
     expect(wsInstances.length).toBe(1);
+    expect(wsInstances[0].url).toMatch(/\/api\/ws\/support\/CHAT_WS_1$/);
+    expect(wsInstances[0].protocols).toEqual(['okghumo-chat', 'ctok_ws_1']);
     await act(async () => {
       wsInstances[0].onopen?.();
     });

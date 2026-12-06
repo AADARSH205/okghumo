@@ -1,4 +1,3 @@
-import { useState, type FormEvent } from 'react';
 import type { AppView } from './SiteHeader';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildWhatsAppUrl, formatWhatsAppDisplay } from '../utils/whatsapp';
@@ -50,33 +49,7 @@ const FOOTER_STAMPS = [
   },
 ];
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
-const PHONE_PATTERN = /^\+?\d[\d\s-]{8,14}$/;
-
 export default function SiteFooter({ onSwitchView, onSelectPrompt, businessNumber }: SiteFooterProps) {
-  const [contact, setContact] = useState('');
-  const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
-
-  const handleDispatchSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    const trimmed = contact.trim();
-    if (!EMAIL_PATTERN.test(trimmed) && !PHONE_PATTERN.test(trimmed)) {
-      setStatusMsg({
-        ok: false,
-        text: 'Enter a valid email address or +91 phone number.',
-      });
-      return;
-    }
-    const isPhone = PHONE_PATTERN.test(trimmed);
-    setStatusMsg({
-      ok: true,
-      text: isPhone
-        ? `We can open WhatsApp for ${trimmed}; this demo does not store alert subscriptions.`
-        : `Thanks — this demo does not store alert subscriptions or send email.`,
-    });
-    setContact('');
-  };
-
   const scrollCustomerSection = (selector: string) => {
     onSwitchView('customer');
     window.setTimeout(() => {
@@ -110,46 +83,17 @@ export default function SiteFooter({ onSwitchView, onSelectPrompt, businessNumbe
               Send yourself <em>somewhere.</em>
             </h2>
             <p style={{ marginTop: 20, color: '#cfc8bb', maxWidth: '42ch' }}>
-              One base camp dispatch a week: freed-up Saturday raft seats, rapid water levels,
-              and Rishikesh canyon openings. No spam, ever.
+              Ask the Tapovan desk about newly available seats, river conditions, or canyon openings.
             </p>
-            <div style={{ maxWidth: 460 }}>
-              <form onSubmit={handleDispatchSubmit} noValidate>
-                <div className="news">
-                  <label className="sr" htmlFor="nl-footer">
-                    Email or phone for Saturday dispatch alerts
-                  </label>
-                  <input
-                    id="nl-footer"
-                    data-testid="newsletter-email"
-                    type="text"
-                    placeholder="you@email.com or +91 98..."
-                    value={contact}
-                    onChange={(event) => setContact(event.target.value)}
-                  />
-                  <button
-                    type="submit"
-                    className="btn sun sm"
-                    data-testid="newsletter-submit"
-                  >
-                    Notify me
-                  </button>
-                </div>
-                {statusMsg && (
-                  <p
-                    data-testid="newsletter-msg"
-                    role="status"
-                    style={{
-                      marginTop: 10,
-                      fontSize: 14,
-                      color: statusMsg.ok ? '#9fd3b6' : '#f6a58c',
-                    }}
-                  >
-                    {statusMsg.text}
-                  </p>
-                )}
-              </form>
-            </div>
+            <a
+              className="btn sun sm"
+              style={{ marginTop: 16 }}
+              href={buildWhatsAppUrl('Hi OkGhumo! Can you share the latest weekend dispatch updates?', businessNumber)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              Ask on WhatsApp
+            </a>
           </div>
 
           <div className="collage" aria-hidden="true">

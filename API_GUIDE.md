@@ -8,6 +8,10 @@ All endpoints are served under `/api` on `http://127.0.0.1:8000` (or your Railwa
 - `POST /api/auth/login` — Body: `{"username", "password"}` → `{"access_token", "owner_username", "operator_id"}` (200) or 401.
 - `GET /api/auth/me` — Owner Bearer required → `{"username", "role", "operator_id"}`.
 
+## Public Departures
+
+- `GET /api/departures` — Returns slot IDs, available seats, capacity, price per person, and whether each slot can accept a booking for the configured operator. Confirm availability at hold time.
+
 ## Customer Conversations, Streaming & Voice
 
 - `POST /api/conversations` — Body: `{"phone", "name", "channel"}` → `{session_id, session_token, lead_id}`.
@@ -26,7 +30,7 @@ All endpoints are served under `/api` on `http://127.0.0.1:8000` (or your Railwa
 - `POST /api/support_chat/{chat_id}/messages/stream` — Header: `X-Chat-Token`; SSE `text/event-stream` persisting user & assistant messages.
 - `PATCH /api/support_chat/{chat_id}/mark_read` — Header: `X-Chat-Token`; marks staff/assistant messages read.
 - `WS /api/ws/dashboard` — Live owner Command Center activity pings.
-- `WS /api/ws/support/{chat_id}?token=...` — Real-time support chat updates.
+- `WS /api/ws/support/{chat_id}` — Real-time support chat updates with `okghumo-chat` and the chat token as WebSocket subprotocols.
 
 ## WhatsApp Business Channel & Webhooks
 

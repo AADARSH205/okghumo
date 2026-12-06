@@ -1,6 +1,6 @@
-import { Component, type ErrorInfo, lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react';
-import { api, HealthReady } from './api';
-import CustomerReceptionist, { type HoldUpdatePayload } from './components/CustomerReceptionist';
+import { Component, type ErrorInfo, lazy, type ReactNode, Suspense, useEffect, useState } from 'react';
+import { api, type DepartureAvailability, type HealthReady } from './api';
+import CustomerReceptionist from './components/CustomerReceptionist';
 import {
   DepartureTicker,
   DeparturesBoardSection,
@@ -79,13 +79,34 @@ export default function App() {
     nonce: number;
     channel?: 'chat' | 'whatsapp';
   } | null>(null);
-  const [slotDeltas, setSlotDeltas] = useState<Record<string, number>>({});
+  const [liveDepartures, setLiveDepartures] = useState<DepartureAvailability[] | null>();
+  const [departuresRevision, setDeparturesRevision] = useState(0);
 
   useRevealObserver(view);
 
   useEffect(() => {
     api.health().then(setHealth).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (view !== 'customer') return;
+
+    let active = true;
+    const refreshDepartures = async () => {
+      try {
+        const { slots } = await api.departures(AbortSignal.timeout(8000));
+        if (active) setLiveDepartures(slots);
+      } catch {
+        if (active) setLiveDepartures(null);
+      }
+    };
+    void refreshDepartures();
+    const interval = window.setInterval(refreshDepartures, 30_000);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+    };
+  }, [view, departuresRevision]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -118,21 +139,22 @@ export default function App() {
     scrollToReceptionist(switching);
   };
 
-  const handleHoldUpdate = ({ slotId, seatsDelta }: HoldUpdatePayload) => {
-    setSlotDeltas((prev) => ({
-      ...prev,
-      [slotId]: (prev[slotId] ?? 0) + seatsDelta,
-    }));
-  };
+  const handleHoldUpdate = () => setDeparturesRevision((revision) => revision + 1);
 
-  const openSeatsCount = useMemo(
-    () =>
-      BASE_SLOTS.reduce(
-        (sum, s) => sum + Math.max(0, Math.min(s.capacity, s.available - (slotDeltas[s.slot_id] ?? 0))),
-        0
-      ),
-    [slotDeltas]
-  );
+  const departures = BASE_SLOTS.flatMap((slot) => {
+    if (!liveDepartures) return [{ ...slot, canBook: false }];
+    const live = liveDepartures.find((entry) => entry.slot_id === slot.slot_id);
+    if (!live) return [];
+    return [{
+      ...slot,
+      available: live.available,
+      capacity: live.capacity,
+      pricePerPerson: live.price_per_person,
+      canBook: live.can_fit_party,
+    }];
+  });
+  const openSeatsCount = departures.reduce((sum, slot) => sum + (slot.canBook ? slot.available : 0), 0);
+  const departureStatus = liveDepartures === undefined ? 'loading' : liveDepartures === null ? 'sample' : 'live';
 
   const businessNumber = health?.whatsapp?.business_number ?? null;
 
@@ -153,15 +175,15 @@ export default function App() {
         {view === 'customer' ? (
           <>
             <HeroMapSection
-              openSeatsCount={openSeatsCount}
+              openSeatsCount={departureStatus === 'live' ? openSeatsCount : undefined}
               onAskReceptionist={handleHoldClick}
               onOpenOwner={() => setView('owner')}
               businessNumber={businessNumber}
             />
-            <DepartureTicker />
+            <DepartureTicker slots={departures} sample={departureStatus !== 'live'} />
             <DeparturesBoardSection
-              health={health}
-              slotDeltas={slotDeltas}
+              slots={departures}
+              status={departureStatus}
               onSelectPrompt={handleSelectPrompt}
               businessNumber={businessNumber}
             />
@@ -267,7 +289,7 @@ export default function App() {
       />
       <LiveChatWidget
         businessNumber={businessNumber}
-        openSeatsCount={openSeatsCount}
+        openSeatsCount={departureStatus === 'live' ? openSeatsCount : undefined}
         onHoldUpdate={handleHoldUpdate}
         onSimulateInPage={(prompt) => handleSelectPrompt(prompt, 'whatsapp')}
       />
