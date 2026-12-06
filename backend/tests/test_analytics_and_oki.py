@@ -180,5 +180,20 @@ async def test_oki_ai_branding_in_chat_and_support():
             assert sad_resp.status_code == 200
             assert "sorry" in sad_resp.json()["reply"].lower()
             assert "💀" not in sad_resp.json()["reply"]
+
+        # Catalog-only activity (e.g. ACT_ZIPLINE_800M) never leaks raw "Activity ... not found"
+        from app.services.safety_service import safety_service
+
+        zip_safety = await safety_service.evaluate(
+            operator_id=None,
+            lead_id=None,
+            activity_id="ACT_ZIPLINE_800M",
+            seats=4,
+            ages=[22],
+            weights=[65],
+            persist=False,
+        )
+        assert zip_safety["decision"] == "ALLOWED"
+        assert "ACT_ZIPLINE_800M not found" not in zip_safety["reason"]
     finally:
         await mongo.close()

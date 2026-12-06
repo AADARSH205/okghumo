@@ -3,12 +3,13 @@ from typing import Any, Dict, List, Optional
 from fastapi import HTTPException
 from google.genai import types
 
+from app.db.mongo import get_db
 from app.models.schemas import ModifyHoldRequest, ValidateAndHoldRequest
 from app.orchestrator.guardrails import match_approved_faq
 from app.services.availability_service import availability_service
 from app.services.claim_service import claim_service
 from app.services.hold_service import hold_service
-from app.services.knowledge_base import retrieve_kb_chunks, search_catalog
+from app.services.knowledge_base import VERIFIED_CATALOG, retrieve_kb_chunks, search_catalog
 from app.services.safety_service import safety_service
 from app.services.timeline_service import timeline_service
 from app.services.triage_service import triage_service
@@ -400,6 +401,29 @@ class AgentToolExecutor:
 
         if fn_name == "create_temporary_hold":
             activity_id = args.get("activity_id") or self.default_activity_id
+            db = get_db()
+            live_act = await db.activities.find_one({"operator_id": self.operator_id, "activity_id": activity_id})
+            if not live_act:
+                norm_id = (activity_id or "").strip().upper()
+                cat_item = next(
+                    (
+                        c
+                        for c in VERIFIED_CATALOG
+                        if c.activity_id.upper() == norm_id
+                        or (norm_id and all(tok in c.name.upper() or tok in c.activity_id.upper() for tok in norm_id.replace("ACT_", "").split("_") if tok))
+                    ),
+                    None,
+                )
+                label = cat_item.name if cat_item else "this experience"
+                price_note = f" (INR {cat_item.price_inr:,}/person)" if cat_item else ""
+                return {
+                    "hold_created": False,
+                    "requires_concierge_booking": True,
+                    "activity_name": label,
+                    "reason": (
+                        f"{label}{price_note} is confirmed directly by our adventure team on WhatsApp or callback—live 15-minute online holds are currently supported for Rishikesh 16km Rafting and 83m Bungee."
+                    ),
+                }
             slot_id = args.get("slot_id") or (
                 "SLOT_BUNGEE_1130" if activity_id == "ACT_BUNGEE_83M" else "SLOT_RAFT_1030"
             )
@@ -560,7 +584,6 @@ class AgentToolExecutor:
             return gp_res
 
         if fn_name == "log_knowledge_gap":
-            from app.db.mongo import get_db
 
             question = args.get("question") or ""
             self._add_tool("log_unanswered")

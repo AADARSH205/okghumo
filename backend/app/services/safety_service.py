@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Optional
 from app.core.config import get_settings
 from app.db.mongo import get_db
 from app.models.schemas import ParticipantInput, SafetyDecision
+from app.services.knowledge_base import VERIFIED_CATALOG
 
 
 def _norm_flag(flag: str) -> str:
@@ -37,9 +38,30 @@ class SafetyService:
 
         activity = await db.activities.find_one({"operator_id": op_id, "activity_id": activity_id})
         if not activity:
+            norm_id = (activity_id or "").strip().upper()
+            catalog_match = next(
+                (
+                    c
+                    for c in VERIFIED_CATALOG
+                    if c.activity_id.upper() == norm_id
+                    or (norm_id and all(tok in c.name.upper() or tok in c.activity_id.upper() for tok in norm_id.replace("ACT_", "").split("_") if tok))
+                ),
+                None,
+            )
+            if catalog_match:
+                activity = {
+                    "activity_id": catalog_match.activity_id,
+                    "name": catalog_match.name,
+                    "min_age": catalog_match.min_age,
+                    "max_age": catalog_match.max_age,
+                    "min_weight_kg": catalog_match.min_weight_kg,
+                    "max_weight_kg": catalog_match.max_weight_kg,
+                    "guardian_required_below_age": 18,
+                }
+        if not activity:
             return {
                 "decision": SafetyDecision.BLOCKED.value,
-                "reason": f"Activity {activity_id} not found.",
+                "reason": "I couldn't find that specific activity in our verified safety catalog. Please pick one of our verified activities like 16km Rafting, 83m Bungee, or Zipline over Ganga.",
                 "rule_triggered": "ACTIVITY_NOT_FOUND",
                 "alternative_activity_id": None,
                 "alternative_activity_name": None,
