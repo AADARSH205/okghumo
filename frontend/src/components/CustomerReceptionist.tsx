@@ -93,12 +93,25 @@ export default function CustomerReceptionist({
   const [voiceHint, setVoiceHint] = useState('Start a voice session, then tap the orb to speak.');
   const [livekitRoom, setLivekitRoom] = useState<{ room_name: string; livekit_url: string; mode: string; error?: string | null } | null>(null);
   const [livekitConnecting, setLivekitConnecting] = useState(false);
+  const [livekitConnected, setLivekitConnected] = useState(false);
 
   // Keyed globally by hold_id across sessions so re-querying an existing ACTIVE hold never double-counts seats.
   const trackedHoldsRef = useRef<Record<string, number>>({});
   const recognitionRef = useRef<BrowserRecognition | null>(null);
+  const livekitRoomRef = useRef<{ disconnect: () => Promise<void> | void } | null>(null);
+  const livekitAudioRef = useRef<HTMLAudioElement | null>(null);
   const inFlightRef = useRef(false);
   const lastSubmitRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
+
+  useEffect(() => {
+    return () => {
+      try {
+        void livekitRoomRef.current?.disconnect();
+      } catch {
+        // ignore cleanup error
+      }
+    };
+  }, []);
 
   useEffect(() => {
     api.voiceReadiness()
@@ -640,6 +653,13 @@ export default function CustomerReceptionist({
               data-testid="livekit-voice-btn"
               disabled={livekitConnecting || !consentGiven}
               onClick={async () => {
+                if (livekitConnected && livekitRoomRef.current) {
+                  await livekitRoomRef.current.disconnect();
+                  livekitRoomRef.current = null;
+                  setLivekitConnected(false);
+                  setVoiceHint('LiveKit voice room disconnected.');
+                  return;
+                }
                 const caller = getActiveCaller();
                 setLivekitConnecting(true);
                 setError(null);
@@ -654,6 +674,34 @@ export default function CustomerReceptionist({
                   setSessionToken(res.session_token);
                   setLivekitRoom({ room_name: res.room_name, livekit_url: res.livekit_url, mode: res.voice_mode });
                   setIsVoiceActive(true);
+
+                  try {
+                    const { Room, RoomEvent, Track } = await import('livekit-client');
+                    const room = new Room({ adaptiveStream: true, dynacast: true });
+                    room.on(RoomEvent.TrackSubscribed, (track) => {
+                      if (track.kind === Track.Kind.Audio && livekitAudioRef.current) {
+                        track.attach(livekitAudioRef.current);
+                      }
+                    });
+                    room.on(RoomEvent.Disconnected, () => {
+                      setLivekitConnected(false);
+                      livekitRoomRef.current = null;
+                    });
+                    await room.connect(res.livekit_url, res.participant_token);
+                    await room.localParticipant.setMicrophoneEnabled(true);
+                    livekitRoomRef.current = room;
+                    setLivekitConnected(true);
+                    setVoiceHint('Connected to LiveKit + Gemini Live room. Speak naturally in Hindi, English, or Hinglish.');
+                  } catch (rtcErr) {
+                    const rtcMsg = rtcErr instanceof Error ? rtcErr.message : 'WebRTC mic/room connection failed.';
+                    setLivekitConnected(false);
+                    setLivekitRoom({
+                      room_name: res.room_name,
+                      livekit_url: res.livekit_url,
+                      mode: res.voice_mode,
+                      error: `Room token minted, but WebRTC audio failed: ${rtcMsg}`,
+                    });
+                  }
                 } catch (err) {
                   const msg = err instanceof Error ? err.message : 'LiveKit room connection failed.';
                   if (/not configured|failed to fetch|networkerror|load failed|unexpected response|503/i.test(msg)) {
@@ -674,8 +722,10 @@ export default function CustomerReceptionist({
               className="btn sun sm block"
               title={!consentGiven ? 'Check the recording consent box above first' : 'Connect to LiveKit Agents + Gemini Live voice room'}
             >
-              {livekitConnecting ? 'Connecting LiveKit…' : 'Start LiveKit + Gemini Live'}
+              {livekitConnecting ? 'Connecting LiveKit…' : livekitConnected ? 'Disconnect LiveKit Voice' : 'Start LiveKit + Gemini Live'}
             </button>
+
+            <audio ref={livekitAudioRef} autoPlay playsInline className="hidden" />
 
             <button
               type="button"
@@ -696,7 +746,9 @@ export default function CustomerReceptionist({
               {livekitRoom.error ? (
                 <p className="mt-1" style={{ color: 'var(--bad)' }}>{livekitRoom.error}</p>
               ) : (
-                <p className="mt-1 muted">Gemini Live + LiveKit Agents ready ({livekitRoom.livekit_url})</p>
+                <p className="mt-1 muted">
+                  {livekitConnected ? 'Live WebRTC audio active' : 'Gemini Live + LiveKit Agents ready'} ({livekitRoom.livekit_url})
+                </p>
               )}
             </div>
           )}
