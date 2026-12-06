@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     vapi_web_origin: str = ""
     vapi_webhook_url: str = ""
     vapi_webhook_credential_id: str = ""
+    vapi_moderation_profanity: str = "idiot,stupid,moron,bewakoof,bevakoof,bakwaas,बेवकूफ"
+    vapi_abuse_strike_limit: int = Field(default=3, ge=2, le=10)
     deepgram_api_key: str = ""
     cartesia_api_key: str = ""
     cartesia_voice_id: str = "228ba45f-710c-4a62-8425-7a0090965239"

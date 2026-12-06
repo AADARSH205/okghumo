@@ -3,6 +3,7 @@ from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
+from pymongo.errors import PyMongoError
 
 from app.core.config import get_settings
 from app.core.security import verify_webhook_auth
@@ -52,7 +53,10 @@ async def create_livekit_token(body: VoiceSessionRequest):
 
 @router.post("/api/voice/vapi/session")
 async def create_vapi_voice_session(body: VapiVoiceSessionRequest, request: Request):
-    response = await vapi_service.start_call(body, request.headers.get("origin", ""))
+    try:
+        response = await vapi_service.start_call(body, request.headers.get("origin", ""))
+    except PyMongoError:
+        raise HTTPException(503, "Voice calling is temporarily unavailable. Please try again later.") from None
     return JSONResponse(response, headers={"Cache-Control": "no-store"})
 
 
@@ -63,7 +67,10 @@ async def get_voice_session(
     x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
 ):
     response.headers["Cache-Control"] = "no-store"
-    return await vapi_service.call_details(session_id, x_session_token)
+    try:
+        return await vapi_service.call_details(session_id, x_session_token)
+    except PyMongoError:
+        raise HTTPException(503, "The saved transcript is temporarily unavailable.") from None
 
 
 @router.post("/api/voice/stt")
@@ -174,4 +181,7 @@ async def vapi_webhook(request: Request):
         raise HTTPException(422, "Invalid Vapi JSON.") from exc
     if not isinstance(envelope, dict) or not isinstance(envelope.get("message"), dict):
         raise HTTPException(422, "Vapi webhook message required.")
-    return await vapi_service.handle_event(envelope["message"])
+    try:
+        return await vapi_service.handle_event(envelope["message"])
+    except PyMongoError:
+        raise HTTPException(503, "Voice callback storage is temporarily unavailable.") from None

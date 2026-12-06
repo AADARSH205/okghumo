@@ -847,9 +847,10 @@ export const api = {
       public_token: string;
       variables: Record<string, string>;
     }>('/api/voice/vapi/session', { method: 'POST', body: JSON.stringify(body), signal }),
-  voiceCall: (sessionId: string, token: string) =>
-    req<{ status: string; transcript?: string }>(`/api/voice/vapi/session/${encodeURIComponent(sessionId)}`, {
+  voiceCall: (sessionId: string, token: string, signal?: AbortSignal) =>
+    req<{ status: string; transcript?: string; vapi_call_id?: string }>(`/api/voice/vapi/session/${encodeURIComponent(sessionId)}`, {
       headers: { 'X-Session-Token': token },
+      signal,
     }),
   createConversation: (
     body: { phone: string; name: string; channel?: string },

@@ -724,6 +724,7 @@ class ConversationOrchestrator:
         channel: str = "chat",
         request_key: Optional[str] = None,
         lang_override: Optional[str] = None,
+        authorized_voice_action: Optional[str] = None,
     ) -> Dict[str, Any]:
         t_start = time.perf_counter()
         if request_key:
@@ -796,6 +797,7 @@ class ConversationOrchestrator:
             default_activity_id=activity_id,
             default_party_size=party_size,
             default_destination=destination,
+            authorized_voice_action=authorized_voice_action,
         )
 
         # 3. Pre-flight deterministic security & off-topic guardrails
@@ -1041,6 +1043,10 @@ class ConversationOrchestrator:
                     reply_text = f"सेफ्टी स्क्रीनिंग पास हो गई है ({safety_note})। {reply_text}"
                 else:
                     reply_text = f"Safety screening passed ({safety_note}). {reply_text}"
+
+        if executor.action_result.get("voice_action_denied"):
+            if not (executor.action_result.get("hold") or executor.action_result.get("booking")):
+                reply_text = executor.action_result["voice_action_denied"]
 
         # 5b. Extract & record structured customer promises (never duplicates)
         from app.services.promise_rule_service import promise_rule_service

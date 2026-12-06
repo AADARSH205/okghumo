@@ -57,10 +57,12 @@ export default function VapiVoiceControls({ caller }: { caller: { name: string; 
   const [level, setLevel] = useState(0);
   const [captions, setCaptions] = useState<Array<{ role: string; text: string }>>([]);
   const [session, setSession] = useState<Session>();
+  const [callId, setCallId] = useState('');
   const [transcript, setTranscript] = useState('');
   const [transcriptStatus, setTranscriptStatus] = useState('');
   const [error, setError] = useState('');
   const active = useRef<Attempt | null>(null);
+  const transcriptRequest = useRef<AbortController | null>(null);
   const configured = readiness?.vapi_configured === true;
   const busy = state !== 'idle' && state !== 'ended';
   const connected = busy && state !== 'connecting';
@@ -106,6 +108,7 @@ export default function VapiVoiceControls({ caller }: { caller: { name: string; 
       mounted = false;
       unsubscribe();
       window.removeEventListener('pagehide', onPageHide);
+      transcriptRequest.current?.abort();
       release();
     };
   }, [finish, release]);
@@ -120,9 +123,11 @@ export default function VapiVoiceControls({ caller }: { caller: { name: string; 
 
     const attempt: Attempt = { abort: new AbortController() };
     active.current = attempt;
+    transcriptRequest.current?.abort();
     const current = () => active.current === attempt;
     setState('connecting');
     setSession(undefined);
+    setCallId('');
     setCaptions([]);
     setTranscript('');
     setTranscriptStatus('');
@@ -218,6 +223,7 @@ export default function VapiVoiceControls({ caller }: { caller: { name: string; 
         await sdk.stop();
         return;
       }
+      if (started?.id) setCallId(started.id);
       if (!started) finish(callError(null));
     } catch (err) {
       if (current()) finish(callError(err));
@@ -233,14 +239,19 @@ export default function VapiVoiceControls({ caller }: { caller: { name: string; 
 
   const loadTranscript = async () => {
     if (!session) return;
+    transcriptRequest.current?.abort();
+    const request = new AbortController();
+    transcriptRequest.current = request;
     setTranscriptStatus('Loading transcript…');
     try {
-      const call = await api.voiceCall(session.id, session.token);
+      const call = await api.voiceCall(session.id, session.token, request.signal);
+      if (request.signal.aborted) return;
+      if (call.vapi_call_id) setCallId(call.vapi_call_id);
       setTranscript(call.transcript || '');
       const terminal = ['FAILED', 'ENDED', 'EXPIRED'].includes(call.status);
       setTranscriptStatus(call.transcript ? '' : terminal ? 'No saved transcript yet. You can try again shortly.' : 'Vapi is still finalizing this call. Try again shortly.');
     } catch {
-      setTranscriptStatus('Could not load the transcript. Try again shortly.');
+      if (!request.signal.aborted) setTranscriptStatus('Could not load the transcript. Try again shortly.');
     }
   };
 
@@ -309,6 +320,7 @@ export default function VapiVoiceControls({ caller }: { caller: { name: string; 
       {state === 'ended' && session && (
         <button type="button" className="chip text-xs" onClick={() => void loadTranscript()}>Load saved transcript</button>
       )}
+      {state === 'ended' && callId && <p className="text-xs muted break-all">Vapi call ID {callId}</p>}
       {transcriptStatus && <p className="text-xs muted" role="status">{transcriptStatus}</p>}
       {transcript && <p className="max-h-32 overflow-auto whitespace-pre-wrap text-xs" aria-label="Saved voice transcript">{transcript}</p>}
     </section>

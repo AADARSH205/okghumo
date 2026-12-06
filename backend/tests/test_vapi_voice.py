@@ -1,19 +1,24 @@
+import asyncio
 import hmac
 import json
 import time
 from datetime import datetime, timezone
+from unittest.mock import AsyncMock
 
 import jwt
 import pytest
 from httpx import ASGITransport, AsyncClient
+from pymongo.errors import ServerSelectionTimeoutError
 
 from app.core.config import get_settings
 from app.db.mongo import get_db, mongo
 from app.main import app
 from app.models.schemas import ModifyHoldRequest, ValidateAndHoldRequest
+from app.services import vapi_service
 from app.services.hold_service import hold_service
 from app.services.seed_service import reset_and_seed_demo_data
 from configure_vapi import assistant_config
+from vapi_qa import disconnected_target, simulation_body
 
 ORIGIN = "http://localhost:5173"
 HOOK = "/api/webhooks/vapi/browser"
@@ -36,7 +41,55 @@ def test_saved_assistant_configuration():
     assert cfg["firstMessageInterruptionsEnabled"] is True
     assert "user-interrupted" in cfg["clientMessages"]
     assert "fallbackPlan" not in cfg["voice"]
-    assert {"end-of-call-report", "status-update", "tool-calls"} == set(cfg["serverMessages"])
+    assert {"end-of-call-report", "status-update", "tool-calls", "transcript"} == set(cfg["serverMessages"])
+
+
+def test_hosted_qa_has_no_live_callbacks_or_unmocked_tools():
+    assert not disconnected_target()["assistant"]["model"]["tools"]
+    body = simulation_body("synthetic-personality", "voice", 2)
+    assistant = body["target"]["assistant"]
+    assert not assistant["serverMessages"]
+    assert "server" not in assistant
+    tool = assistant["model"]["tools"][0]
+    assert "server" not in tool
+    assert all(sim["scenario"]["toolMocks"][0]["toolName"] == tool["function"]["name"]
+               and sim["scenario"]["toolMocks"][0]["enabled"] for sim in body["simulations"])
+
+
+@pytest.mark.asyncio
+async def test_storage_failure_returns_retryable_status(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "vapi_webhook_secret", "unique-vapi-hmac-secret-for-tests")
+    for function in ("start_call", "call_details", "handle_event"):
+        monkeypatch.setattr(vapi_service, function, AsyncMock(side_effect=ServerSelectionTimeoutError("private host")))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        requests = (
+            await client.post("/api/voice/vapi/session", json={"name": "QA guest", "consent_given": True}),
+            await client.get("/api/voice/vapi/session/qa-session"),
+            await client.post(HOOK, **signed({"type": "end-of-call-report"}, settings.vapi_webhook_secret)),
+        )
+        for response in requests:
+            assert response.status_code == 503
+            assert "private host" not in response.text
+
+
+@pytest.mark.asyncio
+async def test_parallel_voice_launches_obey_admission_budget(monkeypatch):
+    async def simulated_launch(*_):
+        await asyncio.sleep(0)
+        return {"session_id": "synthetic-launch"}
+
+    launch = AsyncMock(side_effect=simulated_launch)
+    monkeypatch.setattr(vapi_service, "start_call", launch)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        requests = await asyncio.gather(*(
+            client.post("/api/voice/vapi/session", json={"name": "QA guest", "consent_given": True},
+                        headers={"X-Forwarded-For": "198.51.100.249"})
+            for _ in range(24)
+        ))
+    assert launch.await_count == 6
+    assert sum(response.status_code == 200 for response in requests) == 6
+    assert sum(response.status_code == 429 for response in requests) == 18
 
 
 @pytest.mark.asyncio
@@ -106,6 +159,9 @@ async def test_vapi_consent_scoped_launch_booking_and_signed_call_report(monkeyp
             tool_call = {
                 "type": "tool-calls",
                 "call": {"id": call["id"]},
+                "artifact": {"messages": [
+                    {"role": "user", "message": "4 logon ke liye Saturday 10:30 AM rafting hold kar do"}
+                ]},
                 "toolCallList": [{
                     "id": "vapi-tool-booking",
                     "function": {
@@ -121,6 +177,19 @@ async def test_vapi_consent_scoped_launch_booking_and_signed_call_report(monkeyp
             assert "result" in result.json()["results"][0], result.text
             hold = await get_db().holds.find_one({"lead_id": launch["lead_id"]})
             assert hold
+            negated = "Do not cancel my hold"
+            denied = {
+                **tool_call,
+                "artifact": {"messages": [{"role": "user", "message": negated}]},
+                "toolCallList": [{
+                    "id": "denied-cancel",
+                    "function": {"name": "ask_okghumo", "arguments": {"utterance": negated}},
+                }],
+            }
+            blocked = await client.post(HOOK, **signed(denied, settings.vapi_webhook_secret))
+            assert "did not change" in blocked.json()["results"][0]["result"]
+            after_denial = await get_db().holds.find_one({"hold_id": hold["hold_id"]})
+            assert after_denial["status"] == hold["status"]
             assert (await hold_service.cancel_hold(hold["hold_id"], lead_id="OTHER_GUEST"))["cancelled"] is False
             resize = await hold_service.modify_hold(ModifyHoldRequest(
                 call_id="other-guest-session", request_key="resize", hold_id=hold["hold_id"], new_party_size=5,
@@ -133,6 +202,11 @@ async def test_vapi_consent_scoped_launch_booking_and_signed_call_report(monkeyp
             assert wrong_activity["status"] == "SLOT_ACTIVITY_MISMATCH"
             duplicate = await client.post(HOOK, **tool_request)
             assert duplicate.json() == result.json()
+            repeated = {**tool_call, "toolCallList": [
+                {**tool_call["toolCallList"][0], "id": "second-tool-id-same-utterance"}
+            ]}
+            resisted = await client.post(HOOK, **signed(repeated, settings.vapi_webhook_secret))
+            assert "already requested" in resisted.json()["results"][0]["error"]
             assert await get_db().holds.count_documents({"lead_id": launch["lead_id"]}) == 1
 
             report = {
