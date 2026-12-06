@@ -229,11 +229,16 @@ okghumo/
 - [ARCHITECTURE.md](./ARCHITECTURE.md) — Services, data flow, hold lifecycle, and runtime modes
 - [DEPLOYMENT.md](./DEPLOYMENT.md) — Production deployment on MongoDB Atlas, Railway, and Vercel
 - [PRIVACY_AND_AUTH_REVIEW.md](./PRIVACY_AND_AUTH_REVIEW.md) — Security controls, DNC, voice consent, and secret hygiene
+- [DATA_PROVENANCE.md](./DATA_PROVENANCE.md) — Hackathon synthetic dataset architecture & market research transparency
 - [DEMO_SCRIPT.md](./DEMO_SCRIPT.md) & [SUBMISSION_HANDOFF.md](./SUBMISSION_HANDOFF.md) — Demo walkthrough & submission handoff
 
 ---
 
-## Security & Ground Rules
+## Security, Data Provenance & Hackathon Compliance
+
+- **Synthetic operational data (`SYNTHETIC_DEMO`):** All seeded operator catalogs, slot counts, bookings, leads, check-in records, and expenses in demo mode are 100% synthetic with `data_source`, `data_classification`, `is_synthetic`, `generated_at`, and `dataset_version` metadata and zero real customer PII.
+- **Research transparency (`REAL_WORLD_RESEARCH`):** Problem discovery and Single Window compliance insights are documented separately from synthetic operational fixtures (see [DATA_PROVENANCE.md](./DATA_PROVENANCE.md) and [OPERATOR_INTERVIEW_GUIDE.md](./OPERATOR_INTERVIEW_GUIDE.md)).
+- **Demo DB isolation:** Production mode (`APP_ENV=production` / `APP_MODE=LIVE`) skips auto-seeding and blocks `/api/demo/reset` and `/api/demo/weather` with HTTP `403`.
 
 - **No frontend secrets:** All LLM, database, webhook, and LiveKit API secrets remain strictly server-side (`backend/.env` is gitignored).
 - **Consent-gated voice:** `POST /api/voice/livekit/token` and `POST /api/voice/session` enforce explicit recording consent (`HTTP 403` if declined).
