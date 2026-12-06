@@ -741,4 +741,37 @@ describe('VoiceReceptionist comprehensive voice & UX overhaul', () => {
     });
     expect(livekitMockState.disconnect).toHaveBeenCalled();
   });
+
+  it('supports switching voice language between Auto, Hinglish, English, and Hindi', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      const ready = defaultReadinessMock(url);
+      if (ready) return ready;
+      return makeJsonResponse({});
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<CustomerReceptionist />);
+    await act(async () => {});
+
+    const group = screen.getByRole('group', { name: /Voice language selection/i });
+    expect(group).toBeInTheDocument();
+
+    const hindiBtn = screen.getByRole('button', { name: 'Hindi' });
+    const autoBtn = screen.getByRole('button', { name: 'Auto' });
+    const englishBtn = screen.getByRole('button', { name: 'English' });
+    const hinglishBtn = screen.getByRole('button', { name: 'Hinglish' });
+
+    expect(hinglishBtn).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(hindiBtn);
+    expect(hindiBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(hinglishBtn).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(autoBtn);
+    expect(autoBtn).toHaveAttribute('aria-pressed', 'true');
+
+    fireEvent.click(englishBtn);
+    expect(englishBtn).toHaveAttribute('aria-pressed', 'true');
+  });
 });

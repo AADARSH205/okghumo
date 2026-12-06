@@ -55,9 +55,10 @@ async def test_voice_readiness_new_fields():
                 "supported_audio_mime_types",
             ):
                 assert field in data, f"Missing readiness field: {field}"
-            assert data["stt_available"] is True
+            assert data["stt_available"] is False
             assert data["tts_available"] is False
-            assert data["stt_provider"] == "gemini"
+            assert data["stt_provider"] == "none"
+            assert data["gemini_live_configured"] is False
             assert data["tts_provider"] == "browser_speech_synthesis"
             assert data["max_audio_bytes"] == 10 * 1024 * 1024
             assert isinstance(data["supported_audio_mime_types"], list)
@@ -204,26 +205,19 @@ async def test_voice_stt_validation_mocked_providers_and_session_auth():
                 assert body_silent["empty_speech"] is True
                 assert body_silent["transcript"] == ""
 
-            # 9. Mocked Gemini STT fallback when Deepgram & Groq are unset
+            # 9. Zero-Gemini enforcement: even when gemini_api_key is set, Gemini STT stays blocked
             settings.deepgram_api_key = ""
             settings.groq_api_key = ""
             settings.gemini_api_key = "gem-mock-key"
 
-            mock_gem_resp = MagicMock()
-            mock_gem_resp.text = "Mera weight 38 kg hai, kya main bungee kar sakta hoon?"
-            mock_genai_client = MagicMock()
-            mock_genai_client.models.generate_content = MagicMock(return_value=mock_gem_resp)
-
-            with patch("app.services.voice_service.genai.Client", return_value=mock_genai_client):
+            with patch("google.genai.Client", side_effect=AssertionError("GEMINI API CALL FORBIDDEN")):
                 r_gem = await client.post(
                     "/api/voice/stt",
                     data={"lang": "hinglish"},
                     files={"audio": ("voice.wav", _valid_wav_bytes(512), "audio/wav")},
                     headers={"X-Forwarded-For": "198.51.100.10"},
                 )
-                assert r_gem.status_code == 200
-                assert r_gem.json()["provider"] == "gemini"
-                assert "38 kg" in r_gem.json()["transcript"]
+                assert r_gem.status_code == 503
 
             # 10. Upstream timeout -> 503
             settings.deepgram_api_key = "dg-mock-key"
