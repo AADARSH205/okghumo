@@ -1357,7 +1357,7 @@ export default function CustomerReceptionist({
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-[0.1em] muted flex items-center gap-1.5">
               <Mic className="w-3.5 h-3.5 text-[var(--sun)]" aria-hidden="true" />
-              2. Voice Assistant (Multilingual Live)
+              2. Voice Assistant (LiveKit + Gemini Live)
             </span>
             <span className={`pill ${voiceMode === 'LIVE' ? 'ok' : 'low'}`}>{voiceMode}</span>
           </div>
