@@ -113,6 +113,7 @@ class ClaimService:
             .to_list(length=50)
         )
         results = []
+        seen_keys = set()
         for d in docs:
             status_val, reason = self._evaluate_against_snapshot(
                 claim_text=d["claim_text"],
@@ -121,6 +122,14 @@ class ClaimService:
                 claimed_seats=d.get("claimed_seats"),
                 evidence_snapshot=d.get("evidence_snapshot", {}),
             )
+            dedup_key = (
+                str(d.get("claim_category") or ""),
+                str(d.get("evidence_ref") or ""),
+                status_val.value,
+            )
+            if d.get("evidence_ref") and dedup_key in seen_keys:
+                continue
+            seen_keys.add(dedup_key)
             d["verification_status"] = status_val.value
             d["verification_reason"] = reason
             if isinstance(d.get("claim_timestamp"), datetime):

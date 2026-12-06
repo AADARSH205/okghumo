@@ -1883,54 +1883,91 @@ export default function CommandCenter() {
         </div>
       )}
 
-      {activeTab === 'claims' && state && (
+      {activeTab === 'claims' && state && (() => {
+        const slotLabelMap = new Map(state.slots.map((s) => [s.slot_id, s.label]));
+        const formatClaimText = (raw: string) =>
+          raw.replace(/\bSLOT_[A-Z0-9_]+\b/g, (id) => slotLabelMap.get(id) || id);
+
+        const seenClaims = new Set<string>();
+        const dedupedClaims = state.claim_evidence.filter((c) => {
+          const key = `${c.claim_category}:${c.evidence_ref}:${c.verification_status}`;
+          if (c.evidence_ref && seenClaims.has(key)) return false;
+          seenClaims.add(key);
+          return true;
+        });
+
+        const flaggedCount = dedupedClaims.filter((c) => c.verification_status !== 'VERIFIED').length;
+        const verifiedCount = dedupedClaims.filter((c) => c.verification_status === 'VERIFIED').length;
+
+        return (
         <div className="panel space-y-4">
-          <h3 className="text-[22px] font-semibold flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-[var(--sun)]" aria-hidden="true" />
-            AI Fact Check — Every Price &amp; Seat Verified
-          </h3>
-          <div className="space-y-3">
-            {state.claim_evidence.map((c) => (
-              <div
-                key={c.claim_id}
-                className="p-4 rounded-2xl border border-[var(--line)] text-sm space-y-1.5"
-                style={{ background: 'var(--paper)' }}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold">
-                    {c.claim_id} ({c.claim_category})
-                  </span>
-                  <span
-                    className={
-                      c.verification_status === 'VERIFIED'
-                        ? 'pill ok'
-                        : c.verification_status === 'UNSUPPORTED'
-                        ? 'pill'
-                        : 'pill low'
-                    }
-                    style={
-                      c.verification_status === 'UNSUPPORTED'
-                        ? { background: '#f8dcd5', color: 'var(--bad)' }
-                        : undefined
-                    }
-                  >
-                    {c.verification_status === 'VERIFIED' ? (
-                      <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                    ) : (
-                      <XCircle className="w-3 h-3" aria-hidden="true" />
-                    )}
-                    {c.verification_status}
-                  </span>
-                </div>
-                <p>"{c.claim_text}"</p>
-                <p className="text-xs muted">
-                  Evidence ({c.evidence_ref}): {c.verification_reason}
-                </p>
-              </div>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-[22px] font-semibold flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-[var(--sun)]" aria-hidden="true" />
+                AI Fact Check — Every Price &amp; Seat Verified
+              </h3>
+              <p className="text-xs muted">
+                Deduplicated by hold/booking reference so repeated checks do not clutter your audit log.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs">
+              <span className="pill ok">{verifiedCount} Verified</span>
+              {flaggedCount > 0 && (
+                <span className="pill" style={{ background: '#f8dcd5', color: 'var(--bad)' }}>
+                  {flaggedCount} Flagged
+                </span>
+              )}
+            </div>
           </div>
+
+          {dedupedClaims.length === 0 ? (
+            <div className="note text-sm muted">No AI claim records recorded yet.</div>
+          ) : (
+            <div className="space-y-3">
+              {dedupedClaims.map((c) => (
+                <div
+                  key={c.claim_id}
+                  className="p-4 rounded-2xl border border-[var(--line)] text-sm space-y-1.5"
+                  style={{ background: 'var(--paper)' }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">
+                      {c.claim_id} ({c.claim_category})
+                    </span>
+                    <span
+                      className={
+                        c.verification_status === 'VERIFIED'
+                          ? 'pill ok'
+                          : c.verification_status === 'UNSUPPORTED'
+                          ? 'pill'
+                          : 'pill low'
+                      }
+                      style={
+                        c.verification_status === 'UNSUPPORTED'
+                          ? { background: '#f8dcd5', color: 'var(--bad)' }
+                          : undefined
+                      }
+                    >
+                      {c.verification_status === 'VERIFIED' ? (
+                        <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                      ) : (
+                        <XCircle className="w-3 h-3" aria-hidden="true" />
+                      )}
+                      {c.verification_status}
+                    </span>
+                  </div>
+                  <p>"{formatClaimText(c.claim_text)}"</p>
+                  <p className="text-xs muted">
+                    Evidence ({c.evidence_ref}): {c.verification_reason}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-      )}
+        );
+      })()}
 
       {activeTab === 'rescue' && (
         <div className="panel space-y-4" data-testid="batch-rescue-ledger">
