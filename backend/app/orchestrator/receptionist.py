@@ -888,7 +888,7 @@ class ConversationOrchestrator:
                     reply_text = format_safety_reply(safety, detected_lang, customer_name)
 
         # 4. Primary: Live Gemini Tool-Calling Agent Loop
-        if reply_text is None and settings.gemini_api_key.strip():
+        if reply_text is None and settings.gemini_api_key.strip() and not settings.disable_gemini:
             reply_text = await run_agentic_turn(
                 user_text=text,
                 lang=detected_lang,

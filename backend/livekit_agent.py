@@ -25,7 +25,8 @@ OKGHUMO_API_URL = os.getenv("OKGHUMO_API_URL", "http://127.0.0.1:8000").rstrip("
 OKGHUMO_WEBHOOK_SECRET = os.getenv("VOICE_WEBHOOK_SECRET", "okghumo-dev-voice-webhook-secret-2026")
 OKGHUMO_INTERNAL_API_KEY = os.getenv("INTERNAL_API_KEY", "okghumo-dev-internal-tool-key-2026")
 CARTESIA_VOICE_ID = os.getenv("CARTESIA_VOICE_ID", "228ba45f-710c-4a62-8425-7a0090965239")
-USE_GEMINI_LIVE = os.getenv("USE_GEMINI_LIVE", "1") == "1"
+DISABLE_GEMINI = os.getenv("OKGHUMO_DISABLE_GEMINI", "0").strip().lower() in ("1", "true", "yes")
+USE_GEMINI_LIVE = (not DISABLE_GEMINI) and os.getenv("USE_GEMINI_LIVE", "1") == "1"
 GEMINI_LIVE_MODEL = (
     os.getenv("GEMINI_LIVE_MODEL")
     or os.getenv("GEMINI_MODEL", "gemini-2.5-flash-native-audio-preview-12-2025")
@@ -37,7 +38,9 @@ def validate_worker_env() -> None:
     for var in ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET"):
         if not os.getenv(var, "").strip():
             missing.append(var)
-    if USE_GEMINI_LIVE:
+    disable_gemini = os.getenv("OKGHUMO_DISABLE_GEMINI", "0").strip().lower() in ("1", "true", "yes")
+    use_gemini = (not disable_gemini) and os.getenv("USE_GEMINI_LIVE", "1") == "1"
+    if use_gemini:
         if not (os.getenv("GEMINI_API_KEY", "").strip() or os.getenv("GOOGLE_API_KEY", "").strip()):
             missing.append("GEMINI_API_KEY")
     else:
@@ -298,7 +301,7 @@ def _run_worker() -> None:
             context: RunContext,
             utterance: str,
         ) -> str:
-            """Log a caller turn or escalate complex requests to the Saturday Command Center."""
+            """Log a caller turn or escalate complex requests to the Owner Console."""
             self._seq += 1
             return await forward_turn_to_okghumo(
                 call_id=self._call_id,

@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     tool_timeout_seconds: float = 3.0
 
     gemini_api_key: str = ""
+    disable_gemini: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("OKGHUMO_DISABLE_GEMINI", "DISABLE_GEMINI"),
+    )
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_live_model: str = "gemini-2.5-flash-native-audio-preview-12-2025"
     groq_api_key: str = ""

@@ -60,7 +60,7 @@ class VoiceService:
         deepgram_ok = bool(settings.deepgram_api_key.strip())
         cartesia_ok = bool(settings.cartesia_api_key.strip())
         groq_ok = bool(settings.groq_api_key.strip())
-        gemini_ok = bool(settings.gemini_api_key.strip())
+        gemini_ok = bool(settings.gemini_api_key.strip()) and not settings.disable_gemini
 
         if deepgram_ok:
             stt_provider = "deepgram"
@@ -161,7 +161,7 @@ class VoiceService:
         timeout_s = float(settings.stt_timeout_seconds)
         deepgram_key = settings.deepgram_api_key.strip()
         groq_key = settings.groq_api_key.strip()
-        gemini_key = settings.gemini_api_key.strip()
+        gemini_key = "" if settings.disable_gemini else settings.gemini_api_key.strip()
 
         if not (deepgram_key or groq_key or gemini_key):
             raise HTTPException(
@@ -208,8 +208,11 @@ class VoiceService:
             except Exception as exc:
                 _logger.warning("Groq STT failed: %s", type(exc).__name__)
 
-        if provider_used is None and gemini_key:
+        if provider_used is None and gemini_key and not settings.disable_gemini:
             try:
+                from google import genai
+                from google.genai import types
+
                 gemini_mime = "audio/webm" if base_mime == "video/webm" else base_mime
                 client = genai.Client(api_key=gemini_key, http_options=types.HttpOptions(api_version="v1beta"))
                 prompt = (

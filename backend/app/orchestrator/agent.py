@@ -731,7 +731,7 @@ async def run_agentic_turn(
 ) -> Optional[str]:
     global _GEMINI_COOLDOWN_UNTIL
     settings = get_settings()
-    api_key = settings.gemini_api_key.strip()
+    api_key = "" if settings.disable_gemini else settings.gemini_api_key.strip()
     if not api_key and not settings.groq_api_key.strip():
         return None
 
