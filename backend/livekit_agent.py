@@ -78,7 +78,7 @@ async def forward_turn_to_okghumo(
             data.get("result", {})
             .get("orchestrator", {})
             .get("reply")
-            or "Namaste! Main OkGhumo AI Concierge hoon. Aaj kis adventure ke liye help karoon?"
+            or "Namaste! Main Oki hoon, OkGhumo par aapka AI travel companion. Aaj kis adventure ke liye help karoon?"
         )
 
 
@@ -87,7 +87,7 @@ def _run_worker() -> None:
     from livekit.plugins import cartesia, deepgram, google, silero
 
     VOICE_SYSTEM_PROMPT = (
-        "You are OkGhumo's 24x7 live phone receptionist for Ganga Rapids Adventure Co. in Rishikesh. "
+        "You are Oki, OkGhumo's 24x7 live phone travel companion for Ganga Rapids Adventure Co. in Rishikesh. "
         "Speak like a warm, helpful Indian human receptionist on a phone call — short, clear, natural sentences with zero markdown or bullet lists. "
         "Match the caller's language naturally: reply in conversational Hindi if they speak Hindi, fluent Indian English if they speak English, "
         "or natural Hinglish code-switching if they mix Hindi and English. Never force translation or sound overly formal. "
@@ -260,9 +260,9 @@ def _run_worker() -> None:
             agent=OkGhumoVoiceAgent(call_id=call_id, caller_phone=caller_phone),
         )
         greeting = (
-            "Hello! Welcome to OkGhumo Adventure Desk. Ask me about Rishikesh rafting, bungee, live slots, or 15-minute holds."
+            "Hey! I'm Oki, your personal travel companion at OkGhumo. Ask me about Rishikesh rafting, bungee, live slots, or 15-minute holds."
             if caller_lang == "english"
-            else "Namaste! OkGhumo AI Receptionist mein aapka swagat hai. Aap Hindi, English, ya Hinglish mein rafting, bungee, slots ya seat hold ke baare mein pooch sakte hain."
+            else "Namaste! Main Oki hoon, OkGhumo par aapka personal travel companion. Aap Hindi, English, ya Hinglish mein rafting, bungee, slots ya seat hold ke baare mein pooch sakte hain."
         )
         await session.say(greeting, allow_interruptions=True)
 

@@ -34,7 +34,8 @@ export type ExtendedCommandTab =
   | 'live_chat'
   | 'gaps'
   | 'claims'
-  | 'calculator';
+  | 'calculator'
+  | 'analytics';
 
 function fmtTime(iso?: string): string {
   if (!iso) return 'Just now';

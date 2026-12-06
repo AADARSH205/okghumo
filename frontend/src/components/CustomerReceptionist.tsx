@@ -849,7 +849,9 @@ export default function CustomerReceptionist({
           <div>
             <h2 className="!mb-0.5 text-[24px]">OkGhumo AI Receptionist</h2>
             <p className="text-xs muted">
-              {sessionId ? `Active Session: ${sessionId}` : 'Select a caller or type a message to begin'}
+              {sessionId
+                ? `Oki · Your AI Travel Companion · Active Session: ${sessionId}`
+                : 'Meet Oki — Your AI Travel Companion · Select a caller or type a message to begin'}
             </p>
           </div>
 

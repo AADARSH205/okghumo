@@ -39,6 +39,7 @@ import {
   UniversalSlideOverDrawer,
   VoiceAndWhatsAppTab,
 } from './CommandCenterModules';
+import GrowthAnalyticsTab from './GrowthAnalyticsTab';
 import ImpactCalculator from './ImpactCalculator';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildWhatsAppUrl } from '../utils/whatsapp';
@@ -667,6 +668,7 @@ export default function CommandCenter() {
         {(
           [
             { id: 'overview', label: 'Overview' },
+            { id: 'analytics', label: 'Growth & Profit' },
             { id: 'bookings', label: `Bookings (${(state?.all_bookings || state?.bookings || []).length})` },
             { id: 'promises', label: `To-Do & Promises (${promiseBoard?.summary.pending_callbacks ?? 0})` },
             { id: 'operations', label: 'Trips & Live Seats' },
@@ -714,6 +716,19 @@ export default function CommandCenter() {
             setSelectedTrip(slot);
           }}
           onExportCsv={handleExportCsv}
+        />
+      )}
+
+      {activeTab === 'analytics' && state && token && (
+        <GrowthAnalyticsTab
+          token={token}
+          state={state}
+          onNavigateTab={(tab) => setActiveTab(tab)}
+          onInspectTrip={(slot) => {
+            setSelectedLead(null);
+            setSelectedTrip(slot);
+          }}
+          onError={(msg) => setErrorMsg(msg)}
         />
       )}
 
@@ -1446,7 +1461,7 @@ export default function CommandCenter() {
 
             {supportChats.length === 0 ? (
               <div className="empty text-sm">
-                No {showArchivedChats ? 'archived' : 'active'} widget chats yet. Open the AI Concierge bubble in the bottom corner to start one!
+                No {showArchivedChats ? 'archived' : 'active'} widget chats yet. Open the Oki chat bubble in the bottom corner to start one!
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -1546,7 +1561,7 @@ export default function CommandCenter() {
                           {isAdmin
                             ? 'You (Operator)'
                             : m.sender_type === 'assistant'
-                            ? 'AI Concierge'
+                            ? 'Oki (AI)'
                             : activeSupportChat.customer_name}
                         </span>
                         <div

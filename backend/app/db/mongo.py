@@ -199,6 +199,11 @@ class MongoManager:
             IndexModel([("room_name", ASCENDING)]),
             IndexModel([("operator_id", ASCENDING), ("phone", ASCENDING), ("created_at", DESCENDING)]),
         ])
+        await db.expenses.create_indexes([
+            IndexModel([("operator_id", ASCENDING), ("expense_id", ASCENDING)], unique=True),
+            IndexModel([("operator_id", ASCENDING), ("expense_date", DESCENDING)]),
+            IndexModel([("operator_id", ASCENDING), ("activity_id", ASCENDING)]),
+        ])
 
 
 mongo = MongoManager()

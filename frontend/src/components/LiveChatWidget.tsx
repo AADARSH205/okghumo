@@ -622,7 +622,7 @@ export default function LiveChatWidget({
                 </span>
                 <div>
                   <div className="font-semibold text-sm leading-tight flex items-center gap-1.5">
-                    {activeTab === 'whatsapp' ? 'OkGhumo WhatsApp Desk' : 'AI & Live Concierge'}
+                    {activeTab === 'whatsapp' ? 'OkGhumo WhatsApp Desk' : 'Meet Oki'}
                   </div>
                   <div className="text-[11px] opacity-80 flex items-center gap-1.5 mt-0.5">
                     <span
@@ -635,7 +635,7 @@ export default function LiveChatWidget({
                       ? `24×7 Hinglish & English · ${displayPhone}`
                       : onlineBackend
                       ? 'Live Socket · AI + Staff'
-                      : 'Instant AI · 9 Cities'}
+                      : 'Oki · Your AI Travel Companion'}
                   </div>
                 </div>
               </div>
@@ -941,7 +941,7 @@ export default function LiveChatWidget({
         <span className="chat-widget-fab-icon">
           {isOpen ? <X className="w-5 h-5" /> : <MessageSquare className="w-5 h-5" />}
         </span>
-        <span className="wa-fab-label">AI Concierge</span>
+        <span className="wa-fab-label">Oki</span>
         {unreadCount > 0 && !isOpen ? (
           <span className="chat-unread-badge" data-testid="live-chat-unread">
             {unreadCount > 9 ? '9+' : unreadCount}

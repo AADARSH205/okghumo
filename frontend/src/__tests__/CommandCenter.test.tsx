@@ -191,6 +191,159 @@ describe('Saturday Command Center', () => {
     expect(screen.getByText(/Saved FAQ Answers \(1\)/i)).toBeInTheDocument();
   });
 
+  it('renders Growth & Profit analytics tab with scorecard, insights, and expense ledger', async () => {
+    sessionStorage.setItem('okghumo_owner_token', 'test-jwt-token');
+    vi.spyOn(api, 'dashboardState').mockResolvedValue(mockDashboardState as never);
+    vi.spyOn(api, 'adminListChats').mockResolvedValue({ chats: [] } as never);
+    vi.spyOn(api, 'getPromiseBoard').mockResolvedValue({
+      summary: {
+        promises_created: 0,
+        pending_callbacks: 0,
+        active_group_size_holds: 0,
+        unresolved_safety_questions: 0,
+        safety_alarms_count: 0,
+        estimated_revenue_at_risk_inr: 0,
+      },
+      pending_callbacks: [],
+      group_size_holds: [],
+      safety_alarms: [],
+      promises: [],
+      verified_rules: [],
+      revenue: {
+        pending_deposits_inr: 0,
+        cancelled_revenue_at_risk_inr: 0,
+        active_hold_revenue_inr: 0,
+        recovered_revenue_inr: 0,
+        confirmed_collected_inr: 6000,
+        estimated_revenue_at_risk_inr: 0,
+      },
+    } as never);
+    vi.spyOn(api, 'getRescueLedger').mockResolvedValue({
+      metrics: {
+        cancelled_slot_id: 'SLOT_RAFT_1500',
+        total_affected_bookings: 0,
+        total_affected_guests: 0,
+        whatsapp_sent_count: 0,
+        rebooked_count: 0,
+        callback_requested_count: 0,
+        pending_cases_count: 0,
+        recovered_revenue_inr: 0,
+        remaining_revenue_at_risk_inr: 0,
+      },
+      cases: [],
+    } as never);
+    vi.spyOn(api, 'getRiverRoster').mockResolvedValue({ participants: [] } as never);
+    vi.spyOn(api, 'analyticsSummary').mockResolvedValue({
+      timezone: 'Asia/Kolkata',
+      period: { preset: '7d', start_date: '2026-11-30', end_date: '2026-12-06', granularity: 'daily' },
+      last_updated: new Date().toISOString(),
+      revenue_summary: {
+        confirmed_booking_value_inr: 6000,
+        previous_period_value_inr: 4000,
+        change_pct: 50,
+        bookings_count: 1,
+        avg_booking_value_inr: 6000,
+        recorded_direct_costs_inr: 0,
+        cost_coverage_pct: 0,
+      },
+      revenue_trend: [
+        {
+          period: '2026-12-06',
+          confirmed_booking_value_inr: 6000,
+          bookings_count: 1,
+          passengers: 6,
+          booking_ids: ['BK_1630_BASE'],
+        },
+      ],
+      activity_performance: [
+        {
+          activity_id: 'ACT_RAFTING_16KM',
+          activity_name: '16km Rafting',
+          confirmed_booking_value_inr: 6000,
+          bookings_count: 1,
+          passengers: 6,
+          avg_booking_value_inr: 6000,
+          direct_costs_inr: null,
+          contribution_profit_inr: null,
+          contribution_margin_pct: null,
+          has_cost_data: false,
+          cost_records_count: 0,
+        },
+      ],
+      trip_occupancy: [
+        {
+          slot_id: 'SLOT_RAFT_1630',
+          label: 'Sat 04:30 PM — 16km Rafting',
+          activity_id: 'ACT_RAFTING_16KM',
+          capacity: 12,
+          confirmed_seats: 6,
+          held_seats: 0,
+          available_seats: 6,
+          occupancy_pct: 50,
+          status: 'OPEN',
+          demand_band: 'moderate',
+        },
+      ],
+      conversion_funnel: [
+        { stage: 'Enquiries', count: 10, conversion_from_prev_pct: 100 },
+        { stage: 'Seat Holds', count: 4, conversion_from_prev_pct: 40 },
+        { stage: 'Confirmed Bookings', count: 1, conversion_from_prev_pct: 25 },
+        { stage: 'Check-ins', count: 1, conversion_from_prev_pct: 100 },
+      ],
+      channel_performance: [
+        {
+          channel: 'whatsapp',
+          enquiries_count: 6,
+          bookings_count: 1,
+          confirmed_booking_value_inr: 6000,
+          avg_booking_value_inr: 6000,
+          conversion_rate_pct: 16.7,
+        },
+      ],
+      customer_retention: {
+        total_customers: 1,
+        new_customers: 1,
+        returning_customers: 0,
+        repeat_booking_rate_pct: 0,
+        avg_booking_value_inr: 6000,
+      },
+      rescue_recovery: {
+        cancelled_booking_value_inr: 0,
+        revenue_at_risk_inr: 0,
+        recovered_booking_value_inr: 0,
+        pending_rescue_cases: 0,
+        rebooked_count: 0,
+        failed_notifications_count: 0,
+      },
+      insights: [
+        {
+          id: 'insight-cost-incomplete',
+          category: 'Profitability Tracking',
+          detected: 'Cost data incomplete (0.0% of active activities have recorded costs).',
+          evidence: 'Confirmed booking value is ₹6,000, with 0 expense record(s) logged.',
+          why_it_matters: 'Contribution profit cannot be verified without direct costs.',
+          action: 'Add direct costs in the Expense Ledger below.',
+          target_tab: 'analytics',
+        },
+      ],
+      scorecard: [
+        { label: 'Confirmed Booking Value', value: '₹6,000', target_tab: 'bookings' },
+      ],
+    } as never);
+    vi.spyOn(api, 'listExpenses').mockResolvedValue({
+      expenses: [],
+      categories: ['guide_instructor', 'equipment', 'transport'],
+    } as never);
+
+    render(<CommandCenter />);
+    const growthTab = await screen.findByRole('tab', { name: /Growth & Profit/i });
+    fireEvent.click(growthTab);
+
+    expect(await screen.findByText(/Where Should I Focus\?/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Cost data incomplete/i).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Cost & Expense Ledger/i)).toBeInTheDocument();
+  });
+
   it('logs out automatically when ApiError status is 401', async () => {
     sessionStorage.setItem('okghumo_owner_token', 'expired-jwt');
     vi.spyOn(api, 'dashboardState').mockRejectedValue(new ApiError('Invalid or expired owner token.', 401));

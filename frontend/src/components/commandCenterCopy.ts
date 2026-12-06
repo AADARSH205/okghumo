@@ -11,7 +11,8 @@ export const TAB_HELP: Record<
   | 'live_chat'
   | 'gaps'
   | 'claims'
-  | 'calculator',
+  | 'calculator'
+  | 'analytics',
   { title: string; whatItDoes: string }
 > = {
   overview: {
@@ -57,6 +58,10 @@ export const TAB_HELP: Record<
   calculator: {
     title: 'Savings Calculator',
     whatItDoes: 'Estimate how many missed Saturday bookings could be saved with 24×7 AI enquiry handling.',
+  },
+  analytics: {
+    title: 'Profit & Growth Analytics',
+    whatItDoes: 'Track booking revenue, activity profit margins, seat occupancy, channels, and record direct operating expenses.',
   },
 };
 

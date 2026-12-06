@@ -130,7 +130,7 @@ class SupportChatService:
             "chat_id": new_chat_id,
             "client_msg_id": "welcome",
             "content": (
-                "Namaste! I am your 24x7 Bucketlistt & OkGhumo AI Concierge across all 9 destinations "
+                "Hey! I'm Oki, your personal travel companion at OkGhumo across all 9 destinations "
                 "(Rishikesh, Mussoorie, Jaipur, Tehri, Jim Corbett, Goa, Manali, Mount Abu & Bir Billing). "
                 "Ask for prices, safety rules, or lock a live 15-minute seat hold—or request a human operator anytime!"
             ),

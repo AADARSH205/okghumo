@@ -103,19 +103,20 @@ class ConversationOrchestrator:
             executor._add_tool("greeting")
             if lang == "hinglish":
                 return (
-                    f"Namaste {customer_name}! OkGhumo AI Concierge mein aapka swagat hai. "
+                    f"Namaste {customer_name}! Main Oki hoon, aapka personal travel companion at OkGhumo. "
                     "Main Rishikesh, Mussoorie, Jaipur aur 6 aur destinations ke 252+ adventures, live slots, "
-                    "safety rules aur 15-minute seat holds mein aapki help kar sakta hoon. Aaj kya plan hai?"
+                    "safety rules aur 15-minute seat holds mein aapki help kar sakta hoon. Aaj kahan ghoomne chalein?"
                 )
             if lang == "hindi":
                 return (
-                    f"नमस्ते {customer_name}! OkGhumo AI Concierge में आपका स्वागत है। "
+                    f"नमस्ते {customer_name}! मैं Oki हूँ, OkGhumo में आपका पर्सनल ट्रैवल कम्पेनियन। "
                     "मैं राफ्टिंग, बंजी जंपिंग, लाइव स्लॉट्स, सेफ्टी नियम और 15-मिनट सीट होल्ड में आपकी मदद कर सकता हूँ। "
-                    "आप किस एडवेंचर की योजना बना रहे हैं?"
+                    "आज किस एडवेंचर की योजना बना रहे हैं?"
                 )
             return (
-                f"Namaste {customer_name}! Welcome to OkGhumo. I can help you explore 252+ verified adventures across 9 Indian destinations, "
-                "check live slots and safety rules, or lock a 15-minute seat hold. Which experience are you looking for today?"
+                f"Hey {customer_name}! I'm Oki, your personal travel companion at OkGhumo. "
+                "I can help you explore 252+ verified adventures across 9 Indian destinations, check live slots and safety rules, "
+                "or lock a 15-minute seat hold. Where would you like to go?"
             )
 
         if explicit_dest == "Bir Billing":
