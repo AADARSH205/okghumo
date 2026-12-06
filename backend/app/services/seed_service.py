@@ -781,6 +781,41 @@ async def reset_and_seed_demo_data(operator_id: Optional[str] = None) -> Dict[st
             "created_at": now - timedelta(hours=1),
             "updated_at": now - timedelta(minutes=50),
         },
+        *[
+            {
+                "operator_id": op_id,
+                "triage_id": tid,
+                "lead_id": lid,
+                "customer_name": cname,
+                "customer_phone": phone,
+                "requested_activity": act_name,
+                "original_enquiry": enq_text,
+                "ai_summary": ai_sum,
+                "what_was_promised": promised,
+                "what_remains_unresolved": "None.",
+                "why_human_needed": "Handled autonomously by Oki AI.",
+                "group": "AUTO_HANDLED",
+                "reason_code": rcode,
+                "status": "RESOLVED",
+                "assigned_to": "ai_receptionist",
+                "estimated_value_inr": val,
+                "revenue_recovered_inr": val,
+                "hold_id": None,
+                "session_id": None,
+                "created_at": now - timedelta(minutes=90 + idx * 10),
+                "updated_at": now - timedelta(minutes=85 + idx * 10),
+            }
+            for idx, (tid, lid, cname, phone, act_name, enq_text, ai_sum, promised, rcode, val) in enumerate([
+                ("TRG_AUTO_02", "LEAD_ROHIT", "Rohit Verma", "+919800000103", "16 KM - River Rafting (Shivpuri to NIM Beach)", "Sat 10:30 AM 6 seats hold kar do.", "Oki checked live inventory and locked 6 seats for 15 minutes.", "15-minute temporary hold (INR 6,000), not confirmed booking.", "HOLD_CREATED_AI", 6000),
+                ("TRG_AUTO_03", "LEAD_SNEHA", "Sneha Kulkarni", "+919800000101", "16 KM - River Rafting (Shivpuri to NIM Beach)", "Are dry bags and life jackets included?", "Oki answered from approved FAQ_DRY_BAG.", "Dry bags, helmets, paddles & life jackets included (Approved FAQ: FAQ_DRY_BAG).", "FAQ_RESOLVED_AI", 4000),
+                ("TRG_AUTO_04", "LEAD_ANANYA", "Ananya Roy", "+919800000106", "16 KM - River Rafting (Shivpuri to NIM Beach)", "What time do we report before 3 PM rafting?", "Oki answered reporting timing from FAQ_REPORTING_TIME.", "Arrive 30 min prior at Tapovan/Shivpuri desk (Approved FAQ: FAQ_REPORTING_TIME).", "FAQ_RESOLVED_AI", 5000),
+                ("TRG_AUTO_05", "LEAD_AARAV", "Aarav Mehta", "+919800000108", "83 Meters OG Bungee (Jumpin Heights)", "83m bungee ka price aur weight limit kya hai?", "Oki provided verified price and 40-110 kg limit in Hinglish.", "INR 4,300/person with video; 40-110 kg required.", "CATALOG_INFO_AI", 4300),
+                ("TRG_AUTO_06", "LEAD_PRIYA", "Priya Nair", "+919800000102", "Himalayan Giant Swing - 113M (With Video)", "Price for 113m Giant Swing?", "Oki quoted verified server price INR 1,700 with video.", "INR 1,700/person with video; 35-115 kg.", "CATALOG_INFO_AI", 1700),
+                ("TRG_AUTO_07", "LEAD_ROHIT", "Rohit Verma", "+919800000103", "16 KM - River Rafting (Shivpuri to NIM Beach)", "Sunday morning rafting slots available?", "Oki checked live Sun 09:00 AM inventory and quoted INR 1,000/person.", "Sun 09:00 AM has live seats at INR 1,000/person.", "AVAILABILITY_CHECK_AI", 2000),
+                ("TRG_AUTO_08", "LEAD_SNEHA", "Sneha Kulkarni", "+919800000101", "Front Row Seats at Ganga Aarti (Triveni Ghat)", "Family gentle evening option for parents?", "Oki recommended Ganga Aarti Front Row Seats (INR 500, all ages).", "INR 500/person, all ages 5-80 eligible.", "GENTLE_OPTION_AI", 2000),
+                ("TRG_AUTO_09", "LEAD_AARAV", "Aarav Mehta", "+919800000108", "16 KM - River Rafting (Shivpuri to NIM Beach)", "Do we need to know swimming for 16km rafting?", "Oki clarified non-swimmers allowed with imported life jackets & safety kayaker.", "No swimming required; safety gear & kayaker included.", "SAFETY_FAQ_AI", 2000),
+            ], start=1)
+        ],
     ])
 
     # 8. Safety Screenings
@@ -919,20 +954,52 @@ async def reset_and_seed_demo_data(operator_id: Optional[str] = None) -> Dict[st
         },
     ])
 
-    # 10. Enquiries & Interaction Timelines
-    await db.enquiries.insert_one({
-        "operator_id": op_id,
-        "enquiry_id": "ENQ_SNEHA_01",
-        "lead_id": "LEAD_SNEHA",
-        "activity_id": "ACT_RAFTING_16KM",
-        "slot_id": "SLOT_RAFT_1500",
-        "party_size": 4,
-        "status": "OPEN",
-        "promise_summary": "Asked about GoPro rentals; owner approval pending.",
-        "estimated_value_inr": 4000,
-        "created_at": now - timedelta(minutes=25),
-        "updated_at": now - timedelta(minutes=20),
-    })
+    # 10. Enquiries & Interaction Timelines (14 seeded enquiries matching Owner Console count)
+    await db.enquiries.insert_many([
+        {
+            "operator_id": op_id,
+            "enquiry_id": "ENQ_SNEHA_01",
+            "lead_id": "LEAD_SNEHA",
+            "activity_id": "ACT_RAFTING_16KM",
+            "slot_id": "SLOT_RAFT_1500",
+            "party_size": 4,
+            "status": "OPEN",
+            "promise_summary": "Asked about GoPro rentals; owner approval pending.",
+            "estimated_value_inr": 4000,
+            "created_at": now - timedelta(minutes=25),
+            "updated_at": now - timedelta(minutes=20),
+        },
+        *[
+            {
+                "operator_id": op_id,
+                "enquiry_id": eid,
+                "lead_id": lid,
+                "activity_id": aid,
+                "slot_id": sid,
+                "party_size": pax,
+                "status": st,
+                "promise_summary": summary,
+                "estimated_value_inr": val,
+                "created_at": now - timedelta(minutes=30 + idx * 12),
+                "updated_at": now - timedelta(minutes=25 + idx * 12),
+            }
+            for idx, (eid, lid, aid, sid, pax, st, summary, val) in enumerate([
+                ("ENQ_DEMO_02", "LEAD_PRIYA", "ACT_RAFTING_16KM", "SLOT_RAFT_0900", 2, "CONVERTED", "Confirmed 2 seats on Sat 09:00 AM Rafting.", 2000),
+                ("ENQ_DEMO_03", "LEAD_ROHIT", "ACT_RAFTING_16KM", "SLOT_RAFT_1030", 6, "HOLD_ACTIVE", "Placed 15-min temporary hold for 6 seats on Sat 10:30 AM.", 6000),
+                ("ENQ_DEMO_04", "LEAD_MEERA", "ACT_RAFTING_16KM", "SLOT_RAFT_1500", 2, "OPEN", "Pregnancy safety review escalated to owner; Ganga Aarti offered.", 1000),
+                ("ENQ_DEMO_05", "LEAD_KABIR", "ACT_BUNGEE_83M", "SLOT_BUNGEE_1130", 1, "CLOSED", "Blocked below 40 kg min weight; offered Giant Swing 113M.", 1700),
+                ("ENQ_DEMO_06", "LEAD_ANANYA", "ACT_RAFTING_16KM", "SLOT_RAFT_1500", 5, "CONVERTED", "Confirmed 5 seats on Sat 03:00 PM Rafting.", 5000),
+                ("ENQ_DEMO_07", "LEAD_VIKRAM", "ACT_RAFTING_16KM", "SLOT_RAFT_1500", 2, "CONVERTED", "Confirmed 2 seats on Sat 03:00 PM Rafting (DNC WhatsApp).", 2000),
+                ("ENQ_DEMO_08", "LEAD_AARAV", "ACT_BUNGEE_83M", "SLOT_BUNGEE_1130", 1, "OPEN", "Checked 83m Bungee age/weight rules & pickup point.", 4300),
+                ("ENQ_DEMO_09", "LEAD_SNEHA", "ACT_RAFTING_16KM", "SLOT_RAFT_0900", 4, "OPEN", "Verified dry bags & life jackets included (FAQ_DRY_BAG).", 4000),
+                ("ENQ_DEMO_10", "LEAD_PRIYA", "ACT_GIANT_SWING", "SLOT_RAFT_1030", 2, "OPEN", "Shared 113m Giant Swing price INR 1,700 with video.", 3400),
+                ("ENQ_DEMO_11", "LEAD_ROHIT", "ACT_RAFTING_16KM", "SLOT_RAFT_SUN_0900", 3, "OPEN", "Checked Sunday 09:00 AM rafting slot availability.", 3000),
+                ("ENQ_DEMO_12", "LEAD_ANANYA", "ACT_RAFTING_16KM", "SLOT_RAFT_1300", 4, "CONVERTED", "Confirmed 4 seats on Sat 01:00 PM Rafting.", 4000),
+                ("ENQ_DEMO_13", "LEAD_AARAV", "ACT_CLIFF_CAMP", "SLOT_RAFT_1630", 4, "OPEN", "Shared Ganga Aarti Front Row Seats all-ages details.", 2000),
+                ("ENQ_DEMO_14", "LEAD_KABIR", "ACT_RAFTING_16KM", "SLOT_RAFT_0900", 2, "CONVERTED", "Confirmed 2 seats for morning rafting.", 2000),
+            ], start=1)
+        ],
+    ])
 
     await db.interactions.insert_many([
         {

@@ -50,6 +50,8 @@ async def test_dashboard_and_ai_assistant_communicate_data_provenance():
 
             dash = (await client.get("/api/dashboard/state", headers=headers)).json()
             assert dash["demo_mode"] is True
+            assert dash["metrics"]["total_enquiries"] == 14
+            assert dash["metrics"]["auto_handled"] == 9
             assert dash["data_provenance"]["data_classification"] == "SYNTHETIC_DEMO"
             assert dash["data_provenance"]["is_synthetic"] is True
             assert dash["data_provenance"]["research_classification"] == "REAL_WORLD_RESEARCH"
