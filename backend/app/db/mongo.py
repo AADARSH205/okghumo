@@ -197,7 +197,12 @@ class MongoManager:
         ])
         await db.voice_calls.create_indexes([
             IndexModel([("operator_id", ASCENDING), ("call_id", ASCENDING)], unique=True),
-            IndexModel([("room_name", ASCENDING)]),
+            IndexModel([("operator_id", ASCENDING), ("vapi_call_id", ASCENDING)], unique=True,
+                       partialFilterExpression={"vapi_call_id": {"$type": "string"}}),
+            IndexModel(
+                [("operator_id", ASCENDING), ("launch_hash", ASCENDING)],
+                partialFilterExpression={"launch_hash": {"$type": "string"}},
+            ),
             IndexModel([("operator_id", ASCENDING), ("phone", ASCENDING), ("created_at", DESCENDING)]),
         ])
         await db.expenses.create_indexes([

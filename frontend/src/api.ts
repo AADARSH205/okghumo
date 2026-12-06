@@ -10,18 +10,7 @@ export interface HealthReady {
   status: string;
   backend: { status: string; mode: string };
   database: { status: string; replica_set: boolean };
-  voice_livekit: {
-    configured: boolean;
-    mode: string;
-    deepgram_configured?: boolean;
-    cartesia_configured?: boolean;
-    gemini_live_configured?: boolean;
-    stt_available?: boolean;
-    tts_available?: boolean;
-    stt_provider?: string;
-    tts_provider?: string;
-    status: string;
-  };
+  voice_vapi: { configured: boolean; mode: string; status: string };
   whatsapp?: { configured: boolean; provider: string; mode: string; business_number: string };
   llm: { gemini_configured: boolean; groq_configured: boolean; fallback: string };
 }
@@ -31,10 +20,9 @@ export type VoiceLang = 'auto' | 'hinglish' | 'english' | 'hindi';
 export interface VoiceReadiness {
   mode: string;
   voice_provider?: string;
-  livekit_configured: boolean;
+  vapi_configured: boolean;
   deepgram_configured?: boolean;
   cartesia_configured?: boolean;
-  gemini_live_configured?: boolean;
   stt_available?: boolean;
   tts_available?: boolean;
   stt_provider?: string;
@@ -468,8 +456,7 @@ export interface ChannelsOverview {
   voice: {
     mode?: string;
     provider?: string;
-    livekit_configured?: boolean;
-    gemini_live_configured?: boolean;
+    vapi_configured?: boolean;
     recent_sessions?: Array<Record<string, unknown>>;
     recent_calls?: Array<Record<string, unknown>>;
   };
@@ -801,25 +788,6 @@ export const api = {
       provider: res.headers.get('X-TTS-Provider'),
     };
   },
-  createLivekitToken: (
-    body: { phone?: string; name?: string; consent_given: boolean; consent_lang: string },
-    signal?: AbortSignal,
-  ) =>
-    req<{
-      session_id: string;
-      session_token: string;
-      lead_id: string;
-      voice_provider: string;
-      livekit_url: string;
-      room_name: string;
-      participant_identity: string;
-      participant_token: string;
-      voice_mode: string;
-    }>('/api/voice/livekit/token', {
-      method: 'POST',
-      body: JSON.stringify(body),
-      signal,
-    }),
   whatsappReadiness: () =>
     req<{
       mode: string;
@@ -869,13 +837,19 @@ export const api = {
       body: JSON.stringify(body),
     }),
   startVoiceSession: (
-    body: { phone: string; name: string; consent_given: boolean; consent_lang: string },
+    body: { phone: string; name: string; consent_given: boolean; consent_lang: VoiceLang },
     signal?: AbortSignal,
   ) =>
-    req<{ session_id: string; session_token: string; lead_id: string; voice_mode: string }>('/api/voice/session', {
-      method: 'POST',
-      body: JSON.stringify(body),
-      signal,
+    req<{
+      session_id: string;
+      session_token: string;
+      assistant_id: string;
+      public_token: string;
+      variables: Record<string, string>;
+    }>('/api/voice/vapi/session', { method: 'POST', body: JSON.stringify(body), signal }),
+  voiceCall: (sessionId: string, token: string) =>
+    req<{ status: string; transcript?: string }>(`/api/voice/vapi/session/${encodeURIComponent(sessionId)}`, {
+      headers: { 'X-Session-Token': token },
     }),
   createConversation: (
     body: { phone: string; name: string; channel?: string },

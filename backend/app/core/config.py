@@ -58,6 +58,13 @@ class Settings(BaseSettings):
     livekit_url: str = ""
     livekit_api_key: str = ""
     livekit_api_secret: str = ""
+    vapi_private_api_key: str = ""
+    vapi_org_id: str = ""
+    vapi_assistant_id: str = ""
+    vapi_webhook_secret: str = ""
+    vapi_web_origin: str = ""
+    vapi_webhook_url: str = ""
+    vapi_webhook_credential_id: str = ""
     deepgram_api_key: str = ""
     cartesia_api_key: str = ""
     cartesia_voice_id: str = "228ba45f-710c-4a62-8425-7a0090965239"
@@ -91,6 +98,15 @@ class Settings(BaseSettings):
             self.livekit_url.strip()
             and self.livekit_api_key.strip()
             and self.livekit_api_secret.strip()
+        )
+
+    @property
+    def vapi_configured(self) -> bool:
+        return bool(
+            self.vapi_private_api_key.strip()
+            and self.vapi_org_id.strip()
+            and self.vapi_assistant_id.strip()
+            and len(self.vapi_webhook_secret.strip()) >= 32
         )
 
     @property
@@ -149,6 +165,12 @@ def validate_production_security(settings: Settings) -> None:
     ]
     if len(set(distinct_secrets)) != len(distinct_secrets):
         errors.append("JWT_SECRET, INTERNAL_API_KEY, VOICE_WEBHOOK_SECRET, and WHATSAPP_WEBHOOK_SECRET must be distinct")
+
+    if any((settings.vapi_private_api_key, settings.vapi_org_id, settings.vapi_assistant_id, settings.vapi_webhook_secret)):
+        if not settings.vapi_configured:
+            errors.append("Vapi requires VAPI_PRIVATE_API_KEY, VAPI_ORG_ID, VAPI_ASSISTANT_ID and a 32-character VAPI_WEBHOOK_SECRET")
+        if settings.vapi_webhook_secret.strip() in [*distinct_secrets, settings.vapi_private_api_key.strip()]:
+            errors.append("VAPI_WEBHOOK_SECRET must be distinct")
 
     if any(o == "*" for o in settings.cors_origin_list) or not settings.cors_origin_list:
         errors.append("CORS_ORIGINS must specify explicit trusted origins (no wildcard '*') in production")

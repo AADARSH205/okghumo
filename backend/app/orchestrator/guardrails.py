@@ -656,6 +656,8 @@ def extract_slot_id(text: str, activity_id: Optional[str]) -> Optional[str]:
     for clause in _resolve_correction_clauses(text):
         slot = _extract_slot_id_single(clause, activity_id, is_sunday=is_sunday)
         if slot is not None:
+            if activity_id == "ACT_BUNGEE_83M" and slot.startswith("SLOT_RAFT_"):
+                return None
             return slot
     return None
 

@@ -85,6 +85,7 @@ async def reset_and_seed_demo_data(operator_id: Optional[str] = None) -> Dict[st
         "owner_actions",
         "reschedule_jobs",
         "voice_events",
+        "voice_calls",
         "whatsapp_events",
         "support_chats",
         "support_messages",

@@ -41,7 +41,7 @@ export const TAB_HELP: Record<
   },
   channels: {
     title: 'Voice & WhatsApp Operations',
-    whatItDoes: 'Monitor LiveKit + Gemini Live voice status, WhatsApp message deliveries, recent voice sessions, and channel health.',
+    whatItDoes: 'Monitor Vapi voice status, WhatsApp message deliveries, recent voice sessions, and channel health.',
   },
   live_chat: {
     title: 'Support Messages',

@@ -551,7 +551,8 @@ class AgentToolExecutor:
                     hold_id=hold_id,
                     new_party_size=new_size,
                     operator_id=self.operator_id,
-                )
+                ),
+                lead_id=self.lead_id,
             )
             self.action_result["hold"] = mod_res
             return mod_res
@@ -567,7 +568,7 @@ class AgentToolExecutor:
                     "message": "No active temporary hold found to cancel.",
                 }
             self._add_tool("cancel_temporary_hold")
-            cancel_res = await hold_service.cancel_hold(hold_id, operator_id=self.operator_id)
+            cancel_res = await hold_service.cancel_hold(hold_id, operator_id=self.operator_id, lead_id=self.lead_id)
             self.action_result["hold"] = cancel_res
             if cancel_res.get("cancelled"):
                 self.ctx["active_holds"] = [

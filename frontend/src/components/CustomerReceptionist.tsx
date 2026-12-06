@@ -1,32 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Mic,
-  MicOff,
   RotateCcw,
   Send,
   ShieldAlert,
   Clock,
   Sparkles,
   ArrowUpRight,
-  Square,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
-import { api, API_BASE, ApiError, type MessageTurnResponse } from '../api';
+import { api, ApiError, type MessageTurnResponse } from '../api';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildHoldShareMessage, buildWhatsAppUrl } from '../utils/whatsapp';
 import { evaluateOfflineConcierge } from '../utils/offlineConcierge';
-import {
-  createSpeechPlaybackController,
-  ECHO_GUARD_DELAY_MS,
-  enumerateAudioInputs,
-  queryMicPermission,
-  registerPageLifecycleCleanup,
-  startMicCaptureSession,
-  subscribeDeviceChange,
-  type AudioInputDevice,
-  type MicCaptureSession,
-} from '../utils/voiceAudio';
+import VapiVoiceControls from './VapiVoiceControls';
 
 export interface HoldUpdatePayload {
   slotId: string;
@@ -47,18 +32,6 @@ interface ChatMessage {
   isHold?: boolean;
 }
 
-type BrowserRecognition = {
-  lang: string;
-  interimResults: boolean;
-  continuous: boolean;
-  onresult: (event: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal?: boolean }> }) => void;
-  onerror: (event: { error: string }) => void;
-  onend: () => void;
-  start: () => void;
-  stop: () => void;
-  abort?: () => void;
-};
-
 const SYNTHETIC_CALLERS = [
   { label: 'Rohit Verma (6→9 Hold Resize)', phone: '+919800000103', name: 'Rohit Verma', prompt: '4 logon ke liye Saturday 10:30 AM rafting hold kar do' },
   { label: 'Priya Nair (Returning Status)', phone: '+919800000102', name: 'Priya Nair', prompt: 'Hi, what is my booking status?' },
@@ -74,8 +47,6 @@ const QUICK_PROMPTS = [
   'My weight is 38 kg, can I do 83m bungee?',
   'Please connect me with human staff for a 12-person corporate trip',
 ];
-
-const METER_BASE_BARS = [10, 16, 12, 18, 9, 14];
 
 function isAbortError(err: unknown): boolean {
   return (
@@ -113,245 +84,32 @@ export default function CustomerReceptionist({
   const [error, setError] = useState<string | null>(null);
   const [lastFailedText, setLastFailedText] = useState<string | null>(null);
 
-  const [voiceMode, setVoiceMode] = useState('SIMULATED');
-  const [waMode, setWaMode] = useState('SIMULATED');
   const [waNumber, setWaNumber] = useState<string | null>(businessNumber);
-  const [consentLang, setConsentLang] = useState<'auto' | 'hinglish' | 'english' | 'hindi'>('hinglish');
-  const [detectedLangLabel, setDetectedLangLabel] = useState<string>('');
-  const [consentGiven, setConsentGiven] = useState(false);
-  const [consentPrompts, setConsentPrompts] = useState<Record<string, string>>({});
-  const consentPrompt = consentPrompts[consentLang] || consentPrompts.hinglish || '';
   const [activeHold, setActiveHold] = useState<Record<string, unknown> | null>(null);
   const [whatsappView, setWhatsappView] = useState(false);
+  const [voiceReset, setVoiceReset] = useState(0);
 
-  const [isVoiceActive, setIsVoiceActive] = useState(false);
-  const [voiceListening, setVoiceListening] = useState(false);
-  const [voiceSpeaking, setVoiceSpeaking] = useState(false);
-  const [micRecordingMode, setMicRecordingMode] = useState(false);
-  const [voiceLevel, setVoiceLevel] = useState(0);
-  const [voiceTranscript, setVoiceTranscript] = useState('');
-  const [voiceHint, setVoiceHint] = useState('Start a voice session, then tap the orb to speak.');
-  const [ttsAvailable, setTtsAvailable] = useState(false);
-  const [audioDevices, setAudioDevices] = useState<AudioInputDevice[]>([]);
-  const [selectedDeviceId, setSelectedDeviceId] = useState('');
-  const [handsFree, setHandsFree] = useState(false);
-  const [autoSpeak, setAutoSpeak] = useState(true);
-  const [speechSpeed, setSpeechSpeed] = useState(1.0);
-  const [muted, setMuted] = useState(false);
-
-  const [livekitRoom, setLivekitRoom] = useState<{
-    room_name: string;
-    livekit_url: string;
-    mode: string;
-    error?: string | null;
-  } | null>(null);
-  const [livekitConnecting, setLivekitConnecting] = useState(false);
-  const [livekitConnected, setLivekitConnected] = useState(false);
-  const [livekitAgentWaiting, setLivekitAgentWaiting] = useState(false);
-  const [livekitMuted, setLivekitMuted] = useState(false);
-  const [livekitReconnecting, setLivekitReconnecting] = useState(false);
-
-  // Keyed globally by hold_id across sessions so re-querying an existing ACTIVE hold never double-counts seats.
+  // Keep repeat queries for the same hold from double-counting seats.
   const trackedHoldsRef = useRef<Record<string, number>>({});
-  const recognitionRef = useRef<BrowserRecognition | null>(null);
-  const micCaptureRef = useRef<MicCaptureSession | null>(null);
-  const micGetUserMediaAbortRef = useRef<AbortController | null>(null);
-  const speechControllerRef = useRef(createSpeechPlaybackController());
-  const ttsFetchAbortRef = useRef<AbortController | null>(null);
-  const echoGuardTimerRef = useRef<number | null>(null);
-
-  const livekitRoomRef = useRef<{
-    disconnect: () => Promise<void> | void;
-    localParticipant?: { setMicrophoneEnabled: (enabled: boolean) => Promise<unknown> };
-  } | null>(null);
-  const livekitAudioRef = useRef<HTMLAudioElement | null>(null);
-  const livekitAgentTimerRef = useRef<number | null>(null);
-
   const inFlightRef = useRef(false);
   const turnEpochRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
-  const activeTurnIdRef = useRef<string | null>(null);
   const lastSubmitRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
   const transcriptEndRef = useRef<HTMLDivElement | null>(null);
 
-  // Voice WebSocket state (lazy, non-blocking, active voice mode only)
-  const voiceWsRef = useRef<WebSocket | null>(null);
-  const voiceWsReadyRef = useRef(false);
-  const voiceWsTurnRef = useRef<{
-    turnId: string;
-    resolve: (res: MessageTurnResponse) => void;
-    reject: (err: unknown) => void;
-    onChunk: (partial: string) => void;
-    assembled: string;
-  } | null>(null);
-
-  // Refs synced with latest state for async callbacks
-  const handsFreeRef = useRef(handsFree);
-  handsFreeRef.current = handsFree;
-  const isVoiceActiveRef = useRef(isVoiceActive);
-  isVoiceActiveRef.current = isVoiceActive;
-  const livekitConnectedRef = useRef(livekitConnected);
-  livekitConnectedRef.current = livekitConnected;
-  const voiceListeningRef = useRef(voiceListening);
-  voiceListeningRef.current = voiceListening;
-  const autoSpeakRef = useRef(autoSpeak);
-  autoSpeakRef.current = autoSpeak;
-  const mutedRef = useRef(muted);
-  mutedRef.current = muted;
-  const speechSpeedRef = useRef(speechSpeed);
-  speechSpeedRef.current = speechSpeed;
-  const consentLangRef = useRef(consentLang);
-  consentLangRef.current = consentLang;
-
-  const clearEchoGuardTimer = useCallback(() => {
-    if (echoGuardTimerRef.current !== null && typeof window !== 'undefined') {
-      window.clearTimeout(echoGuardTimerRef.current);
-      echoGuardTimerRef.current = null;
-    }
-  }, []);
-
-  const clearLivekitTimer = useCallback(() => {
-    if (livekitAgentTimerRef.current !== null && typeof window !== 'undefined') {
-      window.clearTimeout(livekitAgentTimerRef.current);
-      livekitAgentTimerRef.current = null;
-    }
-  }, []);
-
-  const disconnectLivekit = useCallback(async () => {
-    clearLivekitTimer();
-    setLivekitAgentWaiting(false);
-    setLivekitConnected(false);
-    const room = livekitRoomRef.current;
-    livekitRoomRef.current = null;
-    if (room) {
-      try {
-        await room.disconnect();
-      } catch {
-        // ignore cleanup error
-      }
-    }
-  }, [clearLivekitTimer]);
-
-  const stopVoiceReply = useCallback(() => {
-    clearEchoGuardTimer();
-    if (ttsFetchAbortRef.current) {
-      ttsFetchAbortRef.current.abort();
-      ttsFetchAbortRef.current = null;
-    }
-    speechControllerRef.current.cancel();
-    setVoiceSpeaking(false);
-  }, [clearEchoGuardTimer]);
-
-  const stopMicAndRecognition = useCallback(() => {
-    clearEchoGuardTimer();
-    if (micGetUserMediaAbortRef.current) {
-      micGetUserMediaAbortRef.current.abort();
-      micGetUserMediaAbortRef.current = null;
-    }
-    if (recognitionRef.current) {
-      const rec = recognitionRef.current;
-      recognitionRef.current = null;
-      try {
-        rec.onresult = () => {};
-        rec.onerror = () => {};
-        rec.onend = () => {};
-        if (typeof rec.abort === 'function') {
-          rec.abort();
-        } else {
-          rec.stop();
-        }
-      } catch {
-        // ignore
-      }
-    }
-    if (micCaptureRef.current) {
-      micCaptureRef.current.cancel();
-      micCaptureRef.current = null;
-    }
-    setMicRecordingMode(false);
-    setVoiceListening(false);
-    setVoiceLevel(0);
-  }, [clearEchoGuardTimer]);
-
-  const closeVoiceWs = useCallback(() => {
-    voiceWsReadyRef.current = false;
-    if (voiceWsTurnRef.current) {
-      voiceWsTurnRef.current.reject(new DOMException('Aborted', 'AbortError'));
-      voiceWsTurnRef.current = null;
-    }
-    const ws = voiceWsRef.current;
-    voiceWsRef.current = null;
-    if (ws) {
-      try {
-        ws.onopen = null;
-        ws.onclose = null;
-        ws.onerror = null;
-        ws.onmessage = null;
-        ws.close();
-      } catch {
-        // ignore
-      }
-    }
-  }, []);
-
   const interruptActiveTurn = useCallback(() => {
     turnEpochRef.current += 1;
-    if (abortControllerRef.current) {
-      abortControllerRef.current.abort();
-      abortControllerRef.current = null;
-    }
-    if (voiceWsRef.current && voiceWsRef.current.readyState === WebSocket.OPEN && activeTurnIdRef.current) {
-      try {
-        voiceWsRef.current.send(
-          JSON.stringify({ type: 'interrupt', turn_id: activeTurnIdRef.current }),
-        );
-      } catch {
-        // ignore
-      }
-    }
-    if (voiceWsTurnRef.current) {
-      voiceWsTurnRef.current.reject(new DOMException('Aborted', 'AbortError'));
-      voiceWsTurnRef.current = null;
-    }
-    activeTurnIdRef.current = null;
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
     inFlightRef.current = false;
     setLoading(false);
-    stopVoiceReply();
-  }, [stopVoiceReply]);
-
-  // Refresh audio input device list & watch devicechange
-  useEffect(() => {
-    let active = true;
-    const refreshDevices = () => {
-      void enumerateAudioInputs().then((list) => {
-        if (!active) return;
-        setAudioDevices(list);
-        setSelectedDeviceId((prev) => {
-          if (prev && list.some((d) => d.deviceId === prev)) return prev;
-          return list[0]?.deviceId || '';
-        });
-      });
-    };
-    refreshDevices();
-    const unsubscribe = subscribeDeviceChange(refreshDevices);
-    return () => {
-      active = false;
-      unsubscribe();
-    };
   }, []);
 
-  // Readiness fetch
+  useEffect(() => () => abortControllerRef.current?.abort(), []);
+
   useEffect(() => {
-    api.voiceReadiness()
-      .then((r) => {
-        setVoiceMode(r.mode);
-        setTtsAvailable(Boolean(r.tts_available));
-        setConsentPrompts(r.consent_prompts || {});
-      })
-      .catch(() => {});
     api.whatsappReadiness()
       .then((r) => {
-        setWaMode(r.mode);
         if (r.business_number) setWaNumber(r.business_number);
       })
       .catch(() => {});
@@ -360,334 +118,70 @@ export default function CustomerReceptionist({
   useEffect(() => {
     if (prefillPrompt?.text) {
       setInput(prefillPrompt.text);
-      if (prefillPrompt.channel === 'whatsapp') {
-        setWhatsappView(true);
-      }
+      if (prefillPrompt.channel === 'whatsapp') setWhatsappView(true);
     }
   }, [prefillPrompt?.nonce, prefillPrompt?.text, prefillPrompt?.channel]);
 
-  // Auto-scroll transcript container
   useEffect(() => {
-    if (typeof transcriptEndRef.current?.scrollIntoView === 'function') {
-      transcriptEndRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
+    transcriptEndRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
   }, [messages, loading]);
-
-  // Lazy non-blocking WS /api/ws/voice/{session_id} ONLY in active voice mode
-  useEffect(() => {
-    if (
-      !isVoiceActive ||
-      !sessionId ||
-      !sessionToken ||
-      sessionToken === 'local_concierge' ||
-      typeof WebSocket === 'undefined'
-    ) {
-      closeVoiceWs();
-      return;
-    }
-
-    const wsBase = API_BASE
-      ? API_BASE.replace(/^http/, 'ws')
-      : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
-
-    let socket: WebSocket | null = null;
-    try {
-      socket = new WebSocket(
-        `${wsBase}/api/ws/voice/${encodeURIComponent(sessionId)}?token=${encodeURIComponent(sessionToken)}`,
-      );
-      voiceWsRef.current = socket;
-
-      socket.onopen = () => {
-        if (voiceWsRef.current === socket) {
-          voiceWsReadyRef.current = true;
-        }
-      };
-
-      socket.onclose = () => {
-        if (voiceWsRef.current === socket) {
-          voiceWsReadyRef.current = false;
-          if (voiceWsTurnRef.current) {
-            voiceWsTurnRef.current.reject(new Error('Voice WebSocket closed'));
-            voiceWsTurnRef.current = null;
-          }
-        }
-      };
-
-      socket.onerror = () => {
-        // Silent fallback to SSE — never surface role="alert" on WS failure
-        if (voiceWsRef.current === socket) {
-          voiceWsReadyRef.current = false;
-          if (voiceWsTurnRef.current) {
-            voiceWsTurnRef.current.reject(new Error('Voice WebSocket unavailable'));
-            voiceWsTurnRef.current = null;
-          }
-        }
-      };
-
-      socket.onmessage = (event) => {
-        try {
-          const data = JSON.parse(String(event.data || '{}')) as {
-            type?: string;
-            turn_id?: string;
-            text?: string;
-            status?: number;
-            detail?: string;
-            result?: MessageTurnResponse;
-          };
-          const pending = voiceWsTurnRef.current;
-          if (!pending || (data.turn_id && data.turn_id !== pending.turnId)) return;
-
-          if (data.type === 'text_chunk' && data.text) {
-            pending.assembled += data.text;
-            pending.onChunk(pending.assembled);
-          } else if (data.type === 'turn_cancelled') {
-            voiceWsTurnRef.current = null;
-            pending.reject(new DOMException('Aborted', 'AbortError'));
-          } else if (data.type === 'error') {
-            voiceWsTurnRef.current = null;
-            pending.reject(new ApiError(data.detail || 'Voice turn failed', data.status ?? 500));
-          } else if (data.type === 'turn_done' && data.result) {
-            voiceWsTurnRef.current = null;
-            pending.resolve(data.result);
-          }
-        } catch {
-          // ignore malformed frames
-        }
-      };
-    } catch {
-      voiceWsReadyRef.current = false;
-    }
-
-    return () => {
-      closeVoiceWs();
-    };
-  }, [isVoiceActive, sessionId, sessionToken, closeVoiceWs]);
-
-  // Lifecycle cleanup on tab hide / pagehide / unmount
-  useEffect(() => {
-    const releaseAll = () => {
-      interruptActiveTurn();
-      stopMicAndRecognition();
-      closeVoiceWs();
-      void disconnectLivekit();
-    };
-    const unregister = registerPageLifecycleCleanup(releaseAll);
-    return () => {
-      unregister();
-      releaseAll();
-    };
-  }, [interruptActiveTurn, stopMicAndRecognition, closeVoiceWs, disconnectLivekit]);
-
-  const startListeningRef = useRef<() => void>(() => {});
-
-  const speakVoiceReply = useCallback(
-    async (text: string, spokenText?: string, turnEpochSnapshot = turnEpochRef.current) => {
-      if (!text || !autoSpeakRef.current || mutedRef.current) return;
-      if (turnEpochRef.current !== turnEpochSnapshot) return;
-      if (voiceListeningRef.current) return;
-
-      stopVoiceReply();
-
-      const targetSpeech = (spokenText || text).trim();
-      if (!targetSpeech) return;
-
-      let serverAudioBlob: Blob | null = null;
-      if (ttsAvailable) {
-        const ttsAbort = new AbortController();
-        ttsFetchAbortRef.current = ttsAbort;
-        try {
-          const ttsRes = await api.synthesizeVoiceTts(
-            targetSpeech,
-            consentLangRef.current,
-            speechSpeedRef.current,
-            ttsAbort.signal,
-          );
-          if (turnEpochRef.current !== turnEpochSnapshot || voiceListeningRef.current || mutedRef.current) {
-            return;
-          }
-          serverAudioBlob = ttsRes.audioBlob;
-        } catch (err) {
-          if (isAbortError(err) || turnEpochRef.current !== turnEpochSnapshot) {
-            return;
-          }
-          // Fall back cleanly to browser speechSynthesis
-        } finally {
-          if (ttsFetchAbortRef.current === ttsAbort) {
-            ttsFetchAbortRef.current = null;
-          }
-        }
-      }
-
-      if (turnEpochRef.current !== turnEpochSnapshot || voiceListeningRef.current || mutedRef.current) {
-        return;
-      }
-
-      await speechControllerRef.current.speak(targetSpeech, {
-        lang: consentLangRef.current,
-        speed: speechSpeedRef.current,
-        muted: mutedRef.current,
-        serverAudioBlob,
-        onStart: () => {
-          if (turnEpochRef.current !== turnEpochSnapshot) return;
-          setVoiceSpeaking(true);
-          setVoiceHint('OkGhumo is replying…');
-        },
-        onEnd: () => {
-          setVoiceSpeaking(false);
-          if (turnEpochRef.current !== turnEpochSnapshot) return;
-          if (
-            handsFreeRef.current &&
-            isVoiceActiveRef.current &&
-            !livekitConnectedRef.current &&
-            !voiceListeningRef.current
-          ) {
-            setVoiceHint('Hands-free listening resuming…');
-            clearEchoGuardTimer();
-            echoGuardTimerRef.current = window.setTimeout(() => {
-              echoGuardTimerRef.current = null;
-              if (
-                handsFreeRef.current &&
-                isVoiceActiveRef.current &&
-                !livekitConnectedRef.current &&
-                !voiceListeningRef.current &&
-                !inFlightRef.current
-              ) {
-                startListeningRef.current();
-              }
-            }, ECHO_GUARD_DELAY_MS);
-          } else {
-            setVoiceHint('Tap the orb when you are ready to speak again.');
-          }
-        },
-        onError: () => {
-          setVoiceSpeaking(false);
-        },
-      });
-    },
-    [stopVoiceReply, ttsAvailable, clearEchoGuardTimer],
-  );
-
-  const startSession = async (callerIdx: number, mode: 'chat' | 'voice' | 'whatsapp' = 'chat') => {
-    interruptActiveTurn();
-    stopMicAndRecognition();
-    if (mode !== 'voice') {
-      void disconnectLivekit();
-      setLivekitRoom(null);
-    }
-
-    setError(null);
-    setLastFailedText(null);
-    setLoading(true);
-    setActiveHold(null);
-    lastSubmitRef.current = { text: '', at: 0 };
-
-    const caller = getActiveCaller(callerIdx);
-    try {
-      if (mode === 'voice') {
-        const res = await api.startVoiceSession({
-          phone: caller.phone,
-          name: caller.name,
-          consent_given: consentGiven,
-          consent_lang: consentLang,
-        });
-        setSessionId(res.session_id);
-        setSessionToken(res.session_token);
-        setIsVoiceActive(true);
-        setWhatsappView(false);
-        setMessages([
-          {
-            id: 'sys_1',
-            role: 'system',
-            text: `Voice session (${res.voice_mode}) started for ${caller.name}. Consent recorded (${consentLang}).`,
-          },
-        ]);
-      } else if (mode === 'whatsapp') {
-        const res = await api.createConversation({
-          phone: caller.phone,
-          name: caller.name,
-          channel: 'whatsapp',
-        });
-        setSessionId(res.session_id);
-        setSessionToken(res.session_token);
-        setIsVoiceActive(false);
-        setWhatsappView(true);
-        setMessages([
-          {
-            id: 'sys_1',
-            role: 'system',
-            text: `WhatsApp Business channel (${waMode}) connected for ${caller.name} (${caller.phone}).`,
-          },
-        ]);
-      } else {
-        const res = await api.createConversation({
-          phone: caller.phone,
-          name: caller.name,
-          channel: 'chat',
-        });
-        setSessionId(res.session_id);
-        setSessionToken(res.session_token);
-        setIsVoiceActive(false);
-        setWhatsappView(false);
-        setMessages([
-          {
-            id: 'sys_1',
-            role: 'system',
-            text: `Private customer session started for ${caller.name} (${res.session_id}).`,
-          },
-        ]);
-      }
-      setInput(caller.prompt);
-    } catch {
-      const fallbackId = `SES_LOCAL_${callerIdx}`;
-      setSessionId(fallbackId);
-      setSessionToken('local_concierge');
-      setIsVoiceActive(mode === 'voice');
-      setWhatsappView(mode === 'whatsapp');
-      setMessages([
-        {
-          id: 'sys_1',
-          role: 'system',
-          text: `${mode === 'whatsapp' ? 'WhatsApp AI' : mode === 'voice' ? 'Voice' : 'Concierge'} session ready for ${caller.name} (252 experiences loaded).`,
-        },
-      ]);
-      setInput(caller.prompt);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const resetSession = useCallback(() => {
     interruptActiveTurn();
-    stopMicAndRecognition();
-    closeVoiceWs();
-    void disconnectLivekit();
+    setVoiceReset((reset) => reset + 1);
     setSessionId(null);
     setSessionToken(null);
     setActiveHold(null);
     setError(null);
     setLastFailedText(null);
     setMessages([]);
-    setIsVoiceActive(false);
-    setLivekitRoom(null);
-    setVoiceTranscript('');
-    setVoiceHint('Start a voice session, then tap the orb to speak.');
     lastSubmitRef.current = { text: '', at: 0 };
-  }, [interruptActiveTurn, stopMicAndRecognition, closeVoiceWs, disconnectLivekit]);
+  }, [interruptActiveTurn]);
+
+  const startSession = async (callerIdx: number) => {
+    resetSession();
+    setWhatsappView(false);
+    setLoading(true);
+    const epoch = turnEpochRef.current;
+    const caller = getActiveCaller(callerIdx);
+    try {
+      const res = await api.createConversation({ phone: caller.phone, name: caller.name, channel: 'chat' });
+      if (epoch !== turnEpochRef.current) return;
+      setSessionId(res.session_id);
+      setSessionToken(res.session_token);
+      setMessages([{
+        id: 'sys_1',
+        role: 'system',
+        text: `Private customer session started for ${caller.name} (${res.session_id}).`,
+      }]);
+    } catch {
+      if (epoch !== turnEpochRef.current) return;
+      setSessionId(`SES_LOCAL_${callerIdx}`);
+      setSessionToken('local_concierge');
+      setMessages([{
+        id: 'sys_1',
+        role: 'system',
+        text: `Concierge session ready for ${caller.name} (252 experiences loaded).`,
+      }]);
+    } finally {
+      if (epoch === turnEpochRef.current) {
+        setInput(caller.prompt);
+        setLoading(false);
+      }
+    }
+  };
 
   const handleSend = useCallback(
-    async (customText?: string, fromVoice = false) => {
+    async (customText?: string) => {
       const text = (customText ?? input).trim();
       const now = Date.now();
       if (!text) return;
 
-      // Preserve duplicate-submit protection while allowing barge-in for genuinely different utterances
       if (lastSubmitRef.current.text === text && (inFlightRef.current || now - lastSubmitRef.current.at < 1500)) {
         return;
       }
       if (inFlightRef.current || loading) {
         interruptActiveTurn();
-      } else {
-        stopVoiceReply();
       }
 
       const myEpoch = ++turnEpochRef.current;
@@ -697,8 +191,6 @@ export default function CustomerReceptionist({
       lastSubmitRef.current = { text, at: now };
 
       const requestKey = `req_${now}_${Math.random().toString(36).slice(2, 8)}`;
-      const turnId = `t_${myEpoch}_${now}`;
-      activeTurnIdRef.current = turnId;
       const assistantMsgId = `a_${now}_${myEpoch}`;
       let streamBubbleAdded = false;
 
@@ -742,7 +234,7 @@ export default function CustomerReceptionist({
             const created = await api.createConversation({
               phone: caller.phone,
               name: caller.name,
-              channel: isVoiceActive ? 'voice' : 'chat',
+              channel: 'chat',
             });
             if (turnEpochRef.current !== myEpoch || controller.signal.aborted) return;
             sid = created.session_id;
@@ -763,64 +255,7 @@ export default function CustomerReceptionist({
             });
           };
 
-          let wsResult: MessageTurnResponse | null = null;
-          if (
-            isVoiceActive &&
-            voiceWsReadyRef.current &&
-            voiceWsRef.current &&
-            voiceWsRef.current.readyState === WebSocket.OPEN
-          ) {
-            try {
-              wsResult = await new Promise<MessageTurnResponse>((resolve, reject) => {
-                const ws = voiceWsRef.current;
-                if (!ws || ws.readyState !== WebSocket.OPEN) {
-                  reject(new Error('WS not open'));
-                  return;
-                }
-                const onAbort = () => {
-                  if (voiceWsTurnRef.current?.turnId === turnId) {
-                    voiceWsTurnRef.current = null;
-                  }
-                  reject(new DOMException('Aborted', 'AbortError'));
-                };
-                controller.signal.addEventListener('abort', onAbort, { once: true });
-                voiceWsTurnRef.current = {
-                  turnId,
-                  resolve: (r) => {
-                    controller.signal.removeEventListener('abort', onAbort);
-                    resolve(r);
-                  },
-                  reject: (e) => {
-                    controller.signal.removeEventListener('abort', onAbort);
-                    reject(e);
-                  },
-                  onChunk: handleChunk,
-                  assembled: '',
-                };
-                ws.send(
-                  JSON.stringify({
-                    type: 'user_utterance',
-                    turn_id: turnId,
-                    text,
-                    lang: consentLangRef.current,
-                    request_key: requestKey,
-                  }),
-                );
-              });
-            } catch (wsErr) {
-              if (isAbortError(wsErr) || controller.signal.aborted || turnEpochRef.current !== myEpoch) {
-                throw wsErr;
-              }
-              if (wsErr instanceof ApiError) {
-                throw wsErr;
-              }
-              // Otherwise fall through transparently to SSE streamMessage
-            }
-          }
-
-          if (wsResult) {
-            res = wsResult;
-          } else if (typeof api.streamMessage === 'function') {
+          if (typeof api.streamMessage === 'function') {
             res = await api.streamMessage(sid, tok, text, handleChunk, requestKey, controller.signal);
           } else {
             res = await api.sendMessage(sid, tok, text, requestKey, controller.signal);
@@ -876,9 +311,6 @@ export default function CustomerReceptionist({
           }
         }
 
-        if ((fromVoice || isVoiceActive) && !voiceListeningRef.current) {
-          void speakVoiceReply(res.reply, res.spoken_reply, myEpoch);
-        }
       } catch (err) {
         if (isAbortError(err) || controller.signal.aborted || turnEpochRef.current !== myEpoch) {
           if (streamBubbleAdded) {
@@ -937,15 +369,9 @@ export default function CustomerReceptionist({
           }
           return [...prev, nextBubble];
         });
-        if ((fromVoice || isVoiceActive) && !voiceListeningRef.current) {
-          void speakVoiceReply(localRes.reply, undefined, myEpoch);
-        }
       } finally {
         if (abortControllerRef.current === controller) {
           abortControllerRef.current = null;
-        }
-        if (activeTurnIdRef.current === turnId) {
-          activeTurnIdRef.current = null;
         }
         if (turnEpochRef.current === myEpoch) {
           inFlightRef.current = false;
@@ -954,307 +380,8 @@ export default function CustomerReceptionist({
       }
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [input, loading, whatsappView, sessionId, sessionToken, isVoiceActive, onHoldUpdate, speakVoiceReply, interruptActiveTurn, stopVoiceReply, selectedCallerIdx, customName, customPhone, messages],
+    [input, loading, whatsappView, sessionId, sessionToken, onHoldUpdate, interruptActiveTurn, selectedCallerIdx, customName, customPhone, messages],
   );
-
-  const startRecorderCapture = useCallback(async () => {
-    stopMicAndRecognition();
-    const abort = new AbortController();
-    micGetUserMediaAbortRef.current = abort;
-    setVoiceTranscript('');
-    setMicRecordingMode(true);
-    setVoiceListening(true);
-    setVoiceHint('Recording audio — tap the orb again when finished speaking.');
-
-    try {
-      const session = await startMicCaptureSession({
-        deviceId: selectedDeviceId || undefined,
-        enableRecorder: true,
-        onLevel: setVoiceLevel,
-        onTrackEnded: () => {
-          setVoiceListening(false);
-          setMicRecordingMode(false);
-          setVoiceLevel(0);
-          micCaptureRef.current = null;
-          setVoiceHint('Microphone disconnected. Reconnect your mic and tap the orb to retry.');
-        },
-        onTrackMuted: (isMuted) => {
-          if (isMuted) {
-            setVoiceHint('Microphone was muted by system/hardware.');
-          }
-        },
-        signal: abort.signal,
-      });
-      if (abort.signal.aborted) {
-        session.cancel();
-        return;
-      }
-      micCaptureRef.current = session;
-      // Refresh device labels now that permission was granted
-      void enumerateAudioInputs().then((list) => {
-        if (list.length > 0) setAudioDevices(list);
-      });
-    } catch (err) {
-      if (isAbortError(err)) return;
-      setMicRecordingMode(false);
-      setVoiceListening(false);
-      setVoiceLevel(0);
-      const errName = err instanceof Error ? err.name : '';
-      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
-        setVoiceHint('Microphone access was blocked. Allow mic permission in browser settings, or type below.');
-      } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
-        setVoiceHint('No microphone found. Check your mic input, or type below.');
-      } else {
-        setVoiceHint('Voice input is not available in this browser. You can still type and hear replies.');
-      }
-    } finally {
-      if (micGetUserMediaAbortRef.current === abort) {
-        micGetUserMediaAbortRef.current = null;
-      }
-    }
-  }, [selectedDeviceId, stopMicAndRecognition]);
-
-  const stopAndTranscribeRecorder = useCallback(async () => {
-    const capture = micCaptureRef.current;
-    micCaptureRef.current = null;
-    setMicRecordingMode(false);
-    setVoiceListening(false);
-    setVoiceLevel(0);
-
-    if (!capture) {
-      setVoiceHint('No speech detected — tap to retry');
-      return;
-    }
-
-    const result = await capture.stop();
-    if (result.tooShort || !result.blob) {
-      setVoiceHint('No speech detected — tap to retry');
-      return;
-    }
-
-    if (sessionToken === 'local_concierge') {
-      setVoiceHint('Offline mode: server speech transcription is unavailable. Type below or use a browser with Web Speech.');
-      return;
-    }
-
-    setVoiceHint('Transcribing your voice…');
-    try {
-      const stt = await api.transcribeVoiceAudio(
-        result.blob,
-        consentLang,
-        sessionId,
-        sessionToken,
-      );
-      if (stt.empty_speech || !stt.transcript.trim()) {
-        setVoiceHint('No speech detected — tap to retry');
-        return;
-      }
-      if (stt.detected_language) {
-        setDetectedLangLabel(stt.detected_language);
-      }
-      setVoiceTranscript(stt.transcript.trim());
-      setVoiceHint('Checking live availability and safety rules…');
-      await handleSend(stt.transcript.trim(), true);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Speech recognition unavailable.';
-      if (/offline|unavailable|503|failed to fetch/i.test(msg)) {
-        setVoiceHint('Server speech transcription is offline — type your message below or use Chrome/Edge for browser voice input.');
-      } else {
-        setVoiceHint(`${msg} You can tap to retry or type below.`);
-      }
-    }
-  }, [consentLang, sessionId, sessionToken, handleSend]);
-
-  const startVoiceListen = useCallback(async () => {
-    // Barge-in: stop TTS and abort any active response before opening mic
-    if (inFlightRef.current || loading) {
-      interruptActiveTurn();
-    } else {
-      stopVoiceReply();
-    }
-
-    const perm = await queryMicPermission();
-    if (perm === 'denied') {
-      setVoiceHint('Microphone access was blocked. Allow mic permission in browser settings, or type below.');
-      return;
-    }
-
-    const browser = window as typeof window & {
-      SpeechRecognition?: new () => BrowserRecognition;
-      webkitSpeechRecognition?: new () => BrowserRecognition;
-    };
-    const Recognition = browser.SpeechRecognition || browser.webkitSpeechRecognition;
-
-    if (!Recognition) {
-      if (typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function' && typeof MediaRecorder !== 'undefined') {
-        await startRecorderCapture();
-      } else {
-        setVoiceHint('Voice input is not available in this browser. You can still type and hear replies.');
-      }
-      return;
-    }
-
-    const recognition = new Recognition();
-    recognition.lang =
-      consentLang === 'hindi' ? 'hi-IN' : consentLang === 'english' ? 'en-US' : 'en-IN';
-    recognition.interimResults = true;
-    recognition.continuous = false;
-    recognitionRef.current = recognition;
-
-    let finalTranscript = '';
-    let latestTranscript = '';
-    let hadError = false;
-    let switchedToRecorder = false;
-
-    setVoiceTranscript('');
-    setVoiceListening(true);
-    setVoiceHint('Listening — speak naturally.');
-
-    // Optionally attach getUserMedia RMS meter + disconnect monitor if available
-    if (typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function') {
-      const meterAbort = new AbortController();
-      micGetUserMediaAbortRef.current = meterAbort;
-      void startMicCaptureSession({
-        deviceId: selectedDeviceId || undefined,
-        enableRecorder: false,
-        onLevel: setVoiceLevel,
-        onTrackEnded: () => {
-          if (recognitionRef.current === recognition) {
-            try {
-              recognition.stop();
-            } catch {
-              // ignore
-            }
-          }
-          setVoiceListening(false);
-          setVoiceLevel(0);
-          setVoiceHint('Microphone disconnected. Reconnect your mic and tap the orb to retry.');
-        },
-        signal: meterAbort.signal,
-      })
-        .then((session) => {
-          if (recognitionRef.current !== recognition || meterAbort.signal.aborted) {
-            session.cancel();
-            return;
-          }
-          micCaptureRef.current = session;
-        })
-        .catch(() => {
-          // Live level meter is progressive enhancement; Web Speech works without it
-        });
-    }
-
-    recognition.onresult = (event) => {
-      const segments: string[] = [];
-      for (let index = 0; index < event.results.length; index += 1) {
-        const seg = event.results[index]?.[0]?.transcript?.trim();
-        if (seg) segments.push(seg);
-        if (event.results[index]?.isFinal) {
-          finalTranscript = segments.join(' ');
-        }
-      }
-      latestTranscript = segments.join(' ').trim();
-      setVoiceTranscript(latestTranscript);
-    };
-
-    recognition.onerror = (event) => {
-      hadError = true;
-      setVoiceListening(false);
-      if (micCaptureRef.current) {
-        micCaptureRef.current.cancel();
-        micCaptureRef.current = null;
-      }
-      setVoiceLevel(0);
-
-      if (
-        (event.error === 'network' || event.error === 'service-not-allowed') &&
-        typeof navigator !== 'undefined' &&
-        typeof navigator.mediaDevices?.getUserMedia === 'function' &&
-        typeof MediaRecorder !== 'undefined'
-      ) {
-        switchedToRecorder = true;
-        recognitionRef.current = null;
-        void startRecorderCapture();
-        return;
-      }
-
-      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
-        setVoiceHint('Microphone access was blocked. Allow mic permission in browser settings, or type below.');
-      } else if (event.error === 'audio-capture') {
-        setVoiceHint('No microphone found. Check your mic input, or type below.');
-      } else {
-        setVoiceHint('No speech detected. Tap the orb and speak clearly.');
-      }
-    };
-
-    recognition.onend = () => {
-      if (switchedToRecorder) return;
-      if (recognitionRef.current === recognition) {
-        recognitionRef.current = null;
-      }
-      if (micGetUserMediaAbortRef.current) {
-        micGetUserMediaAbortRef.current.abort();
-        micGetUserMediaAbortRef.current = null;
-      }
-      if (micCaptureRef.current) {
-        micCaptureRef.current.cancel();
-        micCaptureRef.current = null;
-      }
-      setVoiceListening(false);
-      setVoiceLevel(0);
-
-      const spoken = finalTranscript.trim() || latestTranscript.trim();
-      if (spoken) {
-        setVoiceHint('Checking live availability and safety rules…');
-        void handleSend(spoken, true);
-      } else if (!hadError) {
-        setVoiceHint('No speech detected. Tap the orb to try again.');
-      }
-    };
-
-    try {
-      recognition.start();
-    } catch {
-      stopMicAndRecognition();
-      setVoiceHint('Unable to start the microphone. Please try again.');
-    }
-  }, [
-    loading,
-    interruptActiveTurn,
-    stopVoiceReply,
-    consentLang,
-    selectedDeviceId,
-    startRecorderCapture,
-    handleSend,
-    stopMicAndRecognition,
-  ]);
-
-  startListeningRef.current = () => {
-    void startVoiceListen();
-  };
-
-  const toggleVoiceListen = () => {
-    if (voiceListening) {
-      if (micRecordingMode) {
-        void stopAndTranscribeRecorder();
-        return;
-      }
-      if (recognitionRef.current) {
-        recognitionRef.current.stop();
-        return;
-      }
-      stopMicAndRecognition();
-      return;
-    }
-    void startVoiceListen();
-  };
-
-  const switchToBrowserVoiceOrb = async () => {
-    await disconnectLivekit();
-    setLivekitRoom(null);
-    await startSession(selectedCallerIdx, 'voice');
-    setVoiceHint('Switched to Browser Voice Orb. Tap the orb to speak.');
-  };
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
@@ -1279,21 +406,8 @@ export default function CustomerReceptionist({
               aria-label="Synthetic Caller"
               value={selectedCallerIdx}
               onChange={(e) => {
-                interruptActiveTurn();
-                stopMicAndRecognition();
-                closeVoiceWs();
-                void disconnectLivekit();
+                resetSession();
                 setSelectedCallerIdx(Number(e.target.value));
-                setSessionId(null);
-                setSessionToken(null);
-                setActiveHold(null);
-                setError(null);
-                setLastFailedText(null);
-                setMessages([]);
-                setIsVoiceActive(false);
-                setLivekitRoom(null);
-                setVoiceTranscript('');
-                lastSubmitRef.current = { text: '', at: 0 };
               }}
             >
               {SYNTHETIC_CALLERS.map((c, idx) => (
@@ -1332,7 +446,7 @@ export default function CustomerReceptionist({
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => startSession(selectedCallerIdx, 'chat')}
+              onClick={() => startSession(selectedCallerIdx)}
               disabled={loading}
               className="btn sun sm flex-1 min-w-[132px] whitespace-nowrap"
             >
@@ -1355,328 +469,7 @@ export default function CustomerReceptionist({
           </div>
         </div>
 
-        <div className="rounded-xl border border-[var(--line)] p-3.5 space-y-2.5" style={{ background: 'var(--paper)' }}>
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-[0.1em] muted flex items-center gap-1.5">
-              <Mic className="w-3.5 h-3.5 text-[var(--sun)]" aria-hidden="true" />
-              2. Voice Assistant (LiveKit + Gemini Live)
-            </span>
-            <span className={`pill ${voiceMode === 'LIVE' ? 'ok' : 'low'}`}>{voiceMode}</span>
-          </div>
-          <p className="text-xs text-[var(--ink-2)]">
-            Allow recording consent to speak in your browser or receive an AI phone call.
-          </p>
-
-          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Voice language selection">
-            {(
-              [
-                { id: 'auto', label: 'Auto' },
-                { id: 'hinglish', label: 'Hinglish' },
-                { id: 'english', label: 'English' },
-                { id: 'hindi', label: 'Hindi' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                aria-pressed={consentLang === opt.id}
-                onClick={() => setConsentLang(opt.id)}
-                className={`chip${consentLang === opt.id ? ' on' : ''}`}
-              >
-                {opt.label}
-              </button>
-            ))}
-            {detectedLangLabel ? (
-              <span className="pill ok text-[11px]" aria-live="polite">
-                Detected: {detectedLangLabel}
-              </span>
-            ) : null}
-          </div>
-
-          <p className="note text-[var(--ink-2)]">{consentPrompt}</p>
-
-          <label className="check cursor-pointer">
-            <input
-              type="checkbox"
-              checked={consentGiven}
-              onChange={(e) => setConsentGiven(e.target.checked)}
-            />
-            <span>I agree to voice recording for booking &amp; safety accuracy</span>
-          </label>
-
-          {audioDevices.length > 0 && (
-            <div className="field">
-              <label htmlFor="voice-mic-select" className="text-xs">Microphone device</label>
-              <select
-                id="voice-mic-select"
-                aria-label="Microphone device"
-                value={selectedDeviceId}
-                onChange={(e) => setSelectedDeviceId(e.target.value)}
-              >
-                {audioDevices.map((d) => (
-                  <option key={d.deviceId} value={d.deviceId}>
-                    {d.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 gap-2">
-            <button
-              type="button"
-              data-testid="livekit-voice-btn"
-              disabled={livekitConnecting || !consentGiven}
-              onClick={async () => {
-                if (livekitConnected && livekitRoomRef.current) {
-                  await disconnectLivekit();
-                  setVoiceHint('LiveKit voice room disconnected.');
-                  return;
-                }
-                await disconnectLivekit();
-                const caller = getActiveCaller();
-                setLivekitConnecting(true);
-                setError(null);
-                try {
-                  const res = await api.createLivekitToken({
-                    phone: caller.phone,
-                    name: caller.name,
-                    consent_given: consentGiven,
-                    consent_lang: consentLang,
-                  });
-                  setSessionId(res.session_id);
-                  setSessionToken(res.session_token);
-                  setLivekitRoom({ room_name: res.room_name, livekit_url: res.livekit_url, mode: res.voice_mode });
-                  setIsVoiceActive(true);
-                  setWhatsappView(false);
-
-                  try {
-                    const { Room, RoomEvent, Track } = await import('livekit-client');
-                    if (livekitRoomRef.current) {
-                      await livekitRoomRef.current.disconnect();
-                      livekitRoomRef.current = null;
-                    }
-                    const room = new Room({ adaptiveStream: true, dynacast: true });
-                    room.on(RoomEvent.TrackSubscribed, (track) => {
-                      if (track.kind === Track.Kind.Audio && livekitAudioRef.current) {
-                        track.detach();
-                        track.attach(livekitAudioRef.current);
-                        void livekitAudioRef.current.play().catch(() => {});
-                      }
-                    });
-                    room.on(RoomEvent.ParticipantConnected, () => {
-                      clearLivekitTimer();
-                      setLivekitAgentWaiting(false);
-                      setVoiceHint('LiveKit agent joined. Speak naturally in Hindi, English, or Hinglish.');
-                    });
-                    room.on(RoomEvent.TranscriptionReceived, (segments, participant) => {
-                      const text = segments
-                        .map((s) => s.text)
-                        .join(' ')
-                        .trim();
-                      if (!text) return;
-                      const isLocal = participant?.isLocal ?? false;
-                      setMessages((prev) => {
-                        const segId = `lk_${segments[0]?.id || Date.now()}_${isLocal ? 'u' : 'a'}`;
-                        const existing = prev.find((m) => m.id === segId);
-                        if (existing) {
-                          return prev.map((m) => (m.id === segId ? { ...m, text } : m));
-                        }
-                        return [
-                          ...prev,
-                          {
-                            id: segId,
-                            role: isLocal ? 'customer' : 'assistant',
-                            text,
-                          },
-                        ];
-                      });
-                    });
-                    room.on(RoomEvent.DataReceived, (payload, participant) => {
-                      try {
-                        const decoded = new TextDecoder().decode(payload);
-                        const parsed = JSON.parse(decoded) as { text?: string; role?: string };
-                        if (parsed.text) {
-                          const role =
-                            parsed.role === 'customer' || participant?.isLocal ? 'customer' : 'assistant';
-                          setMessages((prev) => [
-                            ...prev,
-                            { id: `lk_data_${Date.now()}`, role, text: parsed.text! },
-                          ]);
-                        }
-                      } catch {
-                        // ignore non-JSON data messages
-                      }
-                    });
-                    room.on(RoomEvent.TrackUnsubscribed, (track) => {
-                      if (track.kind === Track.Kind.Audio) {
-                        track.detach();
-                      }
-                    });
-                    room.on(RoomEvent.Reconnecting, () => {
-                      setLivekitReconnecting(true);
-                      setVoiceHint('Reconnecting to LiveKit voice room…');
-                    });
-                    room.on(RoomEvent.Reconnected, () => {
-                      setLivekitReconnecting(false);
-                      setVoiceHint('Reconnected! Speak naturally in Hindi, English, or Hinglish.');
-                    });
-                    room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
-                      const localIsSpeaking = speakers.some((s) => s.identity === room.localParticipant.identity);
-                      const agentIsSpeaking = speakers.some((s) => s.identity !== room.localParticipant.identity);
-                      setVoiceListening(localIsSpeaking);
-                      setVoiceSpeaking(agentIsSpeaking);
-                    });
-                    room.on(RoomEvent.MediaDevicesError, (deviceErr) => {
-                      const msg = deviceErr instanceof Error ? deviceErr.message : 'Microphone or audio device error.';
-                      setError(`Audio device error: ${msg}`);
-                    });
-                    room.on(RoomEvent.Disconnected, () => {
-                      clearLivekitTimer();
-                      room.removeAllListeners();
-                      setLivekitConnected(false);
-                      setLivekitAgentWaiting(false);
-                      setLivekitReconnecting(false);
-                      setLivekitMuted(false);
-                      setVoiceListening(false);
-                      setVoiceSpeaking(false);
-                      if (livekitAudioRef.current) {
-                        livekitAudioRef.current.srcObject = null;
-                      }
-                      livekitRoomRef.current = null;
-                    });
-                    await room.connect(res.livekit_url, res.participant_token);
-                    if (typeof room.startAudio === 'function') {
-                      await room.startAudio().catch(() => {});
-                    }
-                    livekitRoomRef.current = room;
-                    await room.localParticipant.setMicrophoneEnabled(
-                      true,
-                      selectedDeviceId ? { deviceId: selectedDeviceId } : undefined,
-                    );
-                    setLivekitConnected(true);
-                    setLivekitMuted(false);
-                    if (room.remoteParticipants && room.remoteParticipants.size > 0) {
-                      setLivekitAgentWaiting(false);
-                      setVoiceHint('Connected to LiveKit + Gemini Live room. Speak naturally in Hindi, English, or Hinglish.');
-                    } else {
-                      setVoiceHint('Connected to LiveKit room — waiting for AI voice worker…');
-                      livekitAgentTimerRef.current = window.setTimeout(() => {
-                        if (livekitRoomRef.current === room && (!room.remoteParticipants || room.remoteParticipants.size === 0)) {
-                          setLivekitAgentWaiting(true);
-                          setVoiceHint('No LiveKit voice worker joined yet. You can switch to Browser Voice Orb.');
-                        }
-                      }, 6000);
-                    }
-                  } catch (rtcErr) {
-                    clearLivekitTimer();
-                    try {
-                      await livekitRoomRef.current?.disconnect();
-                    } catch {
-                      // ignore disconnect error
-                    }
-                    livekitRoomRef.current = null;
-                    const rawMsg = rtcErr instanceof Error ? rtcErr.message : 'WebRTC mic/room connection failed.';
-                    const friendlyMsg = /notallowed|permission|denied/i.test(rawMsg)
-                      ? 'Microphone permission denied. Please allow mic access in your browser and try again.'
-                      : rawMsg;
-                    setLivekitConnected(false);
-                    setLivekitRoom({
-                      room_name: res.room_name,
-                      livekit_url: res.livekit_url,
-                      mode: res.voice_mode,
-                      error: `Room token minted, but WebRTC audio failed: ${friendlyMsg}`,
-                    });
-                  }
-                } catch (err) {
-                  const msg = err instanceof Error ? err.message : 'LiveKit room connection failed.';
-                  if (/not configured|failed to fetch|networkerror|load failed|unexpected response|503/i.test(msg)) {
-                    await startSession(selectedCallerIdx, 'voice');
-                    setLivekitRoom({
-                      room_name: `browser-voice-${selectedCallerIdx}`,
-                      livekit_url: 'Browser Web Speech + OkGhumo AI',
-                      mode: 'SIMULATED',
-                    });
-                  } else {
-                    setError(msg);
-                    setLivekitRoom({ room_name: 'UNAVAILABLE', livekit_url: '', mode: voiceMode, error: msg });
-                  }
-                } finally {
-                  setLivekitConnecting(false);
-                }
-              }}
-              className="btn sun sm block"
-              title={!consentGiven ? 'Check the recording consent box above first' : 'Connect to LiveKit Agents + Gemini Live voice room'}
-            >
-              {livekitConnecting ? 'Connecting LiveKit…' : livekitConnected ? 'Disconnect LiveKit Voice' : 'Start LiveKit + Gemini Live'}
-            </button>
-
-            <audio ref={livekitAudioRef} autoPlay playsInline className="hidden" />
-
-            {livekitConnected && (
-              <button
-                type="button"
-                data-testid="livekit-mute-btn"
-                onClick={async () => {
-                  const nextMuted = !livekitMuted;
-                  try {
-                    await livekitRoomRef.current?.localParticipant?.setMicrophoneEnabled(!nextMuted);
-                    setLivekitMuted(nextMuted);
-                    setVoiceHint(nextMuted ? 'Microphone muted.' : 'Microphone live — speak naturally.');
-                  } catch {
-                    setError('Unable to toggle microphone state.');
-                  }
-                }}
-                className="btn ghost sm block"
-              >
-                {livekitMuted ? 'Unmute Mic' : 'Mute Mic'}
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => startSession(selectedCallerIdx, 'voice')}
-              disabled={loading || !consentGiven}
-              className="btn ghost sm block"
-            >
-              {consentGiven ? 'Start Browser Voice Orb' : 'Confirm consent for voice'}
-            </button>
-          </div>
-
-          {livekitRoom && (
-            <div className="text-xs p-2.5 rounded-xl border border-[var(--line)] space-y-1.5" style={{ background: 'var(--card)' }} data-testid="livekit-room-status">
-              <div className="flex items-center justify-between gap-2">
-                <strong>LiveKit Room: {livekitRoom.room_name}</strong>
-                <span className="pill">{livekitRoom.mode}</span>
-              </div>
-              {livekitRoom.error ? (
-                <p style={{ color: 'var(--bad)' }}>{livekitRoom.error}</p>
-              ) : (
-                <p className="mt-1 muted">
-                  {livekitReconnecting
-                    ? 'Reconnecting WebRTC audio…'
-                    : livekitConnected
-                      ? voiceSpeaking
-                        ? 'AI Speaking (interrupt anytime)'
-                        : voiceListening
-                          ? 'Listening to you…'
-                          : 'Live WebRTC audio active'
-                      : 'Gemini Live + LiveKit Agents ready'}{' '}
-                  ({livekitRoom.livekit_url})
-                </p>
-              )}
-              {(livekitAgentWaiting || livekitRoom.error) && (
-                <button
-                  type="button"
-                  onClick={() => void switchToBrowserVoiceOrb()}
-                  className="voice-livekit-fallback"
-                >
-                  Switch to Browser Voice Orb
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+        <VapiVoiceControls key={voiceReset} caller={getActiveCaller()} />
 
         <details className="border-t border-[var(--line)] pt-3">
           <summary className="text-xs font-semibold uppercase tracking-[0.1em] muted cursor-pointer">
@@ -1710,25 +503,6 @@ export default function CustomerReceptionist({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {isVoiceActive && (
-              <div className="pill ok voice-meter" title="Voice active" aria-label="Voice activity meter">
-                {METER_BASE_BARS.map((baseH, i) => {
-                  const barHeight = voiceListening
-                    ? Math.round(6 + voiceLevel * (baseH + 4))
-                    : voiceSpeaking
-                    ? baseH
-                    : 6;
-                  return (
-                    <span
-                      key={i}
-                      className={`voice-meter-bar${voiceSpeaking ? ' is-animating' : ''}`}
-                      style={{ height: `${barHeight}px`, animationDelay: `${i * 120}ms` }}
-                    />
-                  );
-                })}
-                <span className="ml-1">Voice Live</span>
-              </div>
-            )}
             {(sessionId || messages.length > 0) && (
               <button
                 type="button"
@@ -1751,105 +525,6 @@ export default function CustomerReceptionist({
             </button>
           </div>
 
-          {isVoiceActive && (
-            <section className="voice-agent" aria-label="OkGhumo voice agent">
-              <div className="voice-agent-main">
-                <button
-                  type="button"
-                  className={`voice-agent-orb${voiceListening ? ' is-listening' : ''}${voiceSpeaking ? ' is-speaking' : ''}${loading ? ' is-thinking' : ''}`}
-                  onClick={toggleVoiceListen}
-                  aria-pressed={voiceListening}
-                  aria-label={voiceListening ? 'Stop listening' : 'Speak with OkGhumo'}
-                >
-                  <span className="voice-agent-ripple" />
-                  <span className="voice-agent-core">
-                    {voiceListening ? <MicOff className="w-5 h-5" /> : voiceSpeaking ? <Volume2 className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
-                  </span>
-                </button>
-                <div className="voice-agent-copy" aria-live="polite">
-                  <strong>
-                    {voiceListening
-                      ? micRecordingMode
-                        ? 'Recording'
-                        : 'Listening'
-                      : voiceSpeaking
-                      ? 'Speaking'
-                      : loading
-                      ? 'Thinking'
-                      : 'Voice concierge ready'}
-                  </strong>
-                  <span>{voiceTranscript || voiceHint}</span>
-                </div>
-                {(voiceListening || voiceSpeaking || loading) && (
-                  <button
-                    type="button"
-                    className="voice-agent-stop"
-                    onClick={() => {
-                      interruptActiveTurn();
-                      stopMicAndRecognition();
-                      setVoiceHint('Stopped. Tap the orb to speak again.');
-                    }}
-                    aria-label="Stop voice agent"
-                  >
-                    <Square className="w-3.5 h-3.5" aria-hidden="true" />
-                    Stop
-                  </button>
-                )}
-              </div>
-
-              <div className="voice-settings-row" role="group" aria-label="Voice playback settings">
-                <button
-                  type="button"
-                  className={`voice-mini-btn${handsFree ? ' is-on' : ''}`}
-                  aria-pressed={handsFree}
-                  onClick={() => setHandsFree((prev) => !prev)}
-                >
-                  Hands-free: {handsFree ? 'On' : 'Off'}
-                </button>
-                <button
-                  type="button"
-                  className={`voice-mini-btn${autoSpeak ? ' is-on' : ''}`}
-                  aria-pressed={autoSpeak}
-                  onClick={() => {
-                    setAutoSpeak((prev) => {
-                      if (prev) stopVoiceReply();
-                      return !prev;
-                    });
-                  }}
-                >
-                  Auto-speak: {autoSpeak ? 'On' : 'Off'}
-                </button>
-                <button
-                  type="button"
-                  className={`voice-mini-btn${muted ? ' is-on' : ''}`}
-                  aria-pressed={muted}
-                  aria-label={muted ? 'Unmute voice output' : 'Mute voice output'}
-                  onClick={() => {
-                    setMuted((prev) => {
-                      if (!prev) stopVoiceReply();
-                      return !prev;
-                    });
-                  }}
-                >
-                  {muted ? <VolumeX className="w-3.5 h-3.5" aria-hidden="true" /> : <Volume2 className="w-3.5 h-3.5" aria-hidden="true" />}
-                  {muted ? 'Muted' : 'Audio On'}
-                </button>
-                <label className="voice-speed-label">
-                  <span>Speed</span>
-                  <select
-                    aria-label="Speech speed"
-                    value={speechSpeed}
-                    onChange={(e) => setSpeechSpeed(Number(e.target.value))}
-                  >
-                    <option value={0.85}>0.85x</option>
-                    <option value={1}>1.0x</option>
-                    <option value={1.15}>1.15x</option>
-                    <option value={1.25}>1.25x</option>
-                  </select>
-                </label>
-              </div>
-            </section>
-          )}
 
           {activeHold && (
             <div className="note warn w-full flex flex-wrap items-center justify-between gap-2 !py-2 !px-3.5 text-xs font-semibold">

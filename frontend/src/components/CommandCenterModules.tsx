@@ -1015,23 +1015,29 @@ export function VoiceAndWhatsAppTab({
           <div>
             <h3 className="text-lg font-semibold flex items-center gap-2">
               <Mic className="w-4 h-4 text-[var(--sun)]" aria-hidden="true" />
-              Voice Assistant ({voice?.provider || 'LIVEKIT'})
+              Voice Assistant ({voice?.provider || 'VAPI'})
             </h3>
-            <p className="text-xs muted">LiveKit WebRTC + Gemini Live status and recent consent-verified voice sessions.</p>
+            <p className="text-xs muted">Vapi readiness and recent consented voice calls.</p>
           </div>
-          <span className={`pill ${voice?.mode === 'LIVE' ? 'ok' : 'low'}`}>{voice?.mode || 'SIMULATED'}</span>
+          <span className={`pill ${voice?.mode === 'LIVE' ? 'ok' : 'low'}`}>{voice?.mode || 'NOT_CONFIGURED'}</span>
         </div>
 
-        <div className="grid grid-cols-2 gap-3 text-xs">
-          <div className="card">
-            <div className="muted">LiveKit Room Engine</div>
-            <strong className="block mt-1">{voice?.livekit_configured ? 'Connected & Ready' : 'Not Configured'}</strong>
-          </div>
-          <div className="card">
-            <div className="muted">Gemini Live Audio</div>
-            <strong className="block mt-1">{voice?.gemini_live_configured ? 'Configured' : 'Fallback Mode'}</strong>
-          </div>
+        <div className="card text-xs">
+          <div className="muted">Web voice</div>
+          <strong className="block mt-1">{voice?.vapi_configured ? 'Configured' : 'Not configured'}</strong>
         </div>
+        {!!voice?.recent_calls?.length && (
+          <div className="space-y-2">
+            <h4 className="text-xs font-semibold">Recent voice calls</h4>
+            {voice.recent_calls.slice(0, 5).map((call) => (
+              <div key={String(call.call_id)} className="card text-xs">
+                <strong>{String(call.status || 'Unknown')}</strong>
+                <span className="muted ml-2">{String(call.call_id)}</span>
+                {typeof call.ended_reason === 'string' && <p className="muted mt-1">{call.ended_reason}</p>}
+              </div>
+            ))}
+          </div>
+        )}
 
         <div className="space-y-2 pt-2 border-t border-[var(--line)]">
           <div className="text-xs font-semibold uppercase tracking-[0.08em] muted">

@@ -4,7 +4,7 @@ All endpoints are served under `/api` on `http://127.0.0.1:8000` (or your Railwa
 
 ## Health & Auth
 
-- `GET /api/health/ready` — Public readiness check (DB replica set, `APP_MODE`, Bolna, WhatsApp, LLM status).
+- `GET /api/health/ready` — Public readiness check (DB replica set, `APP_MODE`, Vapi, WhatsApp, LLM status).
 - `POST /api/auth/login` — Body: `{"username", "password"}` → `{"access_token", "owner_username", "operator_id"}` (200) or 401.
 - `GET /api/auth/me` — Owner Bearer required → `{"username", "role", "operator_id"}`.
 
@@ -18,9 +18,10 @@ All endpoints are served under `/api` on `http://127.0.0.1:8000` (or your Railwa
 - `POST /api/conversations/{session_id}/messages` — Header: `X-Session-Token`; Body: `{"text"}` → `{reply, tools_used, action_result, claim_recorded}` (401/403 on missing/mismatched token).
 - `POST /api/conversations/{session_id}/messages/stream` — Header: `X-Session-Token`; SSE `text/event-stream` yielding progressive `chunk` frames and final `done` metadata.
 - `GET /api/conversations/{session_id}/timeline` — Header: `X-Session-Token` → `{events}`.
-- `GET /api/voice/readiness` — Returns `mode` (`LIVE` | `SIMULATED` | `NOT_CONFIGURED`), `consent_prompts` (`hinglish`, `english`).
-- `POST /api/voice/session` — Body: `{"phone", "name", "consent_given", "consent_lang"}` → 200 or 403 if `consent_given=false`.
-- `POST /api/webhooks/voice` — Header: `X-Webhook-Secret` / `X-API-Key` / Bearer; idempotent on `(call_id, event_id)`, routes `call.turn` through shared orchestrator.
+- `GET /api/voice/readiness` reports Vapi configuration and the support widget's optional speech capabilities.
+- `POST /api/voice/vapi/session` accepts `phone`, `name`, `consent_given` and `consent_lang`. Requires consent and an explicit trusted browser origin. Returns the app session, short-lived Vapi public JWT, assistant ID, and per-call variables.
+- `GET /api/voice/vapi/session/{session_id}` requires `X-Session-Token` and returns the caller's call status, timestamps, end reason, transcript and spoken-turn history when available.
+- `POST /api/webhooks/vapi/browser` authenticates the raw body using `x-signature` and `x-timestamp`. Accepts `status-update`, `tool-calls` and `end-of-call-report`. The `ask_okghumo` function routes through the shared customer orchestrator. Tool result replay uses the Vapi tool call ID and the bound OkGhumo session.
 
 ## AI Concierge Support Chat & WebSockets
 

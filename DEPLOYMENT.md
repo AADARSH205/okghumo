@@ -32,6 +32,7 @@
    - `GEMINI_API_KEY=<your-gemini-key>`
    - `LIVEKIT_URL=<your LiveKit project URL>`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` for live browser voice
    - For a separate LiveKit worker service, configure the LiveKit variables, the same `VOICE_WEBHOOK_SECRET` and `INTERNAL_API_KEY`, and `OKGHUMO_API_URL` pointing to the backend. Set `USE_GEMINI_LIVE=1` with `GEMINI_API_KEY` for Gemini Live.
+   - For the Vapi browser assistant, follow the [Vapi voice setup](./README.md#vapi-voice-setup) and give its saved assistant and function tool the signed callback at `/api/webhooks/vapi/browser`.
    - `CORS_ORIGINS=https://<your-vercel-app>.vercel.app` (wildcards `*` are rejected in production)
 4. **Production Security Rules (Fail-Closed Startup):**
    - `create_app()` runs `validate_production_security(settings)` at boot when `APP_ENV=production` or `APP_MODE=LIVE`.

@@ -508,6 +508,16 @@ class VoiceSessionRequest(BaseModel):
         return norm
 
 
+class VapiVoiceSessionRequest(VoiceSessionRequest):
+    @field_validator("consent_lang", mode="before")
+    @classmethod
+    def _validate_consent_lang(cls, v: Any) -> str:
+        norm = str(v or "hinglish").strip().lower()
+        if norm not in ("auto", "hinglish", "english", "hindi"):
+            raise ValueError("consent_lang must be 'auto', 'hinglish', 'english', or 'hindi'.")
+        return norm
+
+
 class VoiceTTSRequest(BaseModel):
     text: str = Field(min_length=1, max_length=2000)
     lang: str = "hinglish"

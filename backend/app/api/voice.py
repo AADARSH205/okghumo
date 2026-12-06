@@ -1,13 +1,15 @@
+import json
 from typing import Any, Dict, Optional
 
-from fastapi import APIRouter, Body, Depends, File, Form, Header, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, Response
 
 from app.core.config import get_settings
 from app.core.security import verify_webhook_auth
-from app.models.schemas import VoiceSessionRequest, VoiceTTSRequest, VoiceWebhookRequest
+from app.models.schemas import VapiVoiceSessionRequest, VoiceSessionRequest, VoiceTTSRequest, VoiceWebhookRequest
 from app.services.language_service import list_languages
 from app.services.session_service import session_service
+from app.services import vapi_service
 from app.services.voice_service import voice_service
 
 router = APIRouter(tags=["voice"])
@@ -15,7 +17,7 @@ router = APIRouter(tags=["voice"])
 
 @router.get("/api/voice/readiness")
 async def voice_readiness():
-    return voice_service.get_readiness()
+    return {**voice_service.get_readiness(), "vapi_configured": get_settings().vapi_configured}
 
 
 @router.get("/api/voice/languages")
@@ -46,6 +48,22 @@ async def create_livekit_token(body: VoiceSessionRequest):
         consent_given=body.consent_given,
         consent_lang=body.consent_lang,
     )
+
+
+@router.post("/api/voice/vapi/session")
+async def create_vapi_voice_session(body: VapiVoiceSessionRequest, request: Request):
+    response = await vapi_service.start_call(body, request.headers.get("origin", ""))
+    return JSONResponse(response, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/voice/vapi/session/{session_id}")
+async def get_voice_session(
+    session_id: str,
+    response: Response,
+    x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
+):
+    response.headers["Cache-Control"] = "no-store"
+    return await vapi_service.call_details(session_id, x_session_token)
 
 
 @router.post("/api/voice/stt")
@@ -140,3 +158,20 @@ async def vapi_voice_webhook(
         consent_given=msg.get("consent_given", True),
         sequence_num=int(msg.get("sequence_num") or 1),
     )
+
+
+@router.post("/api/webhooks/vapi/browser")
+async def vapi_webhook(request: Request):
+    raw = bytearray()
+    async for chunk in request.stream():
+        if len(raw) + len(chunk) > 2 * 1024 * 1024:
+            raise HTTPException(413, "Vapi webhook payload is too large.")
+        raw.extend(chunk)
+    vapi_service.verify_signature(bytes(raw), request.headers.get("x-timestamp", ""), request.headers.get("x-signature", ""))
+    try:
+        envelope = json.loads(raw)
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid Vapi JSON.") from exc
+    if not isinstance(envelope, dict) or not isinstance(envelope.get("message"), dict):
+        raise HTTPException(422, "Vapi webhook message required.")
+    return await vapi_service.handle_event(envelope["message"])

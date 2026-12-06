@@ -8,9 +8,9 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115.6-009688?style=for-the-badge&logo=fastapi&logoColor=white)](./backend)
 [![React](https://img.shields.io/badge/React-18.3-61DAFB?style=for-the-badge&logo=react&logoColor=black)](./frontend)
 [![MongoDB](https://img.shields.io/badge/MongoDB-Replica_Set-47A248?style=for-the-badge&logo=mongodb&logoColor=white)](./ARCHITECTURE.md)
-[![LiveKit + Gemini](https://img.shields.io/badge/Voice-LiveKit_%2B_Gemini_Live-4285F4?style=for-the-badge&logo=google&logoColor=white)](./backend/livekit_agent.py)
+[![Vapi](https://img.shields.io/badge/Voice-Vapi-4285F4?style=for-the-badge)](#vapi-voice-setup)
 
-*Built for **Ganga Rapids Adventure Co. / Bucketlistt** — handling enquiries across Web Chat, LiveKit + Gemini Live Voice, and WhatsApp in Hindi, English, and Hinglish while enforcing capacity, 15-minute holds, and safety rules transactionally.*
+*Built for **Ganga Rapids Adventure Co. / Bucketlistt** — handling enquiries across Web Chat, Vapi Voice, and WhatsApp in Hindi, English, and Hinglish while enforcing capacity, 15-minute holds, and safety rules transactionally.*
 
 [Live Demo](https://okghumo-gemini.vercel.app/) · [Architecture](./ARCHITECTURE.md) · [API Guide](./API_GUIDE.md) · [Deployment](./DEPLOYMENT.md)
 
@@ -41,14 +41,14 @@ On a busy Saturday, adventure operators lose bookings when guides are on the riv
 
 - **Never promises unavailable seats:** Every availability check, 15-minute temporary hold, and 6→9 group resize runs inside MongoDB replica set ACID transactions.
 - **Deterministic safety gates:** Age, weight, guardian, and medical screening rules are enforced server-side—never guessed by an LLM.
-- **Grounded voice & chat:** Works across **Web Chat**, **LiveKit + Gemini Live WebRTC Voice**, and **WhatsApp** in **Hindi**, **English**, and **Hinglish**.
+- **Grounded voice & chat:** Works across **Web Chat**, **Vapi WebRTC Voice**, and **WhatsApp** in **Hindi**, **English**, and **Hinglish**.
 
 ---
 
 ## Key Features
 
 ### 1. 24×7 Multilingual AI Receptionist
-- **Hindi, English & Hinglish:** Natural code-switching across Web Chat, LiveKit + Gemini Live Voice, and WhatsApp.
+- **Hindi, English & Hinglish:** Natural code-switching across Web Chat, Vapi Voice, and WhatsApp.
 - **Scoped Customer Memory:** Remembers returning guests, active holds, and mid-conversation group-size updates (e.g. `6 → 9` seats) without restarting from zero.
 - **Grounded RAG & Streaming:** Uses verified catalog data (`knowledge_base.py`), SSE token streaming, and an out-of-domain guard that refuses unsupported queries without hallucinating.
 
@@ -56,9 +56,9 @@ On a busy Saturday, adventure operators lose bookings when guides are on the riv
 - **Zero-Oversell ACID Transactions:** `run_transaction` with `TransientTransactionError` retries guarantees atomic seat holds and resizes under concurrent load.
 - **Server-Side Safety Validation:** Enforces minimum/maximum age & weight limits (`ALLOWED`, `BLOCKED`, `REVIEW`) and escalates medical disclosures (such as pregnancy) to `NEEDS_OWNER_CALL`.
 
-### 3. LiveKit + Gemini Live Voice Pipeline
-- **WebRTC Audio in Browser:** Connects directly via `livekit-client` with microphone mute/unmute, active speaker detection, and automatic reconnection handling.
-- **Grounded Voice Worker:** [backend/livekit_agent.py](./backend/livekit_agent.py) exposes 5 backend function tools (`check_availability`, `validate_safety`, `validate_and_hold`, `modify_hold`, `record_voice_turn`) with barge-in interruption support.
+### 3. Vapi Voice Assistant
+- Browser calls support microphone selection, mute, live captions, and interruption.
+- The Vapi assistant calls OkGhumo’s shared booking desk for verified prices, availability, safety rules, holds, and staff escalation.
 
 ### 4. Saturday Command Center
 - **Today's To-Do & Promise Board:** Surfaces pending callbacks, active temporary holds, safety alerts, and estimated revenue at risk.
@@ -86,8 +86,8 @@ On a busy Saturday, adventure operators lose bookings when guides are on the riv
 | Layer | Technologies |
 |---|---|
 | **Backend** | Python 3.12, FastAPI `0.115.6`, Uvicorn `0.34.0`, Pydantic `>=2.12.5`, Motor `3.7.0`, PyMongo `4.11.1`, PyJWT `2.10.1`, HTTPX `0.28.1` |
-| **AI & Voice** | `google-genai` (`gemini-3.5-flash-lite`), Optional Groq (`openai/gpt-oss-20b`), LiveKit Agents SDK + Gemini Live (`livekit-agents`), Web Speech API fallback |
-| **Frontend** | React `18.3.1`, TypeScript `6.0`, Vite `8.0`, Tailwind CSS `4.2`, `livekit-client`, Lucide React |
+| **AI & Voice** | `google-genai` (`gemini-3.5-flash-lite`), Optional Groq (`openai/gpt-oss-20b`), Vapi Web SDK, Web Speech API for support chat |
+| **Frontend** | React `18.3.1`, TypeScript `6.0`, Vite `8.0`, Tailwind CSS `4.2`, `@vapi-ai/web`, Lucide React |
 | **Database** | MongoDB 7+ Replica Set (`rs0` locally / MongoDB Atlas in production) |
 | **Testing** | Pytest + `pytest-asyncio` (backend), Vitest + Testing Library + `tsc` (frontend) |
 
@@ -97,8 +97,9 @@ On a busy Saturday, adventure operators lose bookings when guides are on the riv
 
 ```mermaid
 flowchart LR
-  UI["React Frontend + LiveKit WebRTC"] -->|REST / SSE / WS| API["FastAPI Backend"]
-  LK["LiveKit Agents Worker (Gemini Live)"] -->|Function Tools & Webhooks| API
+  UI["React Frontend"] -->|REST / SSE / WS| API["FastAPI Backend"]
+  UI -->|WebRTC| VAPI["Vapi Assistant"]
+  VAPI -->|Signed lifecycle events and function calls| API
   WA["WhatsApp Ingress"] --> API
   API --> ORCH["Conversation Orchestrator"]
   ORCH --> KB["Verified KB + RAG"]
@@ -133,14 +134,7 @@ cp .env.example .env
 .venv/bin/uvicorn app.main:app --reload --port 8000
 ```
 
-### 2. LiveKit Voice Worker *(Optional for live WebRTC audio)*
-```bash
-cd backend
-.venv/bin/pip install -r requirements-livekit.txt
-.venv/bin/python livekit_agent.py start
-```
-
-### 3. Frontend Setup
+### 2. Frontend Setup
 ```bash
 cd frontend
 npm install
@@ -163,14 +157,29 @@ Configure these in `backend/.env` (see [backend/.env.example](./backend/.env.exa
 | `OWNER_USERNAME` / `OWNER_PASSWORD` | Demo Command Center login | `owner` / `okghumo-demo-pass` |
 | `GEMINI_API_KEY` / `GEMINI_MODEL` | LLM orchestration (`google-genai`) | `gemini-3.5-flash-lite` |
 | `GROQ_API_KEY` | Optional secondary LLM provider | *(optional)* |
-| `LIVEKIT_URL` / `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | LiveKit Cloud/server credentials | *(required for `LIVE` voice)* |
-| `GEMINI_LIVE_MODEL` / `USE_GEMINI_LIVE` | Gemini Live realtime voice worker config | `gemini-2.5-flash-native-audio-preview-12-2025` / `1` |
-| `INTERNAL_API_KEY` / `VOICE_WEBHOOK_SECRET` | Server-to-server tool & webhook auth | *(change in production)* |
+| `VAPI_PRIVATE_API_KEY`, `VAPI_ORG_ID`, `VAPI_ASSISTANT_ID` | Server-side Vapi provisioning and browser token signing | Required for voice calls |
+| `VAPI_WEBHOOK_SECRET` | Dedicated Vapi HMAC secret, minimum 32 characters | Required for voice calls |
+| `VAPI_WEBHOOK_URL`, `VAPI_WEBHOOK_CREDENTIAL_ID` | Public HTTPS endpoint and Vapi dashboard credential ID | Required for assistant provisioning |
+| `CORS_ORIGINS` | Frontend origins permitted to call the backend | Include the deployed frontend origin |
+| `VAPI_WEB_ORIGIN` | Optional single browser origin allowed to request Vapi call tokens | Defaults to the explicit CORS origins |
+| `INTERNAL_API_KEY` | Existing server-to-server tool auth | Required in production |
 | `WHATSAPP_*` / `TWILIO_*` | Optional Meta or Twilio WhatsApp config | `SIMULATED` |
 
 Frontend (`frontend/.env`):
 - `VITE_API_URL` — Backend URL (e.g. `http://localhost:8000` locally or Railway URL in production)
 - `VITE_WHATSAPP_NUMBER` — Display/link WhatsApp number for demo links
+
+## Vapi voice setup
+
+1. In the [Vapi dashboard](https://dashboard.vapi.ai/), copy your private API key and organization ID. Keep the key in the backend environment. The browser receives an origin- and assistant-scoped public JWT that expires after two minutes.
+2. In **Integrations → Server Configuration**, create an HMAC custom credential. Use a unique secret of at least 32 characters and copy it to `VAPI_WEBHOOK_SECRET`. Select SHA-256, hex encoding, headers `x-signature` and `x-timestamp`, and payload format `{timestamp}.{body}`. Leave the signature prefix and Base64 secret options off. Set `VAPI_WEBHOOK_CREDENTIAL_ID` to the credential ID. Use Vapi retries with a total delay under five minutes. [Vapi signing configuration](https://docs.vapi.ai/server-url/end-of-call-report#verify-requests)
+3. Set `VAPI_WEBHOOK_URL` to your public backend URL ending in `/api/webhooks/vapi/browser`. For local tests with actual Vapi callbacks, use a public HTTPS tunnel to the backend and add your local frontend origin to `CORS_ORIGINS`. In production, use the deployed HTTPS origin in both `CORS_ORIGINS` and Vapi’s allowed origin configuration where applicable.
+4. From `backend`, run `.venv/bin/python configure_vapi.py`. Save the printed `VAPI_ASSISTANT_ID` in the backend environment and restart the API. Run the command with that ID set to update the dedicated assistant. The command publishes its model, voice, transcription, tool, webhook and call-limit settings.
+5. Open the receptionist, select a microphone and language, consent, and start a call. Ask about live availability, speak over a response, and end the call. Confirm the saved transcript and call status, and confirm delivery of `tool-calls` and `end-of-call-report` in the Vapi dashboard. Check funding and model availability in the Vapi account if setup fails.
+
+Live calls use Deepgram Nova 3, OpenAI GPT-5 mini and Vapi Voices V2 with Vapi-managed fallback. OkGhumo stores text transcripts in MongoDB after consent. This assistant disables audio and video recording. Production calls use a fresh guest profile since the receptionist’s phone field is unverified. The support chat widget still supports speech input and playback in its own conversation.
+
+For migration, retire the separate Railway voice worker after the Vapi smoke test. Existing historical call records can remain in MongoDB. The backend deployment uses the regular web service only. [Web call configuration](https://docs.vapi.ai/quickstart/web)
 
 ---
 
@@ -184,7 +193,7 @@ cd backend && .venv/bin/pytest -v
 cd frontend && npm run typecheck && npm test && npm run build
 ```
 
-- **Oki Voice Pipeline:** Supports WebRTC (`livekit-client` + Gemini Live / Deepgram + Cartesia), browser Voice Orb (`voiceAudio.ts`), mic device selection, echo-guard delay, and barge-in interruption handling.
+- **Oki voice:** Vapi handles receptionist calls. The independent support chat widget retains browser speech input and optional server STT/TTS.
 
 ---
 
@@ -200,11 +209,9 @@ okghumo/
 │   │   ├── models/           # Pydantic domain & API schemas
 │   │   ├── orchestrator/     # Shared AI Receptionist orchestrator + guardrails + SSE
 │   │   └── services/         # Availability, Hold, Safety, Memory, KB, Triage, Claim, Reschedule, Rescue, Promises, Passport
-│   ├── livekit_agent.py      # LiveKit Agents + Gemini Live voice worker
+│   ├── configure_vapi.py     # Create or update the saved Vapi assistant
 │   ├── requirements.txt      # FastAPI backend dependencies
-│   ├── requirements-livekit.txt
 │   ├── railway.json          # Railway web service config
-│   ├── railway.worker.json   # Railway LiveKit worker config
 │   └── tests/                # Pytest test suite
 ├── frontend/
 │   ├── public/media/         # Editorial SVG assets
@@ -240,8 +247,8 @@ okghumo/
 - **Research transparency (`REAL_WORLD_RESEARCH`):** Problem discovery and Single Window compliance insights are documented separately from synthetic operational fixtures (see [DATA_PROVENANCE.md](./DATA_PROVENANCE.md) and [OPERATOR_INTERVIEW_GUIDE.md](./OPERATOR_INTERVIEW_GUIDE.md)).
 - **Demo DB isolation:** Production mode (`APP_ENV=production` / `APP_MODE=LIVE`) skips auto-seeding and blocks `/api/demo/reset` and `/api/demo/weather` with HTTP `403`.
 
-- **No frontend secrets:** All LLM, database, webhook, and LiveKit API secrets remain strictly server-side (`backend/.env` is gitignored).
-- **Consent-gated voice:** `POST /api/voice/livekit/token` and `POST /api/voice/session` enforce explicit recording consent (`HTTP 403` if declined).
+- **No frontend secrets:** All LLM, database, webhook, and Vapi API secrets remain strictly server-side (`backend/.env` is gitignored).
+- **Consent-gated voice:** `POST /api/voice/session` enforces consent for voice processing and transcript storage (`HTTP 403` if declined).
 - **Scoped access & rate limiting:** Owner dashboard routes require JWT auth; public chat, login, and voice endpoints enforce rate limits.
 - **Concept demo labeling:** Simulated channels and the illustrative impact calculator (`"Illustrative, not revenue."`) are explicitly labeled.
 

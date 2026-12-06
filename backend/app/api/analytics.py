@@ -145,7 +145,7 @@ def _normalize_channel(raw: Any) -> str:
     c = str(raw or "").strip().lower()
     if c in ("chat", "web", "web_chat", "widget"):
         return "web_chat"
-    if c in ("voice", "livekit", "bolna", "phone"):
+    if c in ("voice", "vapi", "livekit", "bolna", "phone"):
         return "voice"
     if c in ("whatsapp", "wa"):
         return "whatsapp"

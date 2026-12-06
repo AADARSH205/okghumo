@@ -29,6 +29,11 @@ async def health_ready(response: Response):
             "replica_set": True,
             **({} if db_ok else {"reason": "Database connection unavailable"}),
         },
+        "voice_vapi": {
+            "configured": settings.vapi_configured,
+            "mode": "LIVE" if settings.vapi_configured else "NOT_CONFIGURED",
+            "status": "ok" if settings.vapi_configured else "not_configured",
+        },
         "voice_livekit": {
             "configured": settings.livekit_configured,
             "mode": lk_mode,

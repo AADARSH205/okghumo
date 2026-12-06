@@ -3,7 +3,7 @@
 ## System Architecture
 
 OkGhumo enforces a strict separation of authority:
-- **Customer & Voice Channels**: React UI + AI Concierge Widget (`Web Chat`, `WhatsApp`, `Voice STT/TTS`), Gradio client, Bolna Voice Webhook (`POST /api/webhooks/voice`), and Meta/Twilio WhatsApp Webhooks.
+- **Customer & Voice Channels**: React UI + AI Concierge Widget (`Web Chat`, `WhatsApp`, `Voice STT/TTS`), Gradio client, Vapi web calls and signed webhooks (`POST /api/webhooks/vapi`), and Meta/Twilio WhatsApp Webhooks.
 - **Shared Conversation Orchestrator** (`backend/app/orchestrator/receptionist.py`): Single orchestration path for chat, widget, voice, and WhatsApp. Uses verified RAG retrieval (`knowledge_base.py`), scoped customer memory, authoritative backend tools, SSE streaming, and Gemini (`gemini-3.5-flash-lite`) / Groq phrasing with deterministic fallback.
 - **Authoritative Backend Services**:
   - `AvailabilityService`: Sweeps expired holds first, computes authoritative seat availability from MongoDB.
@@ -26,4 +26,4 @@ OkGhumo enforces a strict separation of authority:
 ## LIVE vs SIMULATED Modes
 
 - `APP_MODE=SIMULATED` (default): Uses deterministic grounded orchestrator, simulated outbound outcomes (labeled `SIMULATED`), and simulated/consent-gated voice sessions.
-- `APP_MODE=LIVE`: Activates Bolna live voice readiness when `BOLNA_API_KEY` and `BOLNA_AGENT_ID` are configured, and Gemini (`GEMINI_API_KEY`, `gemini-3.5-flash-lite`) or Groq (`GROQ_API_KEY`) phrasing—always 100% constrained by backend services.
+- Vapi browser calls are enabled when the backend Vapi key, organization, saved assistant and webhook secret are configured. Gemini or Groq can independently support the shared text orchestrator.

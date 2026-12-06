@@ -102,26 +102,6 @@ class HoldService:
 
             await availability_service.expire_stale_holds_in_session(session, op_id, req.slot_id)
 
-            # Check if active hold already exists for this lead + slot
-            existing_hold = await db.holds.find_one(
-                {"operator_id": op_id, "lead_id": actual_lead_id, "slot_id": req.slot_id, "status": "ACTIVE"},
-                session=session,
-            )
-            if existing_hold:
-                return {
-                    "status": "HOLD_ACTIVE",
-                    "hold_created": True,
-                    "hold_id": existing_hold["hold_id"],
-                    "lead_id": actual_lead_id,
-                    "activity_id": existing_hold["activity_id"],
-                    "slot_id": existing_hold["slot_id"],
-                    "seats": existing_hold["seats"],
-                    "total_price": existing_hold["total_price"],
-                    "expires_at": existing_hold["expires_at"].isoformat(),
-                    "safety": safety,
-                    "message": "Existing active temporary hold returned.",
-                }
-
             slot = await db.slots.find_one({"operator_id": op_id, "slot_id": req.slot_id}, session=session)
             if not slot:
                 return {
@@ -145,6 +125,27 @@ class HoldService:
                         f"स्लॉट {req.slot_id} {req.activity_id} के लिए मान्य नहीं है।",
                     ),
                 }
+
+            # Check if active hold already exists for this lead + slot
+            existing_hold = await db.holds.find_one(
+                {"operator_id": op_id, "lead_id": actual_lead_id, "slot_id": req.slot_id, "status": "ACTIVE"},
+                session=session,
+            )
+            if existing_hold:
+                return {
+                    "status": "HOLD_ACTIVE",
+                    "hold_created": True,
+                    "hold_id": existing_hold["hold_id"],
+                    "lead_id": actual_lead_id,
+                    "activity_id": existing_hold["activity_id"],
+                    "slot_id": existing_hold["slot_id"],
+                    "seats": existing_hold["seats"],
+                    "total_price": existing_hold["total_price"],
+                    "expires_at": existing_hold["expires_at"].isoformat(),
+                    "safety": safety,
+                    "message": "Existing active temporary hold returned.",
+                }
+
             if slot["status"] != "OPEN":
                 raw_st = str(slot["status"]).upper()
                 norm_st = "BLOCKED" if raw_st in ("BLOCKED", "HOLD_ONLY", "WARNING_HOLD") else "CLOSED"
@@ -274,7 +275,7 @@ class HoldService:
             )
         return resp
 
-    async def modify_hold(self, req: ModifyHoldRequest) -> Dict[str, Any]:
+    async def modify_hold(self, req: ModifyHoldRequest, *, lead_id: Optional[str] = None) -> Dict[str, Any]:
         db = get_db()
         settings = get_settings()
         op_id = req.operator_id or settings.default_operator_id
@@ -291,12 +292,14 @@ class HoldService:
             hold_query["hold_id"] = req.hold_id
         elif req.phone:
             lead = await db.leads.find_one({"operator_id": op_id, "phone": req.phone})
-            if not lead:
+            if not lead or (lead_id and lead["lead_id"] != lead_id):
                 return {"status": "HOLD_NOT_FOUND", "modified": False, "message": "Customer not found."}
             hold_query["lead_id"] = lead["lead_id"]
             if req.slot_id:
                 hold_query["slot_id"] = req.slot_id
 
+        if lead_id:
+            hold_query["lead_id"] = lead_id
         target_hold = await db.holds.find_one(hold_query)
         if not target_hold:
             return {"status": "HOLD_NOT_FOUND", "modified": False, "message": "Active hold not found."}
@@ -330,7 +333,7 @@ class HoldService:
             await availability_service.expire_stale_holds_in_session(session, op_id, target_hold["slot_id"])
 
             hold = await db.holds.find_one(
-                {"operator_id": op_id, "hold_id": target_hold["hold_id"], "status": "ACTIVE"},
+                {**hold_query, "hold_id": target_hold["hold_id"]},
                 session=session,
             )
             if not hold:
@@ -618,19 +621,21 @@ class HoldService:
                     pass
         return res
 
-    async def cancel_hold(self, hold_id: str, operator_id: Optional[str] = None) -> Dict[str, Any]:
+    async def cancel_hold(
+        self, hold_id: str, operator_id: Optional[str] = None, *, lead_id: Optional[str] = None,
+    ) -> Dict[str, Any]:
         settings = get_settings()
         op_id = operator_id or settings.default_operator_id
         hold_call_id: str = ""
+        query = {"operator_id": op_id, "hold_id": hold_id, "status": "ACTIVE"}
+        if lead_id:
+            query["lead_id"] = lead_id
 
         async def _tx(session: AsyncIOMotorClientSession) -> Dict[str, Any]:
             nonlocal hold_call_id
             db = get_db()
             now = datetime.now(timezone.utc)
-            hold = await db.holds.find_one(
-                {"operator_id": op_id, "hold_id": hold_id, "status": "ACTIVE"},
-                session=session,
-            )
+            hold = await db.holds.find_one(query, session=session)
             if not hold:
                 return {"status": "HOLD_NOT_ACTIVE", "cancelled": False}
 

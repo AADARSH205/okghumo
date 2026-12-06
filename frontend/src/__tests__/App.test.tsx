@@ -11,12 +11,13 @@ beforeEach(() => {
     vi.fn(() =>
       Promise.resolve({
         ok: true,
+        headers: new Headers({ 'Content-Type': 'application/json' }),
         json: () =>
           Promise.resolve({
             status: 'ready',
             backend: { status: 'ok', mode: 'SIMULATED' },
             database: { status: 'ok', replica_set: true },
-            voice_livekit: { configured: false, mode: 'SIMULATED', status: 'not_configured' },
+            voice_vapi: { configured: false, mode: 'SIMULATED', status: 'not_configured' },
             whatsapp: { configured: false, provider: 'SIMULATED', mode: 'SIMULATED', business_number: '+918511838237' },
             llm: { gemini_configured: false, groq_configured: false, fallback: 'deterministic_orchestrator' },
             mode: 'SIMULATED',
@@ -24,7 +25,7 @@ beforeEach(() => {
             business_number: '+918511838237',
             wa_me_base: 'https://wa.me/918511838237',
             dnc_safe_channel: true,
-            livekit_configured: false,
+            vapi_configured: false,
             consent_prompts: {
               hinglish: 'Consent prompt hinglish',
               english: 'Consent prompt english',
@@ -37,17 +38,11 @@ beforeEach(() => {
 });
 
 describe('OkGhumo Frontend', () => {
-  it('renders LiveKit + Gemini Live voice controls and handles unconfigured room gracefully', async () => {
+  it('renders voice controls and explains when Vapi is unconfigured', async () => {
     render(<CustomerReceptionist />);
-    await act(async () => {});
-
-    fireEvent.click(screen.getByRole('checkbox', {
-      name: /I agree to voice recording/i,
-    }));
-    const btn = screen.getByTestId('livekit-voice-btn');
-    expect(btn).toBeEnabled();
-    expect(btn).toHaveTextContent(/Start LiveKit \+ Gemini Live/i);
-    expect(screen.getByRole('button', { name: /Start Browser Voice Orb/i })).toBeEnabled();
+    expect(await screen.findByText(/Voice calling is unavailable/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('checkbox', { name: /I consent to voice processing/i }));
+    expect(screen.getByRole('button', { name: 'Start voice call' })).toBeDisabled();
   });
 
   it('renders Customer AI Receptionist and switches to Owner Console login', async () => {

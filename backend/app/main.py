@@ -40,6 +40,7 @@ RATE_LIMITS = {
     "/api/support_chat": (120, 60),
     "/api/voice/session": (20, 60),
     "/api/voice/livekit/token": (30, 60),
+    "/api/voice/vapi/session": (6, 60),
     "/api/voice/stt": (30, 60),
     "/api/voice/tts": (40, 60),
     "/api/whatsapp/inbound": (20, 60),
