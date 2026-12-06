@@ -8,8 +8,9 @@
 - [Humor and personality](personality.md)
 - [Performance and latency](performance.md)
 - [Regression testing](regression.md)
+- [Staging microphone acceptance](staging.md)
 
-The release requires passing critical and high-priority tests, no unauthorized action or false success, and a supervised microphone call against a staging assistant using the signed backend. The misspelled booking inquiry remains inconsistent in text Evals. The hosted simulator exercises speech with generated audio. Physical microphones, acoustic overlap, and mic-to-database transcript delivery for the revised candidate still require staging evidence.
+All 28 text Eval iterations passed after the prompt revisions. Release still requires a supervised microphone call against the staging assistant using the signed backend. The hosted simulator exercises generated audio. Physical microphone behavior, acoustic interruption, and mic-to-database transcript delivery still require staging evidence.
 
 ## Re-run
 
