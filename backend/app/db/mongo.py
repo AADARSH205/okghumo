@@ -13,20 +13,30 @@ T = TypeVar("T")
 class MongoManager:
     client: Optional[AsyncIOMotorClient] = None
     db: Optional[AsyncIOMotorDatabase] = None
+    last_error: Optional[str] = None
 
     async def connect(self) -> AsyncIOMotorDatabase:
         settings = get_settings()
         if self.client is None:
-            self.client = AsyncIOMotorClient(
+            client = AsyncIOMotorClient(
                 settings.mongo_uri,
                 serverSelectionTimeoutMS=4000,
                 connectTimeoutMS=4000,
                 uuidRepresentation="standard",
             )
-            self.db = self.client[settings.mongo_db_name]
-            await self.client.admin.command("ping")
-            await self.ensure_indexes()
-            logger.info("Connected to MongoDB replica set and verified indexes")
+            try:
+                await client.admin.command("ping")
+                self.client = client
+                self.db = self.client[settings.mongo_db_name]
+                await self.ensure_indexes()
+                self.last_error = None
+                logger.info("Connected to MongoDB replica set and verified indexes")
+            except Exception as exc:
+                client.close()
+                self.client = None
+                self.db = None
+                self.last_error = type(exc).__name__ + ": " + str(exc).split("@")[-1][:180]
+                raise
         return self.db
 
     async def close(self) -> None:

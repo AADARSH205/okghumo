@@ -22,7 +22,11 @@ async def health_ready():
     return {
         "status": "ready" if db_ok else "degraded",
         "backend": {"status": "ok", "mode": settings.app_mode},
-        "database": {"status": "ok" if db_ok else "unavailable", "replica_set": True},
+        "database": {
+            "status": "ok" if db_ok else "unavailable",
+            "replica_set": True,
+            **({} if db_ok or not mongo.last_error else {"reason": mongo.last_error}),
+        },
         "voice_livekit": {
             "configured": settings.livekit_configured,
             "mode": lk_mode,
