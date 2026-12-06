@@ -21,6 +21,7 @@ from app.orchestrator.agent import (
     format_safety_reply,
     run_agentic_turn,
 )
+from app.services.language_service import analyze_utterance_language
 from app.orchestrator.guardrails import (
     check_rate_limit,
     detect_language,
@@ -637,6 +638,7 @@ class ConversationOrchestrator:
         text: str,
         channel: str = "chat",
         request_key: Optional[str] = None,
+        lang_override: Optional[str] = None,
     ) -> Dict[str, Any]:
         t_start = time.perf_counter()
         if request_key:
@@ -675,7 +677,12 @@ class ConversationOrchestrator:
             if intent_lang in ("english", "hinglish", "hindi")
             else ctx["customer"].get("preferred_lang", "english")
         )
-        detected_lang = detect_language(text, fallback_lang)
+        lang_info = analyze_utterance_language(
+            text,
+            selected_lang=lang_override or "auto",
+            saved_lang=fallback_lang,
+        )
+        detected_lang = lang_info["response_language"]
         neutral_turn = is_language_neutral(text)
         explicit_activity = extract_activity_id(text, None)
         activity_id = explicit_activity or active_intent.get("activity_id") or "ACT_RAFTING_16KM"
@@ -947,7 +954,7 @@ class ConversationOrchestrator:
             "activity_id": final_activity,
             "awaiting_field": executor.next_awaiting,
             "response_depth": response_depth,
-            "lang": detected_lang,
+            "lang": lang_info["preferred_language"],
         })
         if executor.next_awaiting == "party_size" and extracted_size is None:
             active_intent.pop("party_size", None)
@@ -1095,6 +1102,13 @@ class ConversationOrchestrator:
             "lead_id": lead_id,
             "channel": channel,
             "lang": detected_lang,
+            "detected_language": lang_info["detected_language"],
+            "response_language": lang_info["response_language"],
+            "preferred_language": lang_info["preferred_language"],
+            "tts_locale": lang_info["tts_locale"],
+            "language_confidence": lang_info["confidence"],
+            "code_switched": lang_info["code_switched"],
+            "language_mode": lang_info["mode"],
             "reply": reply_text,
             "spoken_reply": spoken_reply,
             "tools_used": executor.tools_used,
@@ -1118,6 +1132,7 @@ class ConversationOrchestrator:
         text: str,
         channel: str = "chat",
         request_key: Optional[str] = None,
+        lang_override: Optional[str] = None,
     ) -> AsyncIterator[str]:
         """SSE stream yielding progressive sentence/clause chunks followed by the final metadata event."""
         t_start = time.perf_counter()
@@ -1129,6 +1144,7 @@ class ConversationOrchestrator:
                 text=text,
                 channel=channel,
                 request_key=request_key,
+                lang_override=lang_override,
             )
             reply_str = result.get("reply") or ""
             chunks = [c for c in re.findall(r"[^.!?\n]+(?:[.!?\n]+(?:\s+|$)|\s*$)", reply_str) if c]

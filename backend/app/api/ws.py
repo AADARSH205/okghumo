@@ -205,7 +205,12 @@ async def voice_ws(
         active_task = None
         active_turn_id = None
 
-    async def _run_turn(turn_id: str, utterance: str, request_key: Optional[str]) -> None:
+    async def _run_turn(
+        turn_id: str,
+        utterance: str,
+        request_key: Optional[str],
+        lang_override: Optional[str] = None,
+    ) -> None:
         await _send_safe({"type": "turn_started", "turn_id": turn_id})
 
         async def _consume() -> None:
@@ -216,6 +221,7 @@ async def voice_ws(
                 text=utterance,
                 channel="voice",
                 request_key=request_key,
+                lang_override=lang_override,
             ):
                 if not frame.startswith("data: "):
                     continue
@@ -288,7 +294,8 @@ async def voice_ws(
                     continue
                 await _cancel_active_turn()
                 active_turn_id = turn_id
-                active_task = asyncio.create_task(_run_turn(turn_id, utterance, msg.get("request_key")))
+                lang_override = msg.get("lang") if isinstance(msg.get("lang"), str) else None
+                active_task = asyncio.create_task(_run_turn(turn_id, utterance, msg.get("request_key"), lang_override))
                 continue
 
             await _send_safe({

@@ -7,14 +7,18 @@ from typing import Any, Dict, Optional, Tuple
 import httpx
 import jwt
 from fastapi import HTTPException, status
-from google import genai
-from google.genai import types
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.db.mongo import get_db
 from app.orchestrator.guardrails import collapse_stt_stutter, sanitize_text_for_speech
 from app.orchestrator.receptionist import orchestrator
+from app.services.language_service import (
+    analyze_utterance_language,
+    get_language_config,
+    list_languages,
+    normalize_hinglish_text,
+)
 from app.services.session_service import session_service
 
 _logger = get_logger("okghumo.voice_service")
@@ -44,6 +48,7 @@ ALLOWED_AUDIO_MIMES = {
 CONSENT_PROMPTS = {
     "english": "This call may be recorded for booking accuracy and safety verification. Do you consent to continue?",
     "hinglish": "Booking accuracy aur safety verification ke liye yeh call record ho sakti hai. Kya aap continue karne ke liye consent dete hain?",
+    "hindi": "बुकिंग की सटीकता और सुरक्षा जांच के लिए यह कॉल रिकॉर्ड की जा सकती है। क्या आप जारी रखने की सहमति देते हैं?",
 }
 
 
@@ -93,6 +98,7 @@ class VoiceService:
             "supported_audio_mime_types": SUPPORTED_AUDIO_MIME_TYPES,
             "app_mode": settings.app_mode,
             "consent_prompts": CONSENT_PROMPTS,
+            "supported_languages": [c["id"] for c in list_languages() if c["status"] == "supported"],
             "recorded_fallback_available": True,
         }
 
@@ -153,9 +159,9 @@ class VoiceService:
     ) -> Dict[str, Any]:
         settings = get_settings()
         base_mime = self.validate_audio_upload(data, content_type, settings.max_audio_upload_bytes)
-        norm_lang = (lang or "hinglish").strip().lower()
-        if norm_lang not in ("hinglish", "english", "hindi"):
-            norm_lang = "hinglish"
+        norm_lang = (lang or "auto").strip().lower()
+        if norm_lang not in ("auto", "hinglish", "english", "hindi"):
+            norm_lang = "auto"
 
         t0 = time.perf_counter()
         timeout_s = float(settings.stt_timeout_seconds)
@@ -241,21 +247,31 @@ class VoiceService:
                 detail="Server speech recognition is unavailable; use browser speech input or text.",
             )
 
-        clean_text = collapse_stt_stutter(transcript.strip())
+        clean_text = normalize_hinglish_text(transcript)
         duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         if not clean_text:
             return {
                 "transcript": "",
                 "empty_speech": True,
                 "language": norm_lang,
+                "detected_language": norm_lang,
+                "language_confidence": 0.0,
+                "code_switched": False,
+                "tts_locale": get_language_config(norm_lang).get("tts_locale", "en-IN"),
                 "provider": provider_used,
                 "duration_ms": duration_ms,
                 "confidence": confidence,
             }
+        lang_meta = analyze_utterance_language(clean_text, selected_lang=lang, saved_lang="hinglish")
         return {
             "transcript": clean_text,
             "empty_speech": False,
-            "language": norm_lang,
+            "language": lang_meta["response_language"],
+            "detected_language": lang_meta["detected_language"],
+            "language_confidence": lang_meta["confidence"],
+            "code_switched": lang_meta["code_switched"],
+            "script": lang_meta["script"],
+            "tts_locale": lang_meta["tts_locale"],
             "provider": provider_used,
             "duration_ms": duration_ms,
             "confidence": confidence,
@@ -295,7 +311,7 @@ class VoiceService:
                                 "bit_rate": 128000,
                                 "sample_rate": 44100,
                             },
-                            "language": "hi" if lang == "hindi" else "en",
+                            "language": get_language_config(lang).get("cartesia_lang") or "en",
                             "speed": speed,
                         },
                     )

@@ -116,10 +116,11 @@ export default function CustomerReceptionist({
   const [voiceMode, setVoiceMode] = useState('SIMULATED');
   const [waMode, setWaMode] = useState('SIMULATED');
   const [waNumber, setWaNumber] = useState<string | null>(businessNumber);
-  const [consentLang, setConsentLang] = useState<'hinglish' | 'english'>('hinglish');
+  const [consentLang, setConsentLang] = useState<'auto' | 'hinglish' | 'english' | 'hindi'>('hinglish');
+  const [detectedLangLabel, setDetectedLangLabel] = useState<string>('');
   const [consentGiven, setConsentGiven] = useState(false);
   const [consentPrompts, setConsentPrompts] = useState<Record<string, string>>({});
-  const consentPrompt = consentPrompts[consentLang] || '';
+  const consentPrompt = consentPrompts[consentLang] || consentPrompts.hinglish || '';
   const [activeHold, setActiveHold] = useState<Record<string, unknown> | null>(null);
   const [whatsappView, setWhatsappView] = useState(false);
 
@@ -801,6 +802,7 @@ export default function CustomerReceptionist({
                     type: 'user_utterance',
                     turn_id: turnId,
                     text,
+                    lang: consentLangRef.current,
                     request_key: requestKey,
                   }),
                 );
@@ -1042,6 +1044,9 @@ export default function CustomerReceptionist({
         setVoiceHint('No speech detected — tap to retry');
         return;
       }
+      if (stt.detected_language) {
+        setDetectedLangLabel(stt.detected_language);
+      }
       setVoiceTranscript(stt.transcript.trim());
       setVoiceHint('Checking live availability and safety rules…');
       await handleSend(stt.transcript.trim(), true);
@@ -1081,7 +1086,8 @@ export default function CustomerReceptionist({
     }
 
     const recognition = new Recognition();
-    recognition.lang = consentLang === 'hinglish' ? 'en-IN' : 'en-US';
+    recognition.lang =
+      consentLang === 'hindi' ? 'hi-IN' : consentLang === 'english' ? 'en-US' : 'en-IN';
     recognition.interimResults = true;
     recognition.continuous = false;
     recognitionRef.current = recognition;
@@ -1343,7 +1349,7 @@ export default function CustomerReceptionist({
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold uppercase tracking-[0.1em] muted flex items-center gap-1.5">
               <Mic className="w-3.5 h-3.5 text-[var(--sun)]" aria-hidden="true" />
-              2. Voice Assistant (LiveKit + Gemini Live)
+              2. Voice Assistant (Multilingual Live)
             </span>
             <span className={`pill ${voiceMode === 'LIVE' ? 'ok' : 'low'}`}>{voiceMode}</span>
           </div>
@@ -1351,23 +1357,30 @@ export default function CustomerReceptionist({
             Allow recording consent to speak in your browser or receive an AI phone call.
           </p>
 
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              aria-pressed={consentLang === 'hinglish'}
-              onClick={() => setConsentLang('hinglish')}
-              className={`chip${consentLang === 'hinglish' ? ' on' : ''}`}
-            >
-              Hinglish
-            </button>
-            <button
-              type="button"
-              aria-pressed={consentLang === 'english'}
-              onClick={() => setConsentLang('english')}
-              className={`chip${consentLang === 'english' ? ' on' : ''}`}
-            >
-              English
-            </button>
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Voice language selection">
+            {(
+              [
+                { id: 'auto', label: 'Auto' },
+                { id: 'hinglish', label: 'Hinglish' },
+                { id: 'english', label: 'English' },
+                { id: 'hindi', label: 'Hindi' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={consentLang === opt.id}
+                onClick={() => setConsentLang(opt.id)}
+                className={`chip${consentLang === opt.id ? ' on' : ''}`}
+              >
+                {opt.label}
+              </button>
+            ))}
+            {detectedLangLabel ? (
+              <span className="pill ok text-[11px]" aria-live="polite">
+                Detected: {detectedLangLabel}
+              </span>
+            ) : null}
           </div>
 
           <p className="note text-[var(--ink-2)]">{consentPrompt}</p>

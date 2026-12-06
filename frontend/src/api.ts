@@ -18,6 +18,8 @@ export interface HealthReady {
   llm: { gemini_configured: boolean; groq_configured: boolean; fallback: string };
 }
 
+export type VoiceLang = 'auto' | 'hinglish' | 'english' | 'hindi';
+
 export interface VoiceReadiness {
   mode: string;
   voice_provider?: string;
@@ -31,6 +33,7 @@ export interface VoiceReadiness {
   tts_provider?: string;
   max_audio_bytes?: number;
   supported_audio_mime_types?: string[];
+  supported_languages?: string[];
   app_mode?: string;
   consent_prompts: Record<string, string>;
   recorded_fallback_available: boolean;
@@ -40,6 +43,10 @@ export interface VoiceSttResponse {
   transcript: string;
   empty_speech: boolean;
   language: string;
+  detected_language?: string;
+  language_confidence?: number | null;
+  code_switched?: boolean;
+  tts_locale?: string;
   provider: string;
   duration_ms?: number | null;
   confidence?: number | null;
@@ -655,7 +662,7 @@ export const api = {
   voiceReadiness: () => req<VoiceReadiness>('/api/voice/readiness'),
   transcribeVoiceAudio: async (
     audioBlob: Blob,
-    lang: 'hinglish' | 'english' | 'hindi' = 'hinglish',
+    lang: VoiceLang = 'hinglish',
     sessionId?: string | null,
     sessionToken?: string | null,
     signal?: AbortSignal,
@@ -696,7 +703,7 @@ export const api = {
   },
   synthesizeVoiceTts: async (
     text: string,
-    lang: 'hinglish' | 'english' | 'hindi' = 'hinglish',
+    lang: VoiceLang = 'hinglish',
     speed = 1.0,
     signal?: AbortSignal,
   ): Promise<{ audioBlob: Blob; provider: string | null }> => {

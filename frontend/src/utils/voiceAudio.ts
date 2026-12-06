@@ -430,7 +430,7 @@ export async function startMicCaptureSession(options: MicCaptureOptions = {}): P
 }
 
 export interface SpeechPlaybackOptions {
-  lang?: 'hinglish' | 'english' | 'hindi';
+  lang?: 'auto' | 'hinglish' | 'english' | 'hindi';
   speed?: number;
   muted?: boolean;
   serverAudioBlob?: Blob | null;
@@ -564,8 +564,11 @@ export function createSpeechPlaybackController(): SpeechPlaybackController {
         return;
       }
 
-      const utterance = new SpeechSynthesisUtterance(chunks[index]);
-      utterance.lang = langCode;
+      const chunk = chunks[index];
+      const utterance = new SpeechSynthesisUtterance(chunk);
+      const hasDevanagari = /[\u0900-\u097F]/.test(chunk);
+      utterance.lang =
+        hasDevanagari && options.lang !== 'english' ? 'hi-IN' : langCode;
       utterance.rate = rate;
       utterance.pitch = 1.0;
 

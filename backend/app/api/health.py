@@ -32,7 +32,7 @@ async def health_ready():
             "mode": lk_mode,
             "deepgram_configured": bool(settings.deepgram_api_key.strip()),
             "cartesia_configured": bool(settings.cartesia_api_key.strip()),
-            "gemini_live_configured": bool(settings.gemini_api_key.strip()),
+            "gemini_live_configured": bool(settings.gemini_api_key.strip()) and not settings.disable_gemini,
             "status": "ok" if settings.livekit_configured else "not_configured",
         },
         "whatsapp": {
@@ -42,7 +42,7 @@ async def health_ready():
             "business_number": settings.whatsapp_business_number,
         },
         "llm": {
-            "gemini_configured": bool(settings.gemini_api_key.strip()),
+            "gemini_configured": bool(settings.gemini_api_key.strip()) and not settings.disable_gemini,
             "groq_configured": bool(settings.groq_api_key.strip()),
             "fallback": "deterministic_orchestrator",
         },

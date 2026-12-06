@@ -59,7 +59,7 @@ async def reset_and_seed_demo_data(operator_id: Optional[str] = None) -> Dict[st
     ]
 
     for col in collections_to_clear:
-        if col == "voice_events":
+        if col in ("voice_events", "tool_requests"):
             await db[col].delete_many({"$or": [{"operator_id": op_id}, {"operator_id": {"$exists": False}}]})
         else:
             await db[col].delete_many({"operator_id": op_id})

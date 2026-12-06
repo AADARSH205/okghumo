@@ -6,6 +6,7 @@ from fastapi.responses import JSONResponse, Response
 from app.core.config import get_settings
 from app.core.security import verify_webhook_auth
 from app.models.schemas import VoiceSessionRequest, VoiceTTSRequest, VoiceWebhookRequest
+from app.services.language_service import list_languages
 from app.services.session_service import session_service
 from app.services.voice_service import voice_service
 
@@ -15,6 +16,11 @@ router = APIRouter(tags=["voice"])
 @router.get("/api/voice/readiness")
 async def voice_readiness():
     return voice_service.get_readiness()
+
+
+@router.get("/api/voice/languages")
+async def voice_languages():
+    return {"languages": list_languages()}
 
 
 @router.post("/api/voice/session")
