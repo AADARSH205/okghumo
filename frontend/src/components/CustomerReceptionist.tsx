@@ -1056,11 +1056,12 @@ export default function CustomerReceptionist({
       setVoiceHint('Checking live availability and safety rules…');
       await handleSend(stt.transcript.trim(), true);
     } catch (err) {
-      const rawMsg = err instanceof Error ? err.message : 'Speech recognition unavailable.';
-      const friendly = rawMsg.includes('Failed to fetch')
-        ? 'Could not reach voice server.'
-        : rawMsg;
-      setVoiceHint(`${friendly} You can tap to retry or type below.`);
+      const msg = err instanceof Error ? err.message : 'Speech recognition unavailable.';
+      if (/offline|unavailable|503|failed to fetch/i.test(msg)) {
+        setVoiceHint('Server speech transcription is offline — type your message below or use Chrome/Edge for browser voice input.');
+      } else {
+        setVoiceHint(`${msg} You can tap to retry or type below.`);
+      }
     }
   }, [consentLang, sessionId, sessionToken, handleSend]);
 
@@ -1327,6 +1328,35 @@ export default function CustomerReceptionist({
               </div>
             </div>
           )}
+          <div className="field">
+            <label htmlFor="voice-language-select" className="text-xs">
+              Voice &amp; Detection Language
+            </label>
+            <select
+              id="voice-language-select"
+              aria-label="Voice Language"
+              data-testid="voice-language-select"
+              value={voiceLang}
+              onChange={(e) => {
+                const next = e.target.value;
+                setVoiceLang(next);
+                try {
+                  window.localStorage.setItem('okghumo_voice_lang', next);
+                } catch {
+                  // ignore storage errors
+                }
+                if (next === 'en') setConsentLang('english');
+                else if (next === 'hinglish' || next === 'hi' || next === 'auto') setConsentLang('hinglish');
+              }}
+            >
+              {VOICE_LANGUAGE_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
