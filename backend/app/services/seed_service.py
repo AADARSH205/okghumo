@@ -59,7 +59,10 @@ async def reset_and_seed_demo_data(operator_id: Optional[str] = None) -> Dict[st
     ]
 
     for col in collections_to_clear:
-        await db[col].delete_many({"operator_id": op_id})
+        if col == "voice_events":
+            await db[col].delete_many({"$or": [{"operator_id": op_id}, {"operator_id": {"$exists": False}}]})
+        else:
+            await db[col].delete_many({"operator_id": op_id})
 
     # Ensure indexes remain intact
     await mongo.ensure_indexes()

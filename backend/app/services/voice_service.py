@@ -491,7 +491,7 @@ class VoiceService:
         now = datetime.now(timezone.utc)
 
         # Idempotency check
-        existing = await db.voice_events.find_one({"call_id": call_id, "event_id": event_id})
+        existing = await db.voice_events.find_one({"operator_id": op_id, "call_id": call_id, "event_id": event_id})
         if existing:
             return {"status": "duplicate_ignored", "call_id": call_id, "event_id": event_id, "result": existing.get("result")}
 
@@ -591,6 +591,7 @@ class VoiceService:
             )
 
         await db.voice_events.insert_one({
+            "operator_id": op_id,
             "call_id": call_id,
             "event_id": event_id,
             "event_type": event_type,

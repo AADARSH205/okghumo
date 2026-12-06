@@ -483,7 +483,9 @@ export interface AnalyticsSummaryResponse {
     bookings_count: number;
     avg_booking_value_inr: number;
     recorded_direct_costs_inr: number;
+    unallocated_overhead_inr?: number;
     cost_coverage_pct: number;
+    raw_holds_count?: number;
   };
   revenue_trend: Array<{
     period: string;
@@ -504,7 +506,14 @@ export interface AnalyticsSummaryResponse {
     contribution_margin_pct: number | null;
     has_cost_data: boolean;
     cost_records_count: number;
+    cost_status?: 'complete' | 'incomplete';
+    missing_cost_categories?: string[];
   }>;
+  available_activities?: Array<{
+    activity_id: string;
+    activity_name: string;
+  }>;
+  occupancy_scope?: string;
   trip_occupancy: Array<{
     slot_id: string;
     label: string;

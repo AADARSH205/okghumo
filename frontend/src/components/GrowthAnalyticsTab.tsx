@@ -255,8 +255,17 @@ export default function GrowthAnalyticsTab({
             className="chip text-xs"
           >
             <option value="">All Activities</option>
-            <option value="ACT_RAFTING_16KM">16 KM River Rafting</option>
-            <option value="ACT_BUNGEE_83M">83m OG Bungee</option>
+            {(analytics?.available_activities?.length
+              ? analytics.available_activities
+              : [
+                  { activity_id: 'ACT_RAFTING_16KM', activity_name: '16 KM River Rafting' },
+                  { activity_id: 'ACT_BUNGEE_83M', activity_name: '83m OG Bungee' },
+                ]
+            ).map((act) => (
+              <option key={act.activity_id} value={act.activity_id}>
+                {act.activity_name}
+              </option>
+            ))}
           </select>
           <select
             aria-label="Filter by channel"
@@ -468,7 +477,7 @@ export default function GrowthAnalyticsTab({
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="panel space-y-3" data-testid="graph-trip-occupancy">
               <div>
-                <h4 className="text-base font-semibold">3. Seat Occupancy by Trip</h4>
+                <h4 className="text-base font-semibold">3. Seat Occupancy by Trip (Current Live Snapshot)</h4>
                 <p className="text-xs muted">Click any trip bar to inspect passengers and manage seats.</p>
               </div>
               <div className="space-y-2">
@@ -622,8 +631,17 @@ export default function GrowthAnalyticsTab({
               <label className="field">
                 <span>Activity</span>
                 <select value={expActivity} onChange={(e) => setExpActivity(e.target.value)}>
-                  <option value="ACT_RAFTING_16KM">16 KM Rafting</option>
-                  <option value="ACT_BUNGEE_83M">83m OG Bungee</option>
+                  {(analytics?.available_activities?.length
+                    ? analytics.available_activities
+                    : [
+                        { activity_id: 'ACT_RAFTING_16KM', activity_name: '16 KM Rafting' },
+                        { activity_id: 'ACT_BUNGEE_83M', activity_name: '83m OG Bungee' },
+                      ]
+                  ).map((act) => (
+                    <option key={act.activity_id} value={act.activity_id}>
+                      {act.activity_name}
+                    </option>
+                  ))}
                   <option value="">General Overhead</option>
                 </select>
               </label>

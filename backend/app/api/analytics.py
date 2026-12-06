@@ -172,7 +172,7 @@ async def get_analytics_summary(
         preset, start_date, end_date
     )
 
-    # Fetch scoped collections concurrently
+    # Fetch scoped collections concurrently without silent 1,000-doc truncation
     (
         raw_activities,
         raw_slots,
@@ -184,15 +184,18 @@ async def get_analytics_summary(
         raw_rescue,
         raw_sessions,
     ) = await asyncio.gather(
-        db.activities.find({"operator_id": op_id}).to_list(length=50),
-        db.slots.find({"operator_id": op_id}).sort("starts_at", 1).to_list(length=100),
-        db.bookings.find({"operator_id": op_id}).to_list(length=1000),
-        db.enquiries.find({"operator_id": op_id}).to_list(length=1000),
-        db.holds.find({"operator_id": op_id}).to_list(length=1000),
-        db.leads.find({"operator_id": op_id}).to_list(length=1000),
-        db.expenses.find({"operator_id": op_id}).to_list(length=1000),
-        db.rescue_cases.find({"operator_id": op_id}).to_list(length=500),
-        db.customer_sessions.find({"operator_id": op_id}).to_list(length=1000),
+        db.activities.find({"operator_id": op_id}, {"_id": 0}).to_list(length=None),
+        db.slots.find({"operator_id": op_id}, {"_id": 0}).sort("starts_at", 1).to_list(length=None),
+        db.bookings.find({"operator_id": op_id}, {"_id": 0}).to_list(length=None),
+        db.enquiries.find({"operator_id": op_id}, {"_id": 0}).to_list(length=None),
+        db.holds.find({"operator_id": op_id}, {"_id": 0}).to_list(length=None),
+        db.leads.find({"operator_id": op_id}, {"_id": 0}).to_list(length=None),
+        db.expenses.find(
+            {"operator_id": op_id, "expense_date": {"$gte": s_label, "$lte": e_label}},
+            {"_id": 0},
+        ).to_list(length=None),
+        db.rescue_cases.find({"operator_id": op_id}, {"_id": 0}).to_list(length=None),
+        db.customer_sessions.find({"operator_id": op_id}, {"_id": 0}).to_list(length=None),
     )
     activities = [_clean(a) for a in raw_activities]
     slots = [_clean(s) for s in raw_slots]
@@ -200,19 +203,12 @@ async def get_analytics_summary(
     all_enquiries = [_clean(e) for e in raw_enquiries]
     all_holds = [_clean(h) for h in raw_holds]
     all_leads = [_clean(l) for l in raw_leads]
-    all_expenses = [_clean(x) for x in raw_expenses]
-    rescue_cases = [_clean(r) for r in raw_rescue]
+    curr_expenses_raw = [_clean(x) for x in raw_expenses]
+    all_rescue_cases = [_clean(r) for r in raw_rescue]
     sessions = [_clean(s) for s in raw_sessions]
 
     act_name_map = {a["activity_id"]: a["name"] for a in activities if "activity_id" in a}
     slot_map = {s["slot_id"]: s for s in slots if "slot_id" in s}
-
-    # Map hold_id -> session channel & lead_id -> latest session channel for attribution
-    lead_channel_map: Dict[str, str] = {}
-    for sess in sessions:
-        lid = sess.get("lead_id")
-        if lid and sess.get("channel"):
-            lead_channel_map[lid] = _normalize_channel(sess.get("channel"))
 
     def _in_range(dt_val: Any, start_u: datetime, end_u: datetime) -> bool:
         dt_ist = _to_ist_dt(dt_val)
@@ -222,18 +218,29 @@ async def get_analytics_summary(
         return start_u <= dt_u <= end_u
 
     def _booking_channel(b: Dict[str, Any]) -> str:
-        if b.get("channel"):
-            return _normalize_channel(b.get("channel"))
-        if b.get("attributed_to_ai"):
-            return lead_channel_map.get(b.get("lead_id", ""), "web_chat")
+        # Strict booking-level attribution only; never infer revenue from unrelated sessions
+        explicit = b.get("conversion_channel") or b.get("channel")
+        if explicit:
+            return _normalize_channel(explicit)
         return "unattributed"
 
+    # Deduplicate rescheduled chains so original and replacement bookings are never double-counted
+    superseded_ids = {
+        str(b.get("rescheduled_from_booking_id"))
+        for b in all_bookings
+        if b.get("rescheduled_from_booking_id")
+    } | {
+        str(b.get("booking_id"))
+        for b in all_bookings
+        if b.get("superseded_by_booking_id")
+    }
     qualifying_statuses = {"CONFIRMED", "RESCHEDULED"}
 
     curr_bookings = [
         b
         for b in all_bookings
         if b.get("status") in qualifying_statuses
+        and str(b.get("booking_id")) not in superseded_ids
         and _in_range(b.get("created_at"), s_utc, e_utc)
         and (not activity_id or b.get("activity_id") == activity_id)
         and (not channel or _booking_channel(b) == channel)
@@ -242,6 +249,7 @@ async def get_analytics_summary(
         b
         for b in all_bookings
         if b.get("status") in qualifying_statuses
+        and str(b.get("booking_id")) not in superseded_ids
         and _in_range(b.get("created_at"), prev_s_utc, prev_e_utc)
         and (not activity_id or b.get("activity_id") == activity_id)
         and (not channel or _booking_channel(b) == channel)
@@ -272,18 +280,24 @@ async def get_analytics_summary(
         else round(((curr_revenue - prev_revenue) / prev_revenue) * 100, 1)
     )
 
-    # Filter expenses in date window
+    # Filter expenses in date window (DB already scoped by s_label..e_label)
     curr_expenses = [
         x
-        for x in all_expenses
-        if s_label <= str(x.get("expense_date") or "") <= e_label
-        and (not activity_id or x.get("activity_id") == activity_id)
+        for x in curr_expenses_raw
+        if not activity_id or x.get("activity_id") == activity_id or (
+            x.get("slot_id") and slot_map.get(x.get("slot_id", ""), {}).get("activity_id") == activity_id
+        )
     ]
 
-    # Graph 2: Activity Performance + Contribution Profit
+    # Graph 2: Activity Performance + Exact Slot/Activity Expense Allocation
     act_stats: Dict[str, Dict[str, Any]] = {}
+    slot_passengers: Dict[tuple[str, str], int] = {}
     for b in curr_bookings:
         aid = b.get("activity_id") or "UNKNOWN"
+        sid = b.get("slot_id") or ""
+        pax_b = int(b.get("seats") or 0)
+        if sid:
+            slot_passengers[(aid, sid)] = slot_passengers.get((aid, sid), 0) + pax_b
         st = act_stats.setdefault(
             aid,
             {
@@ -295,15 +309,21 @@ async def get_analytics_summary(
                 "direct_costs_inr": 0.0,
                 "has_cost_data": False,
                 "cost_records_count": 0,
+                "_categories": set(),
             },
         )
         st["confirmed_booking_value_inr"] += int(b.get("total_price") or 0)
         st["bookings_count"] += 1
-        st["passengers"] += int(b.get("seats") or 0)
+        st["passengers"] += pax_b
 
+    unallocated_overhead_inr = 0.0
+    total_direct_costs_inr = 0.0
     for exp in curr_expenses:
-        aid = exp.get("activity_id") or (slot_map.get(exp.get("slot_id", ""), {}).get("activity_id"))
+        exp_slot_id = exp.get("slot_id")
+        aid = exp.get("activity_id") or (slot_map.get(exp_slot_id or "", {}).get("activity_id"))
+        amt = float(exp.get("amount_inr") or 0)
         if not aid:
+            unallocated_overhead_inr += amt
             continue
         if aid not in act_stats:
             act_stats[aid] = {
@@ -315,16 +335,24 @@ async def get_analytics_summary(
                 "direct_costs_inr": 0.0,
                 "has_cost_data": False,
                 "cost_records_count": 0,
+                "_categories": set(),
             }
-        pax = act_stats[aid]["passengers"]
-        amt = float(exp.get("amount_inr") or 0)
-        effective_cost = amt * pax if exp.get("per_passenger") else amt
+        if exp.get("per_passenger"):
+            pax = slot_passengers.get((aid, exp_slot_id), 0) if exp_slot_id else act_stats[aid]["passengers"]
+            effective_cost = amt * pax
+        else:
+            effective_cost = amt
         act_stats[aid]["direct_costs_inr"] += effective_cost
         act_stats[aid]["has_cost_data"] = True
         act_stats[aid]["cost_records_count"] += 1
+        act_stats[aid]["_categories"].add(str(exp.get("category") or "other"))
+        total_direct_costs_inr += effective_cost
 
+    required_core_categories = {"guide_instructor", "equipment", "transport"}
     activity_rows: List[Dict[str, Any]] = []
     for aid, st in act_stats.items():
+        logged_cats = st.pop("_categories", set())
+        missing_cats = sorted(required_core_categories - logged_cats)
         rev = st["confirmed_booking_value_inr"]
         cnt = st["bookings_count"]
         avg_val = round(rev / cnt, 1) if cnt else 0.0
@@ -332,16 +360,20 @@ async def get_analytics_summary(
             costs = round(st["direct_costs_inr"], 2)
             contrib = round(rev - costs, 2)
             margin = round((contrib / rev) * 100, 1) if rev > 0 else 0.0
+            cost_status = "complete"
         else:
             costs = None
             contrib = None
             margin = None
+            cost_status = "incomplete"
         activity_rows.append({
             **st,
             "avg_booking_value_inr": avg_val,
             "direct_costs_inr": costs,
             "contribution_profit_inr": contrib,
             "contribution_margin_pct": margin,
+            "cost_status": cost_status,
+            "missing_cost_categories": missing_cats,
         })
 
     activity_rows.sort(
@@ -382,7 +414,7 @@ async def get_analytics_summary(
             "demand_band": demand_band,
         })
 
-    # Graph 4: Conversion Funnel
+    # Graph 4: Journey-Based Conversion Funnel (distinct customer journeys per stage)
     curr_enquiries = [e for e in all_enquiries if _in_range(e.get("created_at"), s_utc, e_utc)]
     curr_leads = [l for l in all_leads if _in_range(l.get("created_at"), s_utc, e_utc)]
     curr_holds = [
@@ -391,9 +423,18 @@ async def get_analytics_summary(
         if _in_range(h.get("created_at"), s_utc, e_utc)
         and (not activity_id or h.get("activity_id") == activity_id)
     ]
-    enq_cnt = max(len(curr_enquiries), len(curr_leads))
-    lead_cnt = len(curr_leads)
-    hold_cnt = len(curr_holds)
+    lead_ids_in_leads = {str(l.get("lead_id")) for l in curr_leads if l.get("lead_id")}
+    enquiry_journey_ids = (
+        {str(e.get("lead_id") or e.get("enquiry_id")) for e in curr_enquiries if (e.get("lead_id") or e.get("enquiry_id"))}
+        | lead_ids_in_leads
+    )
+    hold_journey_ids = {str(h.get("lead_id") or h.get("hold_id")) for h in curr_holds if (h.get("lead_id") or h.get("hold_id"))}
+    confirmed_journey_ids = {str(b.get("lead_id") or b.get("booking_id")) for b in curr_bookings if (b.get("lead_id") or b.get("booking_id"))}
+
+    enq_cnt = len(enquiry_journey_ids)
+    lead_cnt = len(lead_ids_in_leads)
+    hold_cnt = len(hold_journey_ids)
+    book_journey_cnt = len(confirmed_journey_ids)
     book_cnt = len(curr_bookings)
     funnel_stages = [
         {
@@ -413,8 +454,8 @@ async def get_analytics_summary(
         },
         {
             "stage": "Confirmed Bookings",
-            "count": book_cnt,
-            "conversion_from_prev_pct": round((book_cnt / hold_cnt) * 100, 1) if hold_cnt > 0 else 0.0,
+            "count": book_journey_cnt,
+            "conversion_from_prev_pct": round((book_journey_cnt / hold_cnt) * 100, 1) if hold_cnt > 0 else 0.0,
         },
     ]
 
@@ -468,7 +509,18 @@ async def get_analytics_summary(
     repeat_rate = round((returning_cust / total_cust) * 100, 1) if total_cust > 0 else 0.0
     avg_booking_val = round(curr_revenue / book_cnt, 1) if book_cnt > 0 else 0.0
 
-    # Graph 7: Cancellation & Revenue Recovery (no double-counting)
+    # Graph 7: Cancellation & Revenue Recovery (period-filtered & deduplicated by booking_id)
+    period_rescue_raw = [
+        r
+        for r in all_rescue_cases
+        if _in_range(r.get("created_at") or r.get("updated_at"), s_utc, e_utc)
+        and (not activity_id or slot_map.get(r.get("source_slot_id", ""), {}).get("activity_id") == activity_id)
+    ]
+    rescue_by_booking: Dict[str, Dict[str, Any]] = {}
+    for r in period_rescue_raw:
+        bid = str(r.get("booking_id") or r.get("rescue_id") or "")
+        rescue_by_booking[bid] = r
+    rescue_cases = list(rescue_by_booking.values())
     cancelled_value = sum(int(r.get("revenue_inr") or 0) for r in rescue_cases)
     recovered_value = sum(
         int(r.get("revenue_inr") or 0) for r in rescue_cases if r.get("status") == "REBOOKED"
@@ -563,10 +615,18 @@ async def get_analytics_summary(
             "previous_period_value_inr": prev_revenue,
             "change_pct": rev_change_pct,
             "bookings_count": book_cnt,
+            "raw_holds_count": len(curr_holds),
             "avg_booking_value_inr": avg_booking_val,
-            "recorded_direct_costs_inr": round(sum(float(x.get("amount_inr") or 0) for x in curr_expenses), 2),
+            "recorded_direct_costs_inr": round(total_direct_costs_inr, 2),
+            "unallocated_overhead_inr": round(unallocated_overhead_inr, 2),
             "cost_coverage_pct": cost_coverage_pct,
         },
+        "available_activities": [
+            {"activity_id": a["activity_id"], "activity_name": a["name"]}
+            for a in activities
+            if "activity_id" in a
+        ],
+        "occupancy_scope": "current_live_snapshot",
         "revenue_trend": revenue_series,
         "activity_performance": activity_rows,
         "trip_occupancy": trip_rows,
