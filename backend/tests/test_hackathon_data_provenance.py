@@ -82,3 +82,32 @@ async def test_dashboard_and_ai_assistant_communicate_data_provenance():
     finally:
         s.disable_gemini = orig_dis
         await mongo.close()
+
+
+@pytest.mark.asyncio
+async def test_lifespan_upgrades_stale_concept_demo_dataset_even_in_live_mode():
+    await mongo.connect()
+    s = get_settings()
+    orig_env, orig_mode = s.app_env, s.app_mode
+    try:
+        s.app_env = "development"
+        s.app_mode = "SIMULATED"
+        await reset_and_seed_demo_data()
+        db = get_db()
+        # Simulate older Railway Atlas concept demo record without dataset_version & fewer enquiries
+        await db.operators.update_one(
+            {"operator_id": s.default_operator_id},
+            {"$unset": {"dataset_version": ""}},
+        )
+        await db.enquiries.delete_many({"operator_id": s.default_operator_id, "enquiry_id": {"$ne": "ENQ_SNEHA_01"}})
+
+        s.app_env = "production"
+        s.app_mode = "LIVE"
+        async with app.router.lifespan_context(app):
+            assert await db.enquiries.count_documents({"operator_id": s.default_operator_id}) == 14
+            assert await db.triage_items.count_documents({"operator_id": s.default_operator_id, "group": "AUTO_HANDLED"}) == 9
+            op = await db.operators.find_one({"operator_id": s.default_operator_id})
+            assert op["dataset_version"] == DATASET_VERSION
+    finally:
+        s.app_env, s.app_mode = orig_env, orig_mode
+        await mongo.close()

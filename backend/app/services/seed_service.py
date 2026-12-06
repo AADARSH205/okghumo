@@ -54,11 +54,15 @@ def _saturday_base() -> datetime:
     return sat
 
 
-async def reset_and_seed_demo_data(operator_id: Optional[str] = None) -> Dict[str, Any]:
+async def reset_and_seed_demo_data(
+    operator_id: Optional[str] = None,
+    *,
+    allow_concept_upgrade: bool = False,
+) -> Dict[str, Any]:
     """Deterministically reset synthetic demo fixtures scoped strictly to the demo operator."""
     raw_db = get_db()
     settings = get_settings()
-    if settings.is_production:
+    if settings.is_production and not allow_concept_upgrade:
         raise RuntimeError("Demo reset is forbidden when APP_ENV=production or APP_MODE=LIVE.")
     op_id = operator_id or settings.default_operator_id
     now = datetime.now(timezone.utc)

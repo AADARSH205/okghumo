@@ -63,10 +63,20 @@ async def lifespan(app: FastAPI):
     try:
         settings = get_settings()
         db = await mongo.connect()
-        if not settings.is_production and await db.operators.count_documents({}) == 0:
-            from app.services.seed_service import reset_and_seed_demo_data
+        from app.services.seed_service import DATASET_VERSION, reset_and_seed_demo_data
 
+        if not settings.is_production and await db.operators.count_documents({}) == 0:
             await reset_and_seed_demo_data()
+        else:
+            demo_op = await db.operators.find_one(
+                {"operator_id": settings.default_operator_id},
+                {"_id": 0, "is_concept_demo": 1, "dataset_version": 1},
+            )
+            if demo_op and demo_op.get("is_concept_demo") is True and demo_op.get("dataset_version") != DATASET_VERSION:
+                await reset_and_seed_demo_data(
+                    operator_id=settings.default_operator_id,
+                    allow_concept_upgrade=True,
+                )
     except Exception as exc:
         logger.error("Startup MongoDB connect/seed failed: %s", exc)
     yield
