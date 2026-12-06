@@ -7,6 +7,44 @@ from app.db.mongo import get_db, mongo
 
 logger = get_logger("okghumo.seed")
 
+DATASET_VERSION = "2026.12.06-synthetic-v1"
+SYNTHETIC_DATA_SOURCE = "okghumo_hackathon_seed"
+SYNTHETIC_CLASSIFICATION = "SYNTHETIC_DEMO"
+
+
+class _ProvenanceCollection:
+    def __init__(self, inner: Any, stamp: Dict[str, Any]) -> None:
+        self._inner = inner
+        self._stamp = stamp
+
+    async def insert_one(self, doc: Dict[str, Any], *args: Any, **kwargs: Any) -> Any:
+        return await self._inner.insert_one({**doc, **self._stamp}, *args, **kwargs)
+
+    async def insert_many(self, docs: list[Dict[str, Any]], *args: Any, **kwargs: Any) -> Any:
+        stamped = [{**d, **self._stamp} for d in docs]
+        return await self._inner.insert_many(stamped, *args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+
+class _ProvenanceDB:
+    def __init__(self, inner: Any, now: datetime) -> None:
+        self._inner = inner
+        self._stamp = {
+            "data_source": SYNTHETIC_DATA_SOURCE,
+            "data_classification": SYNTHETIC_CLASSIFICATION,
+            "is_synthetic": True,
+            "generated_at": now,
+            "dataset_version": DATASET_VERSION,
+        }
+
+    def __getattr__(self, name: str) -> Any:
+        return _ProvenanceCollection(getattr(self._inner, name), self._stamp)
+
+    def __getitem__(self, name: str) -> Any:
+        return _ProvenanceCollection(self._inner[name], self._stamp)
+
 
 def _saturday_base() -> datetime:
     now = datetime.now(timezone.utc)
@@ -18,12 +56,13 @@ def _saturday_base() -> datetime:
 
 async def reset_and_seed_demo_data(operator_id: Optional[str] = None) -> Dict[str, Any]:
     """Deterministically reset synthetic demo fixtures scoped strictly to the demo operator."""
-    db = get_db()
+    raw_db = get_db()
     settings = get_settings()
     if settings.is_production:
         raise RuntimeError("Demo reset is forbidden when APP_ENV=production or APP_MODE=LIVE.")
     op_id = operator_id or settings.default_operator_id
     now = datetime.now(timezone.utc)
+    db = _ProvenanceDB(raw_db, now)
     sat = _saturday_base()
 
     collections_to_clear = [

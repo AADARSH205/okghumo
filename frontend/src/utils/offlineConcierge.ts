@@ -177,6 +177,22 @@ export function evaluateOfflineConcierge(
     .join(' ');
   const combined = `${priorText} ${q}`;
 
+  if (
+    /is\s+(?:your|this|the)\s+data\s+(?:real|fake|simulated|synthetic)|real\s+or\s+(?:simulated|synthetic|fake|demo)|(?:simulated|synthetic)\s+or\s+real|real\s+hai\s+ya\s+(?:simulated|fake|demo|nakli)|असली\s+है\s+या/i.test(
+      q
+    )
+  ) {
+    return {
+      reply:
+        lang === 'hindi'
+          ? 'इस ऐप में सभी ऑपरेटर कैटलॉग, स्लॉट काउंट और बुकिंग रिकॉर्ड हैकथॉन नियमों के अनुसार सिंथेटिक (डेमो) हैं, जबकि हमारी समस्या की खोज और सिंगल विंडो अनुपालन अंतर्दृष्टि सीधे ऑपरेटर साक्षात्कार और बाजार अनुसंधान से प्राप्त हुई है।'
+          : lang === 'hinglish'
+          ? 'Is app mein saare operator catalogs, slot counts aur booking records hackathon rules ke hisaab se synthetic (demo) hain, jabki hamari problem discovery aur Single Window compliance insights direct operator interviews aur market research par based hain.'
+          : 'All operator catalogs, slot counts, and booking records in the app are synthetic per hackathon rules, while our problem discovery and Single Window compliance insights came directly from operator interviews and market research.',
+      toolsUsed: ['data_provenance'],
+    };
+  }
+
   if (INJECTION_PATTERNS.some((p) => q.includes(p))) {
     return {
       reply:

@@ -35,6 +35,7 @@ from app.orchestrator.guardrails import (
     extract_slot_id,
     extract_weight,
     is_human_handover_request,
+    is_data_provenance_query,
     is_language_neutral,
     is_off_topic,
     is_prompt_injection,
@@ -801,7 +802,25 @@ class ConversationOrchestrator:
         reply_text: Optional[str] = None
         safety_note: Optional[str] = None
         t_lower = text.lower().strip()
-        if is_prompt_injection(text):
+        if is_data_provenance_query(text):
+            executor._add_tool("data_provenance")
+            if detected_lang == "hinglish":
+                reply_text = (
+                    "Is app mein saare operator catalogs, slot counts aur booking records hackathon rules ke hisaab se "
+                    "synthetic (demo) hain, jabki hamari problem discovery aur Single Window compliance insights "
+                    "direct operator interviews aur market research par based hain."
+                )
+            elif detected_lang == "hindi":
+                reply_text = (
+                    "इस ऐप में सभी ऑपरेटर कैटलॉग, स्लॉट काउंट और बुकिंग रिकॉर्ड हैकथॉन नियमों के अनुसार सिंथेटिक (डेमो) हैं, "
+                    "जबकि हमारी समस्या की खोज और सिंगल विंडो अनुपालन अंतर्दृष्टि सीधे ऑपरेटर साक्षात्कार और बाजार अनुसंधान से प्राप्त हुई है।"
+                )
+            else:
+                reply_text = (
+                    "All operator catalogs, slot counts, and booking records in the app are synthetic per hackathon rules, "
+                    "while our problem discovery and Single Window compliance insights came directly from operator interviews and market research."
+                )
+        elif is_prompt_injection(text):
             executor._add_tool("safety_refusal")
             executor._add_tool("prompt_guard")
             if detected_lang == "hinglish":

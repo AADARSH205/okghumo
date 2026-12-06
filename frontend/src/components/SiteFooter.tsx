@@ -223,7 +223,7 @@ export default function SiteFooter({ onSwitchView, onSelectPrompt, businessNumbe
 
         <div className="ftr-base">
           <span>
-            © 2026 OkGhumo · Ganga Rapids Adventure Co. (Concept Demo) · Rishikesh, Uttarakhand
+            © 2026 OkGhumo · Ganga Rapids Adventure Co. (Concept Demo) · Rishikesh, Uttarakhand · Synthetic Demo Data · Insights based on Operator Interviews &amp; Market Research
           </span>
           <span>
             <a

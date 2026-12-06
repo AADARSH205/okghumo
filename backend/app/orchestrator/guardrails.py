@@ -304,6 +304,22 @@ def is_pure_greeting(text: str) -> bool:
     return bool(_PURE_GREETING_RE.match(text.strip()))
 
 
+_PROVENANCE_RE = re.compile(
+    r"\b(?:is\s+(?:your|this|the)\s+data\s+(?:real|fake|simulated|synthetic)|"
+    r"real\s+or\s+(?:simulated|synthetic|fake|demo)|"
+    r"(?:simulated|synthetic)\s+or\s+real|"
+    r"are\s+(?:these|the)\s+(?:bookings|slots|operators)\s+real|"
+    r"real\s+hai\s+ya\s+(?:simulated|fake|demo|nakli)|"
+    r"data\s+(?:real|simulated|synthetic)|"
+    r"असली\s+है\s+या)\b",
+    re.IGNORECASE,
+)
+
+
+def is_data_provenance_query(text: str) -> bool:
+    return bool(_PROVENANCE_RE.search(text or ""))
+
+
 def is_language_neutral(text: str) -> bool:
     if re.search(r"[\u0900-\u097F]", text):
         return False

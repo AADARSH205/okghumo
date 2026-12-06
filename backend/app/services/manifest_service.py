@@ -210,6 +210,17 @@ class ManifestService:
 
         return {
             "generated_at": datetime.now(timezone.utc).isoformat(),
+            "data_provenance": {
+                "data_source": "okghumo_hackathon_seed" if (operator or {}).get("is_concept_demo", True) else "live_operator",
+                "data_classification": "SYNTHETIC_DEMO" if (operator or {}).get("is_concept_demo", True) else "PRODUCTION",
+                "is_synthetic": bool((operator or {}).get("is_concept_demo", True)),
+                "dataset_version": (operator or {}).get("dataset_version", "2026.12.06-synthetic-v1"),
+                "research_classification": "REAL_WORLD_RESEARCH",
+                "note": (
+                    "All operator catalogs, slot counts, and booking records are synthetic demo data; "
+                    "problem discovery and Single Window compliance rules reflect real-world research."
+                ),
+            },
             "operator": op_info,
             "activities": activities_out,
             "slots": manifest_slots,

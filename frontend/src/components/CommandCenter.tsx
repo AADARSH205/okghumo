@@ -547,6 +547,9 @@ export default function CommandCenter() {
               <span className="dot pulse" aria-hidden="true" />
               {riverStatus === 'OPEN' ? 'River Open · Safe to Launch' : riverStatus === 'WARNING_HOLD' ? 'Weather Hold' : 'Monsoon Closed'}
             </span>
+            <span className="pill low text-[11px]" data-testid="synthetic-data-badge" title="All operator catalogs, slot counts, and bookings are synthetic per hackathon rules; problem discovery & Single Window compliance reflect real-world research.">
+              Synthetic Demo Data
+            </span>
             <span className="text-[11px] muted" data-testid="live-sync-status">
               {wsConnected ? 'Live sync connected' : 'Auto-refresh active'}
               {lastSyncedAt ? ` · Updated ${lastSyncedAt} IST` : ''}

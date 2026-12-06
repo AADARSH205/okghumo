@@ -645,8 +645,19 @@ export interface LiveOperatorManifest {
   };
 }
 
+export interface DataProvenance {
+  data_source: string;
+  data_classification: string;
+  is_synthetic: boolean;
+  dataset_version: string;
+  research_classification: string;
+  note?: string;
+}
+
 export interface DashboardState {
   operator: { operator_id: string; name: string; hub_city: string; river_status: string };
+  demo_mode?: boolean;
+  data_provenance?: DataProvenance;
   live_manifest?: LiveOperatorManifest;
   metrics: {
     total_enquiries: number;

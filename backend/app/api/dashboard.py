@@ -256,6 +256,8 @@ async def get_dashboard_state(owner: dict = Depends(require_owner)):
 
     return {
         "operator": operator,
+        "demo_mode": not settings.is_production,
+        "data_provenance": live_manifest["data_provenance"],
         "live_manifest": live_manifest,
         "metrics": metrics,
         "conversion_funnel": conversion_funnel,
