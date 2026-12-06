@@ -599,7 +599,7 @@ export default function CustomerReceptionist({
               data-testid="receptionist-open-whatsapp"
             >
               <WhatsAppIcon className="w-4 h-4 shrink-0" />
-              <span>WhatsApp App</span>
+              <span>WhatsApp</span>
               <ArrowUpRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </a>
           </div>
