@@ -60,7 +60,8 @@ class MongoManager:
                     from app.services.seed_service import reset_and_seed_demo_data
 
                     await reset_and_seed_demo_data()
-            except Exception:
+            except Exception as exc:
+                self.last_error = type(exc).__name__ + ": " + str(exc).split("@")[-1][:180]
                 return False
         try:
             await self.client.admin.command("ping")
