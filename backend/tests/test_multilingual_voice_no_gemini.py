@@ -31,14 +31,16 @@ def _make_wav_bytes(duration_bytes: int = 400) -> bytes:
     return header + pcm
 
 
-def test_zero_gemini_default_and_guardrail():
+def test_zero_gemini_default_and_guardrail(monkeypatch):
     # Website config defaults allow Gemini when configured on deployment,
-    # while explicit disable_gemini=True (used in our local .env & CI) blocks all Gemini usage.
+    # while explicit DISABLE_GEMINI=true blocks all Gemini usage.
     assert Settings.model_fields["disable_gemini"].default is False
     s_web = Settings.model_construct(gemini_api_key="fake-test-key-never-use", groq_api_key="", disable_gemini=False)
     assert s_web.llm_configured is True
 
-    s = Settings(gemini_api_key="fake-test-key-never-use", groq_api_key="", disable_gemini=True)
+    monkeypatch.setenv("DISABLE_GEMINI", "true")
+    monkeypatch.setenv("GROQ_API_KEY", "")
+    s = Settings(_env_file=None, gemini_api_key="fake-test-key-never-use")
     assert s.disable_gemini is True
     assert s.llm_configured is False
 
@@ -185,6 +187,9 @@ async def test_voice_languages_stt_tts_and_zero_gemini_calls():
 @pytest.mark.asyncio
 async def test_multilingual_voice_conversation_switching_and_session_isolation():
     await mongo.connect()
+    settings = get_settings()
+    orig_disable_gemini = settings.disable_gemini
+    settings.disable_gemini = True
     try:
         await reset_and_seed_demo_data()
         with patch("google.genai.Client", side_effect=AssertionError("GEMINI API CALL FORBIDDEN")):
@@ -236,4 +241,5 @@ async def test_multilingual_voice_conversation_switching_and_session_isolation()
                 )
                 assert r_s2["response_language"] == "english"
     finally:
+        settings.disable_gemini = orig_disable_gemini
         await mongo.close()
