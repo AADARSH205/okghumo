@@ -86,10 +86,41 @@ async def test_livekit_readiness_health_and_token_minting():
             assert decoded["iss"] == "lk_key_test"
             assert decoded["video"]["roomJoin"] is True
             assert decoded["video"]["room"] == data["room_name"]
+            assert '"+919800007702"' in decoded["metadata"]
 
-        # 4. Verify livekit_agent.py syntax compiles cleanly
+            # 3b. Out-of-domain transport queries in Hindi, English, and Hinglish must refuse politely without hallucinating
+            sess = (await client.post("/api/conversations", json={"phone": "+919800007703", "name": "QA", "channel": "voice"})).json()
+            hdrs = {"X-Session-Token": sess["session_token"]}
+            for q in [
+                "मुझे पुणे से मुंबई जाना है। कितना किराया पड़ेगा?",
+                "Is bus ka exact fare kya hai aur kya seats guaranteed available hain?",
+                "I need to book a bus from Pune to Mumbai.",
+            ]:
+                r = await client.post(f"/api/conversations/{sess['session_id']}/messages", json={"text": q}, headers=hdrs)
+                assert r.status_code == 200
+                body = r.json()
+                assert "out_of_domain_guard" in body["tools_used"]
+                assert "Ganga Rapids Adventure Co." in body["reply"]
+
+        # 4. Verify livekit_agent.py syntax compiles cleanly and INTERNAL_API_KEY default aligns
         worker_path = Path(__file__).resolve().parents[1] / "livekit_agent.py"
         py_compile.compile(str(worker_path), doraise=True)
+        import livekit_agent
+        assert livekit_agent.OKGHUMO_INTERNAL_API_KEY == settings.internal_api_key
+
+        # 5. Verify call_okghumo_tool handles backend HTTP errors gracefully without raising
+        from unittest.mock import AsyncMock, MagicMock, patch
+        mock_err = MagicMock()
+        mock_err.status_code = 400
+        mock_err.json.return_value = {"detail": "Insufficient seats"}
+        with patch("livekit_agent.httpx.AsyncClient") as mock_cls:
+            mc = AsyncMock()
+            mc.post = AsyncMock(return_value=mock_err)
+            mock_cls.return_value.__aenter__.return_value = mc
+            res = await livekit_agent.call_okghumo_tool("/api/tools/modify-hold", {"hold_id": "H1", "new_seats": 9})
+            assert res["ok"] is False
+            assert res["status_code"] == 400
+            assert "Insufficient seats" in res["error"]
     finally:
         (
             settings.livekit_url,

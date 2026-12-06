@@ -50,7 +50,7 @@ describe('OkGhumo Frontend', () => {
     expect(screen.getByRole('button', { name: /Start Browser Voice Orb/i })).toBeEnabled();
   });
 
-  it('renders Customer AI Receptionist and switches to Saturday Command Center login', async () => {
+  it('renders Customer AI Receptionist and switches to Owner Console login', async () => {
     render(<App />);
     await act(async () => {});
     expect(screen.getByText('OkGhumo AI Receptionist')).toBeInTheDocument();
@@ -59,8 +59,8 @@ describe('OkGhumo Frontend', () => {
     const skipLink = screen.getByRole('link', { name: /Skip to main content/i });
     expect(skipLink).toHaveAttribute('href', '#main-content');
 
-    fireEvent.click(screen.getByText('Saturday Command Center'));
-    expect(await screen.findByText('Owner Command Center Login')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('nav-owner'));
+    expect(await screen.findByText('Owner Console Login')).toBeInTheDocument();
   });
 
   it('renders ImpactCalculator with exact disclaimer and live recalculation', () => {

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { memo, useMemo } from 'react';
 
 export interface Point {
   x: number;
@@ -39,45 +39,49 @@ export interface ContoursProps {
   rings?: number;
 }
 
-export function Contours({ w, h, seed = 7, peaks = 5, rings = 7 }: ContoursProps) {
-  let state = seed >>> 0;
-  const rand = () => {
-    state = (1664525 * state + 0x3c6ef35f) >>> 0;
-    return state / 0x100000000;
-  };
+export const Contours = memo(function Contours({ w, h, seed = 7, peaks = 5, rings = 7 }: ContoursProps) {
+  const paths = useMemo(() => {
+    let state = seed >>> 0;
+    const rand = () => {
+      state = (1664525 * state + 0x3c6ef35f) >>> 0;
+      return state / 0x100000000;
+    };
 
-  const paths: React.ReactElement[] = [];
+    const result: React.ReactElement[] = [];
 
-  for (let p = 0; p < peaks; p += 1) {
-    const cx = rand() * w;
-    const cy = rand() * h;
-    const maxRadius = (0.08 + 0.14 * rand()) * Math.max(w, h);
-    const lobes = Array.from({ length: 9 }, () => 0.75 + 0.5 * rand());
+    for (let p = 0; p < peaks; p += 1) {
+      const cx = rand() * w;
+      const cy = rand() * h;
+      const maxRadius = (0.08 + 0.14 * rand()) * Math.max(w, h);
+      const lobes = Array.from({ length: 9 }, () => 0.75 + 0.5 * rand());
 
-    for (let r = 1; r <= rings; r += 1) {
-      const radius = (r / rings) * maxRadius * 1.9;
-      const pts = lobes.map((lobe, idx) => {
-        const angle = (idx / lobes.length) * Math.PI * 2;
-        const scale = 1 + (lobe - 1) * (0.6 + r / rings);
-        return {
-          x: cx + Math.cos(angle) * radius * scale * 1.25,
-          y: cy + Math.sin(angle) * radius * scale,
-        };
-      });
+      for (let r = 1; r <= rings; r += 1) {
+        const radius = (r / rings) * maxRadius * 1.9;
+        const pts = lobes.map((lobe, idx) => {
+          const angle = (idx / lobes.length) * Math.PI * 2;
+          const scale = 1 + (lobe - 1) * (0.6 + r / rings);
+          return {
+            x: cx + Math.cos(angle) * radius * scale * 1.25,
+            y: cy + Math.sin(angle) * radius * scale,
+          };
+        });
 
-      const closed = [...pts, pts[0]];
-      paths.push(
-        <path
-          key={`${p}-${r}`}
-          className="map-contour"
-          d={smoothPath(closed)}
-        />
-      );
+        const closed = [...pts, pts[0]];
+        result.push(
+          <path
+            key={`${p}-${r}`}
+            className="map-contour"
+            d={smoothPath(closed)}
+          />
+        );
+      }
     }
-  }
+
+    return result;
+  }, [w, h, seed, peaks, rings]);
 
   return <g aria-hidden="true">{paths}</g>;
-}
+});
 
 export interface GraticuleProps {
   w: number;
@@ -85,18 +89,22 @@ export interface GraticuleProps {
   step?: number;
 }
 
-export function Graticule({ w, h, step = 80 }: GraticuleProps) {
-  const lines: React.ReactElement[] = [];
+export const Graticule = memo(function Graticule({ w, h, step = 80 }: GraticuleProps) {
+  const lines = useMemo(() => {
+    const result: React.ReactElement[] = [];
 
-  for (let x = step; x < w; x += step) {
-    lines.push(<line key={`x-${x}`} className="map-grat" x1={x} y1={0} x2={x} y2={h} />);
-  }
-  for (let y = step; y < h; y += step) {
-    lines.push(<line key={`y-${y}`} className="map-grat" x1={0} y1={y} x2={w} y2={y} />);
-  }
+    for (let x = step; x < w; x += step) {
+      result.push(<line key={`x-${x}`} className="map-grat" x1={x} y1={0} x2={x} y2={h} />);
+    }
+    for (let y = step; y < h; y += step) {
+      result.push(<line key={`y-${y}`} className="map-grat" x1={0} y1={y} x2={w} y2={y} />);
+    }
+
+    return result;
+  }, [w, h, step]);
 
   return <g aria-hidden="true">{lines}</g>;
-}
+});
 
 export interface CompassProps {
   x: number;
@@ -105,7 +113,7 @@ export interface CompassProps {
   color?: string;
 }
 
-export function Compass({ x, y, s = 1, color = 'currentColor' }: CompassProps) {
+export const Compass = memo(function Compass({ x, y, s = 1, color = 'currentColor' }: CompassProps) {
   return (
     <g
       transform={`translate(${x} ${y}) scale(${s})`}
@@ -131,7 +139,7 @@ export function Compass({ x, y, s = 1, color = 'currentColor' }: CompassProps) {
       </text>
     </g>
   );
-}
+});
 
 export interface LogoMarkProps {
   size?: number;

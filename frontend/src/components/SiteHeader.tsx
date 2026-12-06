@@ -138,13 +138,17 @@ export default function SiteHeader({
 
   const lastScrollY = useRef(0);
   const closeTimer = useRef<number | undefined>(undefined);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const megaOpenBtnRef = useRef<HTMLButtonElement | null>(null);
   const mobileDrawerRef = useRef<HTMLDivElement | null>(null);
   const mobileCloseBtnRef = useRef<HTMLButtonElement | null>(null);
   const mobileOpenBtnRef = useRef<HTMLButtonElement | null>(null);
   const wasMobileOpenRef = useRef(false);
 
   useEffect(() => {
-    const onScroll = () => {
+    let rafId = 0;
+    const updateScroll = () => {
+      rafId = 0;
       const y = window.scrollY;
       setCompact(y > 30);
       if (y > 500 && y > lastScrollY.current + 4) {
@@ -154,10 +158,17 @@ export default function SiteHeader({
       }
       lastScrollY.current = y;
     };
+    const onScroll = () => {
+      if (rafId) return;
+      rafId = window.requestAnimationFrame(updateScroll);
+    };
 
-    onScroll();
+    updateScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScroll);
+    };
   }, []);
 
   useEffect(() => {
@@ -186,10 +197,15 @@ export default function SiteHeader({
   }, [mobileOpen]);
 
   useEffect(() => {
+    if (!megaOpen && !mobileOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
+        const wasMega = megaOpen;
         setMegaOpen(false);
         setMobileOpen(false);
+        if (wasMega) {
+          megaOpenBtnRef.current?.focus();
+        }
         return;
       }
       if (event.key === 'Tab' && mobileOpen && mobileDrawerRef.current) {
@@ -212,7 +228,23 @@ export default function SiteHeader({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [mobileOpen]);
+  }, [megaOpen, mobileOpen]);
+
+  useEffect(() => {
+    if (!megaOpen) return;
+    const onPointerDown = (event: Event) => {
+      const target = event.target as Node | null;
+      if (headerRef.current && target && !headerRef.current.contains(target)) {
+        setMegaOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown, { passive: true });
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+    };
+  }, [megaOpen]);
 
   useEffect(() => {
     return () => {
@@ -271,6 +303,7 @@ export default function SiteHeader({
   return (
     <>
       <header
+        ref={headerRef}
         data-testid="site-header"
         className={`hdr${compact || megaOpen || view === 'owner' ? ' compact' : ''}`}
         onMouseLeave={scheduleMegaClose}
@@ -291,6 +324,7 @@ export default function SiteHeader({
 
           <nav className="nav" aria-label="Main">
             <button
+              ref={megaOpenBtnRef}
               type="button"
               data-testid="mega-open"
               aria-expanded={megaOpen}
@@ -331,7 +365,7 @@ export default function SiteHeader({
                 onSwitchView('owner');
               }}
             >
-              Saturday Command Center
+              Owner Console
             </button>
             <button
               type="button"
@@ -492,7 +526,7 @@ export default function SiteHeader({
                   tabIndex={megaOpen ? 0 : -1}
                   onClick={(event) => navigateToSection(card.target, event)}
                 >
-                  <img src={card.image} alt={card.title} loading="lazy" />
+                  <img src={card.image} alt={card.title} width={240} height={180} loading="lazy" />
                   <span className="cap">
                     <strong>{card.title}</strong>
                     <small>{card.meta}</small>
@@ -579,6 +613,28 @@ export default function SiteHeader({
           >
             Owner Console <small>Protected</small>
           </button>
+          <button
+            type="button"
+            data-testid="m-nav-trip-pass"
+            tabIndex={mobileOpen ? 0 : -1}
+            onClick={() => {
+              setMobileOpen(false);
+              onSwitchView('trip-pass');
+            }}
+          >
+            Trip Pass <small>Rebook</small>
+          </button>
+          <button
+            type="button"
+            data-testid="m-nav-group-passport"
+            tabIndex={mobileOpen ? 0 : -1}
+            onClick={() => {
+              setMobileOpen(false);
+              onSwitchView('group-passport');
+            }}
+          >
+            Group Passport <small>Safety Form</small>
+          </button>
         </nav>
 
         <div className="mnav-dests">
@@ -589,7 +645,7 @@ export default function SiteHeader({
               tabIndex={mobileOpen ? 0 : -1}
               onClick={(event) => navigateToSection(item.target, event)}
             >
-              <img src={item.image} alt={item.title} loading="lazy" />
+              <img src={item.image} alt={item.title} width={240} height={180} loading="lazy" />
               <span>{item.title}</span>
             </button>
           ))}

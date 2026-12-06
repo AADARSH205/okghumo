@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.analytics import router as analytics_router
 from app.api.auth import router as auth_router
 from app.api.conversations import router as conversations_router
 from app.api.dashboard import router as dashboard_router
@@ -69,7 +70,7 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
-        title="OkGhumo AI Receptionist & Saturday Command Center",
+        title="OkGhumo AI Receptionist & Owner Console",
         version="1.0.0",
         lifespan=lifespan,
     )
@@ -129,6 +130,7 @@ def create_app() -> FastAPI:
     app.include_router(support_chat_router)
     app.include_router(mcp_router)
     app.include_router(dashboard_router)
+    app.include_router(analytics_router)
     app.include_router(voice_router)
     app.include_router(whatsapp_router)
     app.include_router(reschedules_router)

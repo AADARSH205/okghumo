@@ -115,7 +115,7 @@ export default function HeroMapSection({
                   } as CSSProperties
                 }
               >
-                <img src={card.image} alt="" decoding="async" />
+                <img src={card.image} alt="" width={240} height={180} decoding="async" />
                 <span>{card.caption}</span>
               </figure>
             );

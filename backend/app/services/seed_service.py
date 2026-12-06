@@ -53,6 +53,7 @@ async def reset_and_seed_demo_data() -> Dict[str, Any]:
         "verified_rules",
         "group_passports",
         "passport_participants",
+        "expenses",
     ]
 
     for col in collections_to_clear:
@@ -990,6 +991,103 @@ async def reset_and_seed_demo_data() -> Dict[str, Any]:
             "updated_at": now,
         }
         for idx in range(1, 6)
+    ])
+
+    from zoneinfo import ZoneInfo
+
+    ist_today = datetime.now(ZoneInfo("Asia/Kolkata")).strftime("%Y-%m-%d")
+    ist_yesterday = (datetime.now(ZoneInfo("Asia/Kolkata")) - timedelta(days=1)).strftime("%Y-%m-%d")
+    await db.expenses.insert_many([
+        {
+            "operator_id": op_id,
+            "expense_id": "EXP_DEMO_RAFT_GUIDE",
+            "category": "guide_instructor",
+            "amount_inr": 4800.0,
+            "activity_id": "ACT_RAFTING_16KM",
+            "slot_id": None,
+            "expense_date": ist_today,
+            "description": "Lead river guides & safety kayak team (16km Rafting)",
+            "cost_type": "fixed",
+            "per_passenger": False,
+            "created_by": "seed",
+            "created_at": now,
+            "updated_at": now,
+        },
+        {
+            "operator_id": op_id,
+            "expense_id": "EXP_DEMO_RAFT_GEAR",
+            "category": "equipment",
+            "amount_inr": 2200.0,
+            "activity_id": "ACT_RAFTING_16KM",
+            "slot_id": None,
+            "expense_date": ist_today,
+            "description": "Rafts, paddles, helmets & lifejacket sanitization",
+            "cost_type": "fixed",
+            "per_passenger": False,
+            "created_by": "seed",
+            "created_at": now,
+            "updated_at": now,
+        },
+        {
+            "operator_id": op_id,
+            "expense_id": "EXP_DEMO_RAFT_TRANS",
+            "category": "transport",
+            "amount_inr": 2400.0,
+            "activity_id": "ACT_RAFTING_16KM",
+            "slot_id": None,
+            "expense_date": ist_yesterday,
+            "description": "Shivpuri put-in & Laxman Jhula shuttle vehicles",
+            "cost_type": "fixed",
+            "per_passenger": False,
+            "created_by": "seed",
+            "created_at": now,
+            "updated_at": now,
+        },
+        {
+            "operator_id": op_id,
+            "expense_id": "EXP_DEMO_BUNGEE_CREW",
+            "category": "guide_instructor",
+            "amount_inr": 3800.0,
+            "activity_id": "ACT_BUNGEE_83M",
+            "slot_id": None,
+            "expense_date": ist_today,
+            "description": "Certified jump master & harness safety inspection",
+            "cost_type": "fixed",
+            "per_passenger": False,
+            "created_by": "seed",
+            "created_at": now,
+            "updated_at": now,
+        },
+        {
+            "operator_id": op_id,
+            "expense_id": "EXP_DEMO_BUNGEE_EQUIP",
+            "category": "equipment",
+            "amount_inr": 2000.0,
+            "activity_id": "ACT_BUNGEE_83M",
+            "slot_id": None,
+            "expense_date": ist_yesterday,
+            "description": "Bungee cord tension check & platform rig maintenance",
+            "cost_type": "fixed",
+            "per_passenger": False,
+            "created_by": "seed",
+            "created_at": now,
+            "updated_at": now,
+        },
+        {
+            "operator_id": op_id,
+            "expense_id": "EXP_DEMO_CAMP_SETUP",
+            "category": "vendor_payment",
+            "amount_inr": 2800.0,
+            "activity_id": "ACT_CLIFF_CAMP",
+            "slot_id": None,
+            "expense_date": ist_today,
+            "description": "Riverside camp setup & catering advance (low occupancy)",
+            "cost_type": "fixed",
+            "per_passenger": False,
+            "created_by": "seed",
+            "created_at": now,
+            "updated_at": now,
+        },
     ])
 
     logger.info("Demo data seeded cleanly for operator %s", op_id)

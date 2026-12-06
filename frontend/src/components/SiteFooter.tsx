@@ -155,7 +155,7 @@ export default function SiteFooter({ onSwitchView, onSelectPrompt, businessNumbe
           <div className="collage" aria-hidden="true">
             {FOOTER_STAMPS.map((stamp) => (
               <div key={stamp.label} className="fstamp" style={stamp.style}>
-                <img src={stamp.image} alt="" loading="lazy" />
+                <img src={stamp.image} alt="" width={160} height={200} loading="lazy" />
                 <span>
                   {stamp.label}
                   <b>{stamp.price}</b>
@@ -263,7 +263,7 @@ export default function SiteFooter({ onSwitchView, onSelectPrompt, businessNumbe
           <div>
             <h4>Operator</h4>
             <button type="button" onClick={() => onSwitchView('owner')}>
-              Owner Command Center
+              Owner Console
             </button>
             <button type="button" onClick={() => onSwitchView('owner')}>
               Knowledge-Gap Approvals

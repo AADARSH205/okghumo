@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, TripPassPublic } from '../api';
 import { buildWhatsAppUrl } from '../utils/whatsapp';
 
@@ -103,12 +103,30 @@ export default function TripPassView({ passToken, onBackToHome }: TripPassViewPr
     }
   };
 
+  const isFallbackModeRef = useRef(isFallbackMode);
+  isFallbackModeRef.current = isFallbackMode;
+
   useEffect(() => {
     void loadPass();
     const timer = window.setInterval(() => {
-      if (!isFallbackMode) void loadPass();
+      if (!isFallbackModeRef.current && (typeof document === 'undefined' || !document.hidden)) {
+        void loadPass();
+      }
     }, 8000);
-    return () => window.clearInterval(timer);
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden && !isFallbackModeRef.current) {
+        void loadPass();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
+    return () => {
+      window.clearInterval(timer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
+    };
   }, [passToken]);
 
   const handleRebook = async (targetSlotId: string, label: string) => {

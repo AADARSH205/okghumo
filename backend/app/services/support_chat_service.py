@@ -132,7 +132,7 @@ class SupportChatService:
             "chat_id": new_chat_id,
             "client_msg_id": "welcome",
             "content": (
-                "Namaste! I am your 24x7 Bucketlistt & OkGhumo AI Concierge across all 9 destinations "
+                "Hey! I'm Oki, your personal travel companion at OkGhumo across all 9 destinations "
                 "(Rishikesh, Mussoorie, Jaipur, Tehri, Jim Corbett, Goa, Manali, Mount Abu & Bir Billing). "
                 "Ask for prices, safety rules, or lock a live 15-minute seat hold—or request a human operator anytime!"
             ),
@@ -389,19 +389,52 @@ class SupportChatService:
             query["archived_at"] = None
 
         chats = await db.support_chats.find(query).sort("last_message_at", -1).limit(50).to_list(length=50)
+        if not chats:
+            return []
+
+        chat_ids = [c["chat_id"] for c in chats]
+        pipeline = [
+            {"$match": {"operator_id": op_id, "chat_id": {"$in": chat_ids}}},
+            {"$sort": {"created_at": 1}},
+            {
+                "$group": {
+                    "_id": "$chat_id",
+                    "last_content": {"$last": "$content"},
+                    "last_sender": {"$last": "$sender_type"},
+                    "message_count": {"$sum": 1},
+                    "latest_user_msg_at": {
+                        "$max": {
+                            "$cond": [
+                                {"$eq": ["$sender_type", "user"]},
+                                "$created_at",
+                                None,
+                            ]
+                        }
+                    },
+                }
+            },
+        ]
+        agg_docs = await db.support_messages.aggregate(pipeline).to_list(length=len(chat_ids))
+        stats_by_chat: Dict[str, Dict[str, Any]] = {d["_id"]: d for d in agg_docs}
+
+        def _as_utc(dt: Any) -> Optional[datetime]:
+            if not isinstance(dt, datetime):
+                return None
+            return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
+
         items: List[Dict[str, Any]] = []
         for c in chats:
             cid = c["chat_id"]
-            last_msg = await db.support_messages.find_one(
-                {"operator_id": op_id, "chat_id": cid},
-                sort=[("created_at", -1)],
+            stats = stats_by_chat.get(cid, {})
+            last_content = stats.get("last_content")
+            last_sender = stats.get("last_sender")
+            msg_count = int(stats.get("message_count", 0))
+            admin_viewed_dt = _as_utc(c.get("admin_viewed_at"))
+            latest_user_dt = _as_utc(stats.get("latest_user_msg_at"))
+            unread = bool(
+                latest_user_dt is not None
+                and (admin_viewed_dt is None or latest_user_dt > admin_viewed_dt)
             )
-            msg_count = await db.support_messages.count_documents({"operator_id": op_id, "chat_id": cid})
-            admin_viewed = c.get("admin_viewed_at")
-            unread_query: Dict[str, Any] = {"operator_id": op_id, "chat_id": cid, "sender_type": "user"}
-            if admin_viewed:
-                unread_query["created_at"] = {"$gt": admin_viewed}
-            unread = (await db.support_messages.count_documents(unread_query)) > 0
 
             items.append({
                 "id": cid,
@@ -411,8 +444,8 @@ class SupportChatService:
                 "user_email": c.get("customer_email", ""),
                 "ai_autopilot": bool(c.get("ai_autopilot", True)),
                 "last_message_at": _iso(c.get("last_message_at")),
-                "last_message_preview": (last_msg["content"][:100] if last_msg else None),
-                "last_message_sender": (last_msg["sender_type"] if last_msg else None),
+                "last_message_preview": (str(last_content)[:100] if last_content is not None else None),
+                "last_message_sender": (last_sender if last_sender is not None else None),
                 "message_count": msg_count,
                 "unread": unread,
                 "archived": c.get("archived_at") is not None,

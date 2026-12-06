@@ -397,6 +397,184 @@ export interface ConversionFunnel {
   conversion_rate_pct: number;
 }
 
+export interface DashboardBookingItem {
+  booking_id: string;
+  hold_id?: string | null;
+  lead_id: string;
+  slot_id: string;
+  slot_label?: string;
+  day_label?: string;
+  activity_id: string;
+  seats: number;
+  total_price: number;
+  status: string;
+  attributed_to_ai?: boolean;
+  customer_name?: string;
+  customer_phone?: string;
+  do_not_call?: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface DashboardActivityEvent {
+  id: string;
+  kind: 'interaction' | 'owner_action';
+  channel: string;
+  event_type: string;
+  actor: string;
+  lead_id?: string | null;
+  customer_name: string;
+  summary: string;
+  target_id?: string | null;
+  created_at?: string;
+}
+
+export interface CustomersSummary {
+  total_customers: number;
+  repeat_customers: number;
+  new_customers: number;
+  total_confirmed_revenue_inr: number;
+  ai_attributed_bookings: number;
+  ai_attributed_revenue_inr: number;
+  cancelled_bookings_count: number;
+  customers: Array<{
+    lead_id: string;
+    name: string;
+    phone: string;
+    preferred_lang: string;
+    do_not_call: boolean;
+    bookings_count: number;
+    total_spend_inr: number;
+    updated_at?: string;
+  }>;
+}
+
+export interface ChannelsOverview {
+  voice: {
+    mode?: string;
+    provider?: string;
+    livekit_configured?: boolean;
+    gemini_live_configured?: boolean;
+    recent_sessions?: Array<Record<string, unknown>>;
+    recent_calls?: Array<Record<string, unknown>>;
+  };
+  whatsapp: {
+    mode?: string;
+    provider?: string;
+    configured?: boolean;
+    business_number?: string;
+    recent_messages?: Array<Record<string, unknown>>;
+  };
+}
+
+export interface AnalyticsSummaryResponse {
+  timezone: string;
+  period: {
+    preset: string;
+    start_date: string;
+    end_date: string;
+    granularity: 'daily' | 'weekly' | 'monthly';
+  };
+  last_updated: string;
+  revenue_summary: {
+    confirmed_booking_value_inr: number;
+    previous_period_value_inr: number;
+    change_pct: number | null;
+    bookings_count: number;
+    avg_booking_value_inr: number;
+    recorded_direct_costs_inr: number;
+    cost_coverage_pct: number;
+  };
+  revenue_trend: Array<{
+    period: string;
+    confirmed_booking_value_inr: number;
+    bookings_count: number;
+    passengers: number;
+    booking_ids: string[];
+  }>;
+  activity_performance: Array<{
+    activity_id: string;
+    activity_name: string;
+    confirmed_booking_value_inr: number;
+    bookings_count: number;
+    passengers: number;
+    avg_booking_value_inr: number;
+    direct_costs_inr: number | null;
+    contribution_profit_inr: number | null;
+    contribution_margin_pct: number | null;
+    has_cost_data: boolean;
+    cost_records_count: number;
+  }>;
+  trip_occupancy: Array<{
+    slot_id: string;
+    label: string;
+    activity_id: string;
+    capacity: number;
+    confirmed_seats: number;
+    held_seats: number;
+    available_seats: number;
+    occupancy_pct: number;
+    status: string;
+    demand_band: 'high' | 'moderate' | 'low' | 'cancelled';
+  }>;
+  conversion_funnel: Array<{
+    stage: string;
+    count: number;
+    conversion_from_prev_pct: number;
+  }>;
+  channel_performance: Array<{
+    channel: string;
+    enquiries_count: number;
+    bookings_count: number;
+    confirmed_booking_value_inr: number;
+    avg_booking_value_inr: number;
+    conversion_rate_pct: number;
+  }>;
+  customer_retention: {
+    total_customers: number;
+    new_customers: number;
+    returning_customers: number;
+    repeat_booking_rate_pct: number;
+    avg_booking_value_inr: number;
+  };
+  rescue_recovery: {
+    cancelled_booking_value_inr: number;
+    revenue_at_risk_inr: number;
+    recovered_booking_value_inr: number;
+    pending_rescue_cases: number;
+    rebooked_count: number;
+    failed_notifications_count: number;
+  };
+  insights: Array<{
+    id: string;
+    category: string;
+    detected: string;
+    evidence: string;
+    why_it_matters: string;
+    action: string;
+    target_tab: string;
+  }>;
+  scorecard: Array<{
+    label: string;
+    value: string;
+    target_tab: string;
+  }>;
+}
+
+export interface ExpenseItem {
+  expense_id: string;
+  category: string;
+  amount_inr: number;
+  activity_id?: string | null;
+  slot_id?: string | null;
+  expense_date: string;
+  description: string;
+  cost_type: 'fixed' | 'variable';
+  per_passenger: boolean;
+  created_by?: string;
+  created_at?: string;
+}
+
 export interface DashboardState {
   operator: { operator_id: string; name: string; hub_city: string; river_status: string };
   metrics: {
@@ -409,6 +587,13 @@ export interface DashboardState {
     seats_filled_pct: number;
   };
   conversion_funnel?: ConversionFunnel;
+  customers_summary?: CustomersSummary;
+  channels_overview?: ChannelsOverview;
+  live_activity_feed?: DashboardActivityEvent[];
+  all_bookings?: DashboardBookingItem[];
+  bookings?: DashboardBookingItem[];
+  active_holds?: Array<Record<string, unknown>>;
+  recent_owner_actions?: Array<Record<string, unknown>>;
   slots: SlotItem[];
   triage_items: TriageItem[];
   knowledge_gaps: KnowledgeGap[];
@@ -1011,4 +1196,53 @@ export const api = {
         body: JSON.stringify({ note }),
       }
     ),
+  analyticsSummary: (
+    token: string,
+    params: {
+      preset: string;
+      start_date?: string;
+      end_date?: string;
+      granularity?: 'daily' | 'weekly' | 'monthly';
+      activity_id?: string;
+      channel?: string;
+    }
+  ) => {
+    const qs = new URLSearchParams();
+    qs.set('preset', params.preset);
+    if (params.start_date) qs.set('start_date', params.start_date);
+    if (params.end_date) qs.set('end_date', params.end_date);
+    if (params.granularity) qs.set('granularity', params.granularity);
+    if (params.activity_id) qs.set('activity_id', params.activity_id);
+    if (params.channel) qs.set('channel', params.channel);
+    return req<AnalyticsSummaryResponse>(`/api/analytics/summary?${qs.toString()}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  },
+  listExpenses: (token: string) =>
+    req<{ expenses: ExpenseItem[]; categories: string[] }>('/api/analytics/expenses', {
+      headers: { Authorization: `Bearer ${token}` },
+    }),
+  createExpense: (
+    token: string,
+    body: {
+      category: string;
+      amount_inr: number;
+      activity_id?: string | null;
+      slot_id?: string | null;
+      expense_date: string;
+      description: string;
+      cost_type: 'fixed' | 'variable';
+      per_passenger: boolean;
+    }
+  ) =>
+    req<ExpenseItem>('/api/analytics/expenses', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+      body: JSON.stringify(body),
+    }),
+  deleteExpense: (token: string, expenseId: string) =>
+    req<{ status: string; expense_id: string }>(`/api/analytics/expenses/${encodeURIComponent(expenseId)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    }),
 };

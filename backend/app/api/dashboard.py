@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import io
 import re
@@ -21,6 +22,8 @@ from app.services.availability_service import availability_service
 from app.services.claim_service import claim_service
 from app.services.timeline_service import timeline_service
 from app.services.triage_service import triage_service
+from app.services.voice_service import voice_service
+from app.services.whatsapp_service import whatsapp_service
 
 router = APIRouter(prefix="/api", tags=["dashboard"])
 
@@ -48,38 +51,179 @@ async def get_dashboard_state(owner: dict = Depends(require_owner)):
 
     await availability_service.expire_stale_holds(op_id)
 
-    operator = await db.operators.find_one({"operator_id": op_id}, {"_id": 0})
-    slots = _clean_docs(
-        await db.slots.find({"operator_id": op_id}).sort("starts_at", 1).to_list(length=50)
+    (
+        operator,
+        raw_slots,
+        raw_triage,
+        raw_gaps,
+        raw_faqs,
+        raw_holds,
+        raw_all_bookings,
+        raw_leads,
+        raw_owner_actions,
+        raw_interactions,
+        raw_voice_sessions,
+        raw_voice_calls,
+        raw_whatsapp_logs,
+        claims,
+        enquiries_count,
+        leads_count,
+        holds_created_count,
+        converted_bookings_count,
+    ) = await asyncio.gather(
+        db.operators.find_one({"operator_id": op_id}, {"_id": 0}),
+        db.slots.find({"operator_id": op_id}).sort("starts_at", 1).to_list(length=50),
+        db.triage_items.find({"operator_id": op_id}).sort("created_at", -1).to_list(length=100),
+        db.knowledge_gaps.find({"operator_id": op_id}).sort("created_at", -1).to_list(length=50),
+        db.operator_faqs.find({"operator_id": op_id}).sort("approved_at", -1).to_list(length=50),
+        db.holds.find({"operator_id": op_id, "status": "ACTIVE"}).to_list(length=50),
+        db.bookings.find({"operator_id": op_id}).sort("created_at", -1).to_list(length=150),
+        db.leads.find({"operator_id": op_id}).sort("updated_at", -1).to_list(length=200),
+        db.owner_actions.find({"operator_id": op_id}).sort("created_at", -1).limit(20).to_list(length=20),
+        db.interactions.find({"operator_id": op_id}).sort("created_at", -1).limit(25).to_list(length=25),
+        db.customer_sessions.find({"operator_id": op_id, "channel": "voice"}).sort("created_at", -1).limit(15).to_list(length=15),
+        db.voice_calls.find({"operator_id": op_id}).sort("created_at", -1).limit(15).to_list(length=15),
+        db.whatsapp_messages.find({"operator_id": op_id}).sort("created_at", -1).limit(20).to_list(length=20),
+        claim_service.verify_all_claims(op_id),
+        db.enquiries.count_documents({"operator_id": op_id}),
+        db.leads.count_documents({"operator_id": op_id}),
+        db.holds.count_documents({"operator_id": op_id}),
+        db.bookings.count_documents({"operator_id": op_id, "status": {"$in": ["CONFIRMED", "RESCHEDULED"]}}),
     )
-    triage_items = _clean_docs(
-        await db.triage_items.find({"operator_id": op_id}).sort("created_at", -1).to_list(length=100)
-    )
-    knowledge_gaps = _clean_docs(
-        await db.knowledge_gaps.find({"operator_id": op_id}).sort("created_at", -1).to_list(length=50)
-    )
-    approved_faqs = _clean_docs(
-        await db.operator_faqs.find({"operator_id": op_id}).sort("approved_at", -1).to_list(length=50)
-    )
-    active_holds = _clean_docs(
-        await db.holds.find({"operator_id": op_id, "status": "ACTIVE"}).to_list(length=50)
-    )
-    bookings = _clean_docs(
-        await db.bookings.find({"operator_id": op_id, "status": {"$in": ["CONFIRMED", "RESCHEDULED"]}}).to_list(length=100)
-    )
-    owner_actions = _clean_docs(
-        await db.owner_actions.find({"operator_id": op_id}).sort("created_at", -1).limit(20).to_list(length=20)
-    )
-    claims = await claim_service.verify_all_claims(op_id)
+    slots = _clean_docs(raw_slots)
+    triage_items = _clean_docs(raw_triage)
+    knowledge_gaps = _clean_docs(raw_gaps)
+    approved_faqs = _clean_docs(raw_faqs)
+    active_holds = _clean_docs(raw_holds)
+    raw_all_bookings = _clean_docs(raw_all_bookings)
+    bookings = [
+        bk for bk in raw_all_bookings if str(bk.get("status", "")).upper() in ("CONFIRMED", "RESCHEDULED")
+    ][:100]
+    leads_docs = _clean_docs(raw_leads)
+    owner_actions = _clean_docs(raw_owner_actions)
+    recent_interactions = _clean_docs(raw_interactions)
+    voice_sessions = _clean_docs(raw_voice_sessions)
+    voice_calls = _clean_docs(raw_voice_calls)
+    whatsapp_logs = _clean_docs(raw_whatsapp_logs)
+
+    leads_by_id = {ld["lead_id"]: ld for ld in leads_docs if "lead_id" in ld}
+    slots_by_id = {sl["slot_id"]: sl for sl in slots if "slot_id" in sl}
+
+    all_bookings = []
+    bookings_per_lead: Dict[str, int] = {}
+    spend_per_lead: Dict[str, int] = {}
+    total_confirmed_revenue = 0
+    ai_attributed_bookings = 0
+    ai_attributed_revenue = 0
+    cancelled_bookings_count = 0
+
+    for bk in raw_all_bookings:
+        lid = bk.get("lead_id", "")
+        sid = bk.get("slot_id", "")
+        ld = leads_by_id.get(lid, {})
+        sl = slots_by_id.get(sid, {})
+        st = str(bk.get("status", "")).upper()
+        price = int(bk.get("total_price") or 0)
+        if st in ("CONFIRMED", "RESCHEDULED"):
+            total_confirmed_revenue += price
+            bookings_per_lead[lid] = bookings_per_lead.get(lid, 0) + 1
+            spend_per_lead[lid] = spend_per_lead.get(lid, 0) + price
+            if bk.get("attributed_to_ai"):
+                ai_attributed_bookings += 1
+                ai_attributed_revenue += price
+        elif "CANCEL" in st:
+            cancelled_bookings_count += 1
+        all_bookings.append({
+            **bk,
+            "customer_name": ld.get("name") or bk.get("customer_name") or "Guest",
+            "customer_phone": ld.get("phone") or "",
+            "do_not_call": bool(ld.get("do_not_call", False)),
+            "slot_label": sl.get("label") or sid,
+            "day_label": sl.get("day_label") or "",
+        })
+
+    customers_list = []
+    repeat_customers = 0
+    for ld in leads_docs:
+        lid = ld.get("lead_id", "")
+        b_cnt = bookings_per_lead.get(lid, 0)
+        if b_cnt > 1:
+            repeat_customers += 1
+        customers_list.append({
+            "lead_id": lid,
+            "name": ld.get("name") or "Guest",
+            "phone": ld.get("phone") or "",
+            "preferred_lang": ld.get("preferred_lang") or "english",
+            "do_not_call": bool(ld.get("do_not_call", False)),
+            "bookings_count": b_cnt,
+            "total_spend_inr": spend_per_lead.get(lid, 0),
+            "updated_at": ld.get("updated_at") or ld.get("created_at"),
+        })
+
+    live_activity_feed = []
+    for it in recent_interactions:
+        lid = it.get("lead_id", "")
+        ld = leads_by_id.get(lid, {})
+        live_activity_feed.append({
+            "id": it.get("event_id") or str(uuid.uuid4()),
+            "kind": "interaction",
+            "channel": it.get("channel") or "chat",
+            "event_type": it.get("event_type") or "message",
+            "actor": it.get("actor") or "customer",
+            "lead_id": lid or None,
+            "customer_name": ld.get("name") or "Guest",
+            "summary": str(it.get("content") or "")[:160],
+            "created_at": it.get("created_at"),
+        })
+    for oa in owner_actions:
+        live_activity_feed.append({
+            "id": oa.get("action_id") or str(uuid.uuid4()),
+            "kind": "owner_action",
+            "channel": "ops",
+            "event_type": oa.get("action_type") or "owner_action",
+            "actor": oa.get("actor") or "owner",
+            "lead_id": oa.get("lead_id") or None,
+            "customer_name": oa.get("actor") or "Owner",
+            "summary": f"{oa.get('action_type', 'Action')}: {oa.get('notes') or oa.get('target_id') or ''}".strip(": "),
+            "target_id": oa.get("target_id"),
+            "created_at": oa.get("created_at"),
+        })
+    live_activity_feed.sort(key=lambda x: str(x.get("created_at") or ""), reverse=True)
+    live_activity_feed = live_activity_feed[:30]
+
+    v_ready = voice_service.get_readiness()
+    w_ready = whatsapp_service.get_readiness()
+    channels_overview = {
+        "voice": {
+            "mode": v_ready.get("mode"),
+            "provider": v_ready.get("voice_provider"),
+            "livekit_configured": v_ready.get("livekit_configured"),
+            "gemini_live_configured": v_ready.get("gemini_live_configured"),
+            "recent_sessions": voice_sessions,
+            "recent_calls": voice_calls,
+        },
+        "whatsapp": {
+            "mode": w_ready.get("mode"),
+            "provider": w_ready.get("provider"),
+            "configured": w_ready.get("configured"),
+            "business_number": w_ready.get("business_number"),
+            "recent_messages": whatsapp_logs,
+        },
+    }
+
+    customers_summary = {
+        "total_customers": len(leads_docs),
+        "repeat_customers": repeat_customers,
+        "new_customers": max(0, len(leads_docs) - repeat_customers),
+        "total_confirmed_revenue_inr": total_confirmed_revenue,
+        "ai_attributed_bookings": ai_attributed_bookings,
+        "ai_attributed_revenue_inr": ai_attributed_revenue,
+        "cancelled_bookings_count": cancelled_bookings_count,
+        "customers": customers_list[:50],
+    }
 
     total_cap = sum(int(s["capacity"]) for s in slots) or 1
     total_used = sum(int(s["confirmed_seats"]) + int(s["held_seats"]) for s in slots)
-    enquiries_count = await db.enquiries.count_documents({"operator_id": op_id})
-    leads_count = await db.leads.count_documents({"operator_id": op_id})
-    holds_created_count = await db.holds.count_documents({"operator_id": op_id})
-    converted_bookings_count = await db.bookings.count_documents(
-        {"operator_id": op_id, "status": {"$in": ["CONFIRMED", "RESCHEDULED"]}}
-    )
     total_enquiries_val = max(enquiries_count, leads_count)
     conversion_rate_pct = (
         0.0
@@ -111,6 +255,10 @@ async def get_dashboard_state(owner: dict = Depends(require_owner)):
         "operator": operator,
         "metrics": metrics,
         "conversion_funnel": conversion_funnel,
+        "customers_summary": customers_summary,
+        "channels_overview": channels_overview,
+        "live_activity_feed": live_activity_feed,
+        "all_bookings": all_bookings,
         "slots": slots,
         "triage_items": triage_items,
         "active_holds": active_holds,
@@ -135,25 +283,29 @@ async def get_customer_detail(lead_id: str, owner: dict = Depends(require_owner)
         if k in lead:
             lead[k] = _iso(lead[k])
 
-    active_holds = _clean_docs(
-        await db.holds.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10)
+    (
+        raw_active_holds,
+        raw_bookings,
+        raw_enquiries,
+        raw_safety_screenings,
+        raw_triage_items,
+        timeline,
+        raw_claims,
+    ) = await asyncio.gather(
+        db.holds.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10),
+        db.bookings.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10),
+        db.enquiries.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10),
+        db.safety_screenings.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10),
+        db.triage_items.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10),
+        timeline_service.get_lead_timeline(op_id, lead_id, limit=50),
+        db.claim_evidence.find({"operator_id": op_id, "lead_id": lead_id}).sort("claim_timestamp", -1).to_list(length=10),
     )
-    bookings = _clean_docs(
-        await db.bookings.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10)
-    )
-    enquiries = _clean_docs(
-        await db.enquiries.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10)
-    )
-    safety_screenings = _clean_docs(
-        await db.safety_screenings.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10)
-    )
-    triage_items = _clean_docs(
-        await db.triage_items.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10)
-    )
-    timeline = await timeline_service.get_lead_timeline(op_id, lead_id, limit=50)
-    claims = _clean_docs(
-        await db.claim_evidence.find({"operator_id": op_id, "lead_id": lead_id}).sort("claim_timestamp", -1).to_list(length=10)
-    )
+    active_holds = _clean_docs(raw_active_holds)
+    bookings = _clean_docs(raw_bookings)
+    enquiries = _clean_docs(raw_enquiries)
+    safety_screenings = _clean_docs(raw_safety_screenings)
+    triage_items = _clean_docs(raw_triage_items)
+    claims = _clean_docs(raw_claims)
 
     return {
         "lead": lead,

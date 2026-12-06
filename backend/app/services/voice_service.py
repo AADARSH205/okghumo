@@ -346,6 +346,8 @@ class VoiceService:
                 detail="LiveKit is not configured. Set LIVEKIT_URL, LIVEKIT_API_KEY, and LIVEKIT_API_SECRET.",
             )
 
+        import json
+
         now = datetime.now(timezone.utc)
         room_name = f"okghumo-{sess['session_id'].lower()}"
         identity = sess["lead_id"]

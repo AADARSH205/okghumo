@@ -118,7 +118,8 @@ export default function CustomerReceptionist({
   const [waNumber, setWaNumber] = useState<string | null>(businessNumber);
   const [consentLang, setConsentLang] = useState<'hinglish' | 'english'>('hinglish');
   const [consentGiven, setConsentGiven] = useState(false);
-  const [consentPrompt, setConsentPrompt] = useState('');
+  const [consentPrompts, setConsentPrompts] = useState<Record<string, string>>({});
+  const consentPrompt = consentPrompts[consentLang] || '';
   const [activeHold, setActiveHold] = useState<Record<string, unknown> | null>(null);
   const [whatsappView, setWhatsappView] = useState(false);
 
@@ -146,6 +147,8 @@ export default function CustomerReceptionist({
   const [livekitConnecting, setLivekitConnecting] = useState(false);
   const [livekitConnected, setLivekitConnected] = useState(false);
   const [livekitAgentWaiting, setLivekitAgentWaiting] = useState(false);
+  const [livekitMuted, setLivekitMuted] = useState(false);
+  const [livekitReconnecting, setLivekitReconnecting] = useState(false);
 
   // Keyed globally by hold_id across sessions so re-querying an existing ACTIVE hold never double-counts seats.
   const trackedHoldsRef = useRef<Record<string, number>>({});
@@ -156,7 +159,10 @@ export default function CustomerReceptionist({
   const ttsFetchAbortRef = useRef<AbortController | null>(null);
   const echoGuardTimerRef = useRef<number | null>(null);
 
-  const livekitRoomRef = useRef<{ disconnect: () => Promise<void> | void } | null>(null);
+  const livekitRoomRef = useRef<{
+    disconnect: () => Promise<void> | void;
+    localParticipant?: { setMicrophoneEnabled: (enabled: boolean) => Promise<unknown> };
+  } | null>(null);
   const livekitAudioRef = useRef<HTMLAudioElement | null>(null);
   const livekitAgentTimerRef = useRef<number | null>(null);
 
@@ -339,7 +345,7 @@ export default function CustomerReceptionist({
       .then((r) => {
         setVoiceMode(r.mode);
         setTtsAvailable(Boolean(r.tts_available));
-        setConsentPrompt(r.consent_prompts[consentLang] || '');
+        setConsentPrompts(r.consent_prompts || {});
       })
       .catch(() => {});
     api.whatsappReadiness()
@@ -348,7 +354,7 @@ export default function CustomerReceptionist({
         if (r.business_number) setWaNumber(r.business_number);
       })
       .catch(() => {});
-  }, [consentLang]);
+  }, []);
 
   useEffect(() => {
     if (prefillPrompt?.text) {
@@ -1316,22 +1322,6 @@ export default function CustomerReceptionist({
             >
               Start Web Chat
             </button>
-            <button
-              type="button"
-              onClick={() => startSession(selectedCallerIdx, 'whatsapp')}
-              disabled={loading}
-              className="btn wa sm flex-1 min-w-[148px] whitespace-nowrap"
-              data-testid="start-whatsapp-session"
-            >
-              <WhatsAppIcon className="w-4 h-4 shrink-0" />
-              <span>WhatsApp Bot</span>
-            </button>
-          </div>
-          <div className="flex items-center justify-between gap-2 pt-1 text-xs">
-            <span className="muted flex items-center gap-1.5">
-              <WhatsAppIcon className="w-3.5 h-3.5 text-[#1f7a4c]" />
-              WhatsApp ({waMode})
-            </span>
             <a
               href={buildWhatsAppUrl(
                 input.trim() || getActiveCaller().prompt || 'Hi OkGhumo! Please help me check live adventure slots.',
@@ -1339,11 +1329,12 @@ export default function CustomerReceptionist({
               )}
               target="_blank"
               rel="noopener noreferrer"
-              className="link-u font-semibold inline-flex items-center gap-1"
+              className="btn wa sm flex-1 min-w-[148px] whitespace-nowrap"
               data-testid="receptionist-open-whatsapp"
             >
-              Continue in WhatsApp App
-              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+              <WhatsAppIcon className="w-4 h-4 shrink-0" />
+              <span>WhatsApp</span>
+              <ArrowUpRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </a>
           </div>
         </div>
@@ -1438,10 +1429,16 @@ export default function CustomerReceptionist({
 
                   try {
                     const { Room, RoomEvent, Track } = await import('livekit-client');
+                    if (livekitRoomRef.current) {
+                      await livekitRoomRef.current.disconnect();
+                      livekitRoomRef.current = null;
+                    }
                     const room = new Room({ adaptiveStream: true, dynacast: true });
                     room.on(RoomEvent.TrackSubscribed, (track) => {
                       if (track.kind === Track.Kind.Audio && livekitAudioRef.current) {
+                        track.detach();
                         track.attach(livekitAudioRef.current);
+                        void livekitAudioRef.current.play().catch(() => {});
                       }
                     });
                     room.on(RoomEvent.ParticipantConnected, () => {
@@ -1488,22 +1485,54 @@ export default function CustomerReceptionist({
                         // ignore non-JSON data messages
                       }
                     });
+                    room.on(RoomEvent.TrackUnsubscribed, (track) => {
+                      if (track.kind === Track.Kind.Audio) {
+                        track.detach();
+                      }
+                    });
+                    room.on(RoomEvent.Reconnecting, () => {
+                      setLivekitReconnecting(true);
+                      setVoiceHint('Reconnecting to LiveKit voice room…');
+                    });
+                    room.on(RoomEvent.Reconnected, () => {
+                      setLivekitReconnecting(false);
+                      setVoiceHint('Reconnected! Speak naturally in Hindi, English, or Hinglish.');
+                    });
+                    room.on(RoomEvent.ActiveSpeakersChanged, (speakers) => {
+                      const localIsSpeaking = speakers.some((s) => s.identity === room.localParticipant.identity);
+                      const agentIsSpeaking = speakers.some((s) => s.identity !== room.localParticipant.identity);
+                      setVoiceListening(localIsSpeaking);
+                      setVoiceSpeaking(agentIsSpeaking);
+                    });
+                    room.on(RoomEvent.MediaDevicesError, (deviceErr) => {
+                      const msg = deviceErr instanceof Error ? deviceErr.message : 'Microphone or audio device error.';
+                      setError(`Audio device error: ${msg}`);
+                    });
                     room.on(RoomEvent.Disconnected, () => {
                       clearLivekitTimer();
+                      room.removeAllListeners();
                       setLivekitConnected(false);
                       setLivekitAgentWaiting(false);
+                      setLivekitReconnecting(false);
+                      setLivekitMuted(false);
+                      setVoiceListening(false);
+                      setVoiceSpeaking(false);
+                      if (livekitAudioRef.current) {
+                        livekitAudioRef.current.srcObject = null;
+                      }
                       livekitRoomRef.current = null;
                     });
                     await room.connect(res.livekit_url, res.participant_token);
                     if (typeof room.startAudio === 'function') {
                       await room.startAudio().catch(() => {});
                     }
+                    livekitRoomRef.current = room;
                     await room.localParticipant.setMicrophoneEnabled(
                       true,
                       selectedDeviceId ? { deviceId: selectedDeviceId } : undefined,
                     );
-                    livekitRoomRef.current = room;
                     setLivekitConnected(true);
+                    setLivekitMuted(false);
                     if (room.remoteParticipants && room.remoteParticipants.size > 0) {
                       setLivekitAgentWaiting(false);
                       setVoiceHint('Connected to LiveKit + Gemini Live room. Speak naturally in Hindi, English, or Hinglish.');
@@ -1518,13 +1547,22 @@ export default function CustomerReceptionist({
                     }
                   } catch (rtcErr) {
                     clearLivekitTimer();
-                    const rtcMsg = rtcErr instanceof Error ? rtcErr.message : 'WebRTC mic/room connection failed.';
+                    try {
+                      await livekitRoomRef.current?.disconnect();
+                    } catch {
+                      // ignore disconnect error
+                    }
+                    livekitRoomRef.current = null;
+                    const rawMsg = rtcErr instanceof Error ? rtcErr.message : 'WebRTC mic/room connection failed.';
+                    const friendlyMsg = /notallowed|permission|denied/i.test(rawMsg)
+                      ? 'Microphone permission denied. Please allow mic access in your browser and try again.'
+                      : rawMsg;
                     setLivekitConnected(false);
                     setLivekitRoom({
                       room_name: res.room_name,
                       livekit_url: res.livekit_url,
                       mode: res.voice_mode,
-                      error: `Room token minted, but WebRTC audio failed: ${rtcMsg}`,
+                      error: `Room token minted, but WebRTC audio failed: ${friendlyMsg}`,
                     });
                   }
                 } catch (err) {
@@ -1552,6 +1590,26 @@ export default function CustomerReceptionist({
 
             <audio ref={livekitAudioRef} autoPlay playsInline className="hidden" />
 
+            {livekitConnected && (
+              <button
+                type="button"
+                data-testid="livekit-mute-btn"
+                onClick={async () => {
+                  const nextMuted = !livekitMuted;
+                  try {
+                    await livekitRoomRef.current?.localParticipant?.setMicrophoneEnabled(!nextMuted);
+                    setLivekitMuted(nextMuted);
+                    setVoiceHint(nextMuted ? 'Microphone muted.' : 'Microphone live — speak naturally.');
+                  } catch {
+                    setError('Unable to toggle microphone state.');
+                  }
+                }}
+                className="btn ghost sm block"
+              >
+                {livekitMuted ? 'Unmute Mic' : 'Mute Mic'}
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => startSession(selectedCallerIdx, 'voice')}
@@ -1571,8 +1629,17 @@ export default function CustomerReceptionist({
               {livekitRoom.error ? (
                 <p style={{ color: 'var(--bad)' }}>{livekitRoom.error}</p>
               ) : (
-                <p className="muted">
-                  {livekitConnected ? 'Live WebRTC audio active' : 'Gemini Live + LiveKit Agents ready'} ({livekitRoom.livekit_url})
+                <p className="mt-1 muted">
+                  {livekitReconnecting
+                    ? 'Reconnecting WebRTC audio…'
+                    : livekitConnected
+                      ? voiceSpeaking
+                        ? 'AI Speaking (interrupt anytime)'
+                        : voiceListening
+                          ? 'Listening to you…'
+                          : 'Live WebRTC audio active'
+                      : 'Gemini Live + LiveKit Agents ready'}{' '}
+                  ({livekitRoom.livekit_url})
                 </p>
               )}
               {(livekitAgentWaiting || livekitRoom.error) && (
@@ -1613,7 +1680,9 @@ export default function CustomerReceptionist({
           <div>
             <h2 className="!mb-0.5 text-[24px]">OkGhumo AI Receptionist</h2>
             <p className="text-xs muted">
-              {sessionId ? `Active Session: ${sessionId}` : 'Select a caller or type a message to begin'}
+              {sessionId
+                ? `Oki · Your AI Travel Companion · Active Session: ${sessionId}`
+                : 'Meet Oki — Your AI Travel Companion · Select a caller or type a message to begin'}
             </p>
           </div>
 

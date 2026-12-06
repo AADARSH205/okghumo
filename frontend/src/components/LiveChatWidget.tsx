@@ -220,7 +220,6 @@ export default function LiveChatWidget({
         ws.onerror = () => {
           setConnected(false);
         };
-
         ws.onmessage = (event) => {
           try {
             const data = JSON.parse(event.data);
@@ -267,9 +266,11 @@ export default function LiveChatWidget({
     };
   }, [onlineBackend, chatId, chatToken]);
 
+  const hasUnread = messages.some((m) => m.sender_type !== 'user' && !m.read_at);
+
   // Mark admin/assistant messages read when Web Chat tab is visible
   useEffect(() => {
-    if (!isOpen || activeTab !== 'chat') return;
+    if (!isOpen || activeTab !== 'chat' || !hasUnread) return;
     const nowIso = new Date().toISOString();
     setMessages((prev) =>
       prev.map((m) =>
@@ -279,7 +280,7 @@ export default function LiveChatWidget({
     if (onlineBackend && chatId && chatToken) {
       api.markSupportChatRead(chatId, chatToken).catch(() => {});
     }
-  }, [isOpen, activeTab, onlineBackend, chatId, chatToken]);
+  }, [isOpen, activeTab, hasUnread, onlineBackend, chatId, chatToken]);
 
   // Close dialog on Escape key and manage focus entry/return
   useEffect(() => {
@@ -943,7 +944,7 @@ export default function LiveChatWidget({
                 </span>
                 <div>
                   <div className="font-semibold text-sm leading-tight flex items-center gap-1.5">
-                    {activeTab === 'whatsapp' ? 'OkGhumo WhatsApp Desk' : 'AI & Live Concierge'}
+                    {activeTab === 'whatsapp' ? 'OkGhumo WhatsApp Desk' : 'Meet Oki'}
                   </div>
                   <div className="text-[11px] opacity-80 flex items-center gap-1.5 mt-0.5">
                     <span
@@ -956,7 +957,7 @@ export default function LiveChatWidget({
                       ? `24×7 Hinglish & English · ${displayPhone}`
                       : onlineBackend
                       ? 'Live Socket · AI + Staff'
-                      : 'Instant AI · 9 Cities'}
+                      : 'Oki · Your AI Travel Companion'}
                   </div>
                 </div>
               </div>
@@ -1312,7 +1313,7 @@ export default function LiveChatWidget({
         <span className="chat-widget-fab-icon">
           {isOpen ? <X className="w-5 h-5" /> : <MessageSquare className="w-5 h-5" />}
         </span>
-        <span className="wa-fab-label">AI Concierge</span>
+        <span className="wa-fab-label">Oki</span>
         {unreadCount > 0 && !isOpen ? (
           <span className="chat-unread-badge" data-testid="live-chat-unread">
             {unreadCount > 9 ? '9+' : unreadCount}

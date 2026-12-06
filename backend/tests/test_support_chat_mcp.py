@@ -47,13 +47,35 @@ async def test_support_chat_flow_and_admin_reply():
             h = {"Authorization": f"Bearer {login.json()['access_token']}"}
             assert (await client.get("/api/admin/chats")).status_code == 401
             chats = (await client.get("/api/admin/chats", headers=h)).json()["chats"]
-            assert any(c["id"] == cid for c in chats)
+            target_chat = next(c for c in chats if c["id"] == cid)
+            assert target_chat["message_count"] >= 3
+            assert target_chat["unread"] is True
+            assert target_chat["last_message_preview"] is not None
+            assert target_chat["last_message_sender"] == "assistant"
+
             rep = await client.post(
                 f"/api/admin/chats/{cid}/messages", headers=h, json={"content": "Hello from base camp", "pause_ai": True}
             )
             assert rep.json()["message"]["sender_type"] == "admin"
             detail = (await client.get(f"/api/admin/chats/{cid}", headers=h)).json()
             assert detail["ai_autopilot"] is False
+
+            chats_after = (await client.get("/api/admin/chats", headers=h)).json()["chats"]
+            target_after = next(c for c in chats_after if c["id"] == cid)
+            assert target_after["unread"] is False
+            assert target_after["last_message_sender"] == "admin"
+
+            # dashboard state & customer detail endpoints (parallelized queries)
+            dash = await client.get("/api/dashboard/state", headers=h)
+            assert dash.status_code == 200
+            dash_body = dash.json()
+            assert "metrics" in dash_body and "conversion_funnel" in dash_body and "bookings" in dash_body
+            lead_id = target_after["lead_id"]
+            cust = await client.get(f"/api/dashboard/customers/{lead_id}", headers=h)
+            assert cust.status_code == 200
+            cust_body = cust.json()
+            assert cust_body["lead"]["lead_id"] == lead_id
+            assert "timeline" in cust_body and "bookings" in cust_body
     finally:
         await mongo.close()
 
@@ -107,3 +129,16 @@ async def test_mcp_endpoint_contract():
             assert v2.status_code == 400
     finally:
         await mongo.close()
+
+
+def test_dashboard_ws_subprotocol_does_not_echo_jwt():
+    from starlette.testclient import TestClient
+    from app.core.security import create_owner_jwt
+
+    settings = get_settings()
+    token = create_owner_jwt(settings.owner_username, settings.default_operator_id)
+    with TestClient(app) as client:
+        with client.websocket_connect("/api/ws/dashboard", subprotocols=["okghumo-owner", token]) as ws:
+            assert ws.accepted_subprotocol == "okghumo-owner"
+            assert ws.accepted_subprotocol != token
+

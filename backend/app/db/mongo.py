@@ -164,6 +164,7 @@ class MongoManager:
         await db.support_messages.create_indexes([
             IndexModel([("operator_id", ASCENDING), ("message_id", ASCENDING)], unique=True),
             IndexModel([("chat_id", ASCENDING), ("created_at", ASCENDING)]),
+            IndexModel([("operator_id", ASCENDING), ("chat_id", ASCENDING), ("created_at", DESCENDING)]),
             IndexModel([("operator_id", ASCENDING), ("chat_id", ASCENDING), ("client_msg_id", ASCENDING)]),
         ])
         await db.trip_passes.create_indexes([
@@ -198,6 +199,11 @@ class MongoManager:
             IndexModel([("operator_id", ASCENDING), ("call_id", ASCENDING)], unique=True),
             IndexModel([("room_name", ASCENDING)]),
             IndexModel([("operator_id", ASCENDING), ("phone", ASCENDING), ("created_at", DESCENDING)]),
+        ])
+        await db.expenses.create_indexes([
+            IndexModel([("operator_id", ASCENDING), ("expense_id", ASCENDING)], unique=True),
+            IndexModel([("operator_id", ASCENDING), ("expense_date", DESCENDING)]),
+            IndexModel([("operator_id", ASCENDING), ("activity_id", ASCENDING)]),
         ])
 
 

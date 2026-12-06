@@ -14,19 +14,38 @@ import {
 import {
   api,
   API_BASE,
+  ApiError,
   type AdminSupportChatListItem,
   type DashboardState,
   type PromiseBoardResponse,
   type RescueLedgerResponse,
   type RiverRosterItem,
+  type SlotItem,
   type SupportChatState,
   type TriageItem,
 } from '../api';
+import {
+  formatCheckInStatus,
+  formatRescueStatus,
+  formatSafetyClearance,
+  formatSlotStatus,
+  TAB_HELP,
+} from './commandCenterCopy';
+import {
+  BookingsDirectoryTab,
+  CommandCentreOverviewTab,
+  type ExtendedCommandTab,
+  GlobalCommandSearch,
+  OkiPerformanceOverview,
+  UniversalSlideOverDrawer,
+  VoiceAndWhatsAppTab,
+} from './CommandCenterModules';
+import GrowthAnalyticsTab from './GrowthAnalyticsTab';
 import ImpactCalculator from './ImpactCalculator';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildWhatsAppUrl } from '../utils/whatsapp';
 
-type CommandTab = 'promises' | 'operations' | 'rescue' | 'roster' | 'live_chat' | 'gaps' | 'claims' | 'calculator';
+type CommandTab = ExtendedCommandTab;
 
 function riverStatusBadge(status?: string): { className: string; style?: CSSProperties } {
   if (status === 'WARNING_HOLD') return { className: 'pill low' };
@@ -44,7 +63,8 @@ export default function CommandCenter() {
 
   const [state, setState] = useState<DashboardState | null>(null);
   const [selectedLead, setSelectedLead] = useState<Record<string, unknown> | null>(null);
-  const [activeTab, setActiveTab] = useState<CommandTab>('promises');
+  const [selectedTrip, setSelectedTrip] = useState<SlotItem | null>(null);
+  const [activeTab, setActiveTab] = useState<CommandTab>('overview');
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [livePing, setLivePing] = useState<string | null>(null);
@@ -66,37 +86,134 @@ export default function CommandCenter() {
   const [showArchivedChats, setShowArchivedChats] = useState(false);
   const [activeSupportChat, setActiveSupportChat] = useState<SupportChatState | null>(null);
   const [adminReplyInput, setAdminReplyInput] = useState('');
+  const [rescueTargets, setRescueTargets] = useState<Record<string, string>>({});
+  const [showDemoTools, setShowDemoTools] = useState(false);
   const activeSupportChatIdRef = useRef<string | null>(null);
+  const fetchInFlightRef = useRef(false);
+  const wsConnectedRef = useRef(false);
+  const activeTabRef = useRef<CommandTab>(activeTab);
+  const hasLoadedSecondaryRef = useRef(false);
+  const filtersRef = useRef({ showArchivedChats, promiseFilter, rosterSlotFilter });
+  const [wsConnected, setWsConnected] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
   useEffect(() => {
     activeSupportChatIdRef.current = activeSupportChat?.id ?? null;
   }, [activeSupportChat?.id]);
 
-  const fetchState = useCallback(async () => {
-    if (!token) return;
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
+
+  useEffect(() => {
+    filtersRef.current = { showArchivedChats, promiseFilter, rosterSlotFilter };
+  }, [showArchivedChats, promiseFilter, rosterSlotFilter]);
+
+  const fetchStateWithOptions = useCallback(async (forceSecondary: boolean) => {
+    if (!token || fetchInFlightRef.current) return;
+    fetchInFlightRef.current = true;
     try {
       const data = await api.dashboardState(token);
       setState(data);
-      const chatsRes = await api.adminListChats(token, showArchivedChats).catch(() => ({ chats: [] }));
-      setSupportChats(chatsRes.chats || []);
-      const ledgerRes = await api.getRescueLedger(token).catch(() => null);
+      const {
+        showArchivedChats: archived,
+        promiseFilter: pFilter,
+        rosterSlotFilter: rFilter,
+      } = filtersRef.current;
+      const loadAllSecondary = !hasLoadedSecondaryRef.current || forceSecondary;
+      const tab = activeTabRef.current;
+
+      const [chatsRes, ledgerRes, boardRes, rosterRes] = await Promise.all([
+        loadAllSecondary || tab === 'live_chat'
+          ? api.adminListChats(token, archived).catch(() => ({ chats: [] }))
+          : Promise.resolve(null),
+        loadAllSecondary || tab === 'rescue'
+          ? api.getRescueLedger(token).catch(() => null)
+          : Promise.resolve(null),
+        loadAllSecondary || tab === 'promises'
+          ? api.getPromiseBoard(token, pFilter).catch(() => null)
+          : Promise.resolve(null),
+        loadAllSecondary || tab === 'roster'
+          ? api.getRiverRoster(token, rFilter || undefined).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      hasLoadedSecondaryRef.current = true;
+      if (chatsRes) setSupportChats(chatsRes.chats || []);
       if (ledgerRes) setRescueLedger(ledgerRes);
-      const boardRes = await api.getPromiseBoard(token, promiseFilter).catch(() => null);
       if (boardRes) setPromiseBoard(boardRes);
-      const rosterRes = await api.getRiverRoster(token, rosterSlotFilter || undefined).catch(() => null);
       if (rosterRes) setRosterItems(rosterRes.participants || []);
+      setLastSyncedAt(
+        new Intl.DateTimeFormat('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true,
+        }).format(new Date())
+      );
     } catch (e) {
-      if (e instanceof Error && e.message.includes('401')) {
+      if (e instanceof ApiError && e.status === 401) {
         sessionStorage.removeItem('okghumo_owner_token');
         setToken(null);
       }
+    } finally {
+      fetchInFlightRef.current = false;
     }
+  }, [token]);
+
+  const fetchState = useCallback(() => fetchStateWithOptions(true), [fetchStateWithOptions]);
+  const pollStateRef = useRef(() => fetchStateWithOptions(false));
+  pollStateRef.current = () => fetchStateWithOptions(false);
+  const forceRefreshRef = useRef(fetchState);
+  forceRefreshRef.current = fetchState;
+
+  useEffect(() => {
+    if (!token) {
+      hasLoadedSecondaryRef.current = false;
+      return;
+    }
+    void forceRefreshRef.current();
   }, [token, showArchivedChats, promiseFilter, rosterSlotFilter]);
 
   useEffect(() => {
-    fetchState();
     if (!token) return;
-    const id = setInterval(fetchState, 2000);
+
+    let timerId: number | undefined;
+    let disposed = false;
+
+    const schedulePoll = () => {
+      if (disposed) return;
+      const delay = wsConnectedRef.current ? 30000 : 8000;
+      timerId = window.setTimeout(() => {
+        if (disposed) return;
+        if (typeof document === 'undefined' || !document.hidden) {
+          void pollStateRef.current();
+        }
+        schedulePoll();
+      }, delay);
+    };
+    schedulePoll();
+
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        void pollStateRef.current();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
+
+    return () => {
+      disposed = true;
+      if (timerId !== undefined) window.clearTimeout(timerId);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
+    };
+  }, [token]);
+
+  useEffect(() => {
+    if (!token) return;
 
     const wsBase = API_BASE
       ? API_BASE.replace(/^http/, 'ws')
@@ -104,6 +221,18 @@ export default function CommandCenter() {
     let ws: WebSocket | null = null;
     try {
       ws = new WebSocket(`${wsBase}/api/ws/dashboard`, ['okghumo-owner', token]);
+      ws.onopen = () => {
+        wsConnectedRef.current = true;
+        setWsConnected(true);
+      };
+      ws.onclose = () => {
+        wsConnectedRef.current = false;
+        setWsConnected(false);
+      };
+      ws.onerror = () => {
+        wsConnectedRef.current = false;
+        setWsConnected(false);
+      };
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);
@@ -111,15 +240,15 @@ export default function CommandCenter() {
             setLivePing(
               `Live ping: ${msg.payload.customer_name} (${(msg.payload.tools_used || []).join(', ') || msg.payload.channel})`
             );
-            fetchState();
-          } else if (msg.event === 'batch_rescue_update' || msg.event === 'trip_pass_updated') {
-            setLivePing(`Rescue update: ${msg.payload.booking_id || msg.payload.slot_id || 'batch'} (${msg.payload.status || 'synced'})`);
-            fetchState();
+            void forceRefreshRef.current();
+          } else if (msg.event === 'batch_rescue_update' || msg.event === 'trip_pass_updated' || msg.event === 'roster_updated') {
+            setLivePing(`Live update: ${msg.payload.booking_id || msg.payload.slot_id || msg.payload.participant_id || 'board'} (${msg.payload.status || 'synced'})`);
+            void forceRefreshRef.current();
           } else if (msg.event === 'new_user_message') {
             setLivePing(
               `New Live Chat from ${msg.payload.customer_name}: "${String(msg.payload.message?.content || '').slice(0, 60)}"`
             );
-            fetchState();
+            void forceRefreshRef.current();
             if (activeSupportChatIdRef.current && msg.payload.chat_id === activeSupportChatIdRef.current) {
               api.adminGetChat(token, activeSupportChatIdRef.current).then(setActiveSupportChat).catch(() => {});
             }
@@ -133,10 +262,11 @@ export default function CommandCenter() {
     }
 
     return () => {
-      clearInterval(id);
       if (ws) ws.close();
+      wsConnectedRef.current = false;
+      setWsConnected(false);
     };
-  }, [token, fetchState]);
+  }, [token]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -236,8 +366,14 @@ export default function CommandCenter() {
 
   const handleCancelBatchRescue = async (slotId: string) => {
     if (!token) return;
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(`Cancel trip ${slotId} due to weather and send Trip Pass rebooking links to all affected guests?`)
+    ) {
+      return;
+    }
     setErrorMsg(null);
-    setBusyMsg('Cancelling batch & triggering 1-Click Batch Rescue notifications...');
+    setBusyMsg('Cancelling trip & sending Trip Pass rescue links...');
     try {
       const res = await api.cancelBatchRescue(token, slotId);
       setRescueLedger({ metrics: res.metrics, cases: res.cases });
@@ -332,12 +468,12 @@ export default function CommandCenter() {
       <>
         <section className="phero">
           <div className="wrap">
-            <span className="eyebrow">Operator Desk · Protected</span>
+            <span className="eyebrow">OWNER CONSOLE · PROTECTED</span>
             <h1>
-              Saturday <em>Command</em> Center
+              OkGhumo <em>Owner</em> Console
             </h1>
             <p className="lead">
-              Protected operational dashboard for Ganga Rapids Adventure Co.
+              Your business, bookings, customers, trips, and performance — all managed from one place.
             </p>
           </div>
         </section>
@@ -346,7 +482,7 @@ export default function CommandCenter() {
           <div className="panel" style={{ maxWidth: 480, margin: '0 auto 64px' }}>
             <h2 className="flex items-center gap-2.5">
               <Lock className="w-5 h-5 text-[var(--sun)]" aria-hidden="true" />
-              Owner Command Center Login
+              Owner Console Login
             </h2>
             <p className="text-sm muted mb-5">
               Sign in with base camp operator credentials to access live seat inventory, triage, and batch recovery.
@@ -398,21 +534,82 @@ export default function CommandCenter() {
 
   return (
     <div className="cmd-shell wrap space-y-6">
-      {/* Saturday Operations Bar */}
+      {/* Owner Console Header Bar */}
       <div className="panel space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="eyebrow">Saturday Operations</span>
+            <span className="eyebrow">OWNER CONSOLE</span>
+            <h2 className="!text-xl !mb-0 font-bold tracking-tight">Owner Console</h2>
             <span className="text-sm font-medium muted">
-              {state?.operator?.name || 'Ganga Rapids'}
+              · {state?.operator?.name || 'Ganga Rapids'}
             </span>
             <span className={riverPill.className} style={riverPill.style}>
               <span className="dot pulse" aria-hidden="true" />
               {riverStatus === 'OPEN' ? 'River Open · Safe to Launch' : riverStatus === 'WARNING_HOLD' ? 'Weather Hold' : 'Monsoon Closed'}
             </span>
+            <span className="text-[11px] muted" data-testid="live-sync-status">
+              {wsConnected ? 'Live sync connected' : 'Auto-refresh active'}
+              {lastSyncedAt ? ` · Updated ${lastSyncedAt} IST` : ''}
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="btn ghost sm"
+              title="Download today's bookings and enquiries as a spreadsheet"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              Download Report
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowDemoTools((v) => !v)}
+              aria-expanded={showDemoTools}
+              className={`chip${showDemoTools ? ' on' : ''}`}
+              title="Open simulation & test buttons (Sample Day, Rain Alert, Reset Data)"
+            >
+              <Play className="w-3.5 h-3.5 text-[var(--sun)]" aria-hidden="true" />
+              {showDemoTools ? 'Hide Demo Tools' : 'Demo & Test Tools'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                sessionStorage.removeItem('okghumo_owner_token');
+                setToken(null);
+              }}
+              className="btn ghost sm"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+        <p className="text-xs muted">
+          Your business, bookings, customers, trips, and performance — all managed from one place.
+        </p>
+
+        <GlobalCommandSearch
+          state={state}
+          onNavigateTab={(tab) => setActiveTab(tab)}
+          onInspectCustomer={(leadId) => {
+            if (!token) return;
+            setSelectedTrip(null);
+            api.customerDetail(token, leadId).then(setSelectedLead).catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Could not load guest profile'));
+          }}
+          onInspectTrip={(slot) => {
+            setSelectedLead(null);
+            setSelectedTrip(slot);
+          }}
+        />
+
+        {showDemoTools && (
+          <div className="pt-3 border-t border-[var(--line)] flex flex-wrap items-center gap-2" data-testid="demo-tools-bar">
+            <span className="text-xs font-semibold uppercase tracking-[0.08em] muted mr-1">
+              Simulation Controls:
+            </span>
             <button
               type="button"
               onClick={handlePlayDemoScenario}
@@ -447,16 +644,6 @@ export default function CommandCenter() {
 
             <button
               type="button"
-              onClick={handleExportCsv}
-              className="btn ghost sm"
-              title="Download today's bookings and enquiries as a spreadsheet"
-            >
-              <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              Download Report
-            </button>
-
-            <button
-              type="button"
               onClick={handleReset}
               className="btn ghost sm"
               title="Restore sample bookings and seats to starting state"
@@ -464,22 +651,8 @@ export default function CommandCenter() {
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               Reset Data
             </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                sessionStorage.removeItem('okghumo_owner_token');
-                setToken(null);
-              }}
-              className="btn ghost sm"
-            >
-              Sign Out
-            </button>
           </div>
-        </div>
-        <p className="text-xs muted">
-          See everything happening today in one place. Pick a tab below to call guests back, manage seats, check people in, or handle cancelled trips.
-        </p>
+        )}
       </div>
 
       {livePing && (
@@ -495,28 +668,89 @@ export default function CommandCenter() {
         </div>
       )}
 
-      {busyMsg && <div className="note font-medium">{busyMsg}</div>}
-
-      {errorMsg && (
-        <div className="note err font-medium" role="alert">
-          {errorMsg}
+      {busyMsg && (
+        <div className="note ok font-medium flex flex-wrap items-center justify-between gap-2">
+          <span>{busyMsg}</span>
+          <button type="button" onClick={() => setBusyMsg(null)} className="link-u text-xs font-semibold">
+            Dismiss
+          </button>
         </div>
       )}
 
-      {/* 7 Operational Metrics */}
+      {errorMsg && (
+        <div className="note err font-medium flex flex-wrap items-center justify-between gap-2" role="alert">
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg(null)} className="link-u text-xs font-semibold">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {!state && (
+        <div className="panel text-sm muted">
+          Loading Owner Console data…
+        </div>
+      )}
+
+      {/* Interactive Business Overview Metrics */}
       {state && (
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
           {[
-            { label: 'People Who Asked', val: state.metrics.total_enquiries, color: 'var(--ink)' },
-            { label: 'Calls Needed', val: state.metrics.needs_owner_call, color: 'var(--bad)' },
-            { label: 'Handled by AI', val: state.metrics.auto_handled, color: 'var(--ok)' },
-            { label: 'Safety Stops', val: state.metrics.safety_blocked, color: 'var(--sun-ink)' },
-            { label: 'Seats Held (Temp)', val: state.metrics.active_holds, color: 'var(--ink)' },
-            { label: 'Confirmed Trips', val: state.metrics.confirmed_bookings, color: 'var(--ink)' },
-            { label: 'Seats Booked', val: `${state.metrics.seats_filled_pct}%`, color: 'var(--ink)' },
+            {
+              label: 'Confirmed Bookings',
+              val: state.metrics.confirmed_bookings,
+              sub: `₹${(state.customers_summary?.total_confirmed_revenue_inr ?? 0).toLocaleString('en-IN')} booking value →`,
+              color: 'var(--ok)',
+              tab: 'bookings' as CommandTab,
+            },
+            {
+              label: 'Calls Needed',
+              val: state.metrics.needs_owner_call,
+              sub: 'Guests awaiting callback →',
+              color: 'var(--bad)',
+              tab: 'promises' as CommandTab,
+            },
+            {
+              label: 'Seat Occupancy',
+              val: `${state.metrics.seats_filled_pct}%`,
+              sub: `${state.slots.reduce((a, s) => a + (s.status === 'OPEN' ? s.available : 0), 0)} seats free →`,
+              color: 'var(--ink)',
+              tab: 'operations' as CommandTab,
+            },
+            {
+              label: 'Temporary Holds',
+              val: state.metrics.active_holds,
+              sub: 'Active 15m holds →',
+              color: 'var(--sun-ink)',
+              tab: 'promises' as CommandTab,
+            },
+            {
+              label: 'Customer Enquiries',
+              val: state.metrics.total_enquiries,
+              sub: `${state.conversion_funnel?.conversion_rate_pct ?? 0}% conv. rate →`,
+              color: 'var(--ink)',
+              tab: 'analytics' as CommandTab,
+            },
+            {
+              label: 'Handled by Oki',
+              val: state.metrics.auto_handled,
+              sub: 'AI-handled interactions →',
+              color: 'var(--ok)',
+              tab: 'channels' as CommandTab,
+            },
+            {
+              label: 'Safety Reviews',
+              val: state.metrics.safety_blocked,
+              sub: 'Needs human review →',
+              color: 'var(--sun-ink)',
+              tab: 'roster' as CommandTab,
+            },
           ].map((m) => (
-            <div
+            <button
               key={m.label}
+              type="button"
+              onClick={() => setActiveTab(m.tab)}
+              className="text-left transition-transform hover:-translate-y-0.5 cursor-pointer"
               style={{
                 background: 'var(--card)',
                 border: '1px solid var(--line-2)',
@@ -526,41 +760,192 @@ export default function CommandCenter() {
             >
               <div className="text-xs font-medium muted">{m.label}</div>
               <div
-                className="text-2xl font-bold mt-1.5"
+                className="text-2xl font-bold mt-1"
                 style={{ letterSpacing: '-0.04em', color: m.color }}
               >
                 {m.val}
               </div>
-            </div>
+              <div className="text-[11px] muted mt-1">{m.sub}</div>
+            </button>
           ))}
         </div>
       )}
 
-      {/* Sub-navigation Tabs */}
-      <div className="tabs" role="tablist" aria-label="Command Center sections">
-        {(
-          [
-            { id: 'promises', label: `To-Do & Promises (${promiseBoard?.summary.pending_callbacks ?? 0})` },
-            { id: 'operations', label: 'Trips & Live Seats' },
-            { id: 'rescue', label: `Cancelled Trips (${rescueLedger?.metrics.pending_cases_count ?? 0})` },
-            { id: 'roster', label: `Guest Check-In (${rosterItems.length})` },
-            { id: 'live_chat', label: `Support Messages (${unreadChatsCount > 0 ? `${unreadChatsCount} new` : supportChats.length})` },
-            { id: 'gaps', label: `Teach AI Answers (${pendingGapsCount})` },
-            { id: 'claims', label: 'AI Fact Check' },
-            { id: 'calculator', label: 'Savings Calculator' },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            onClick={() => setActiveTab(tab.id)}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {/* Grouped Primary Navigation (7 sections) + Contextual Secondary Sub-tabs */}
+      {(() => {
+        const opsBadge = (promiseBoard?.summary.pending_callbacks ?? 0) + (rescueLedger?.metrics.pending_cases_count ?? 0);
+        const commBadge = unreadChatsCount;
+        const aiBadge = pendingGapsCount;
+        const primaryGroup =
+          activeTab === 'overview'
+            ? 'overview'
+            : activeTab === 'analytics'
+              ? 'analytics'
+              : activeTab === 'bookings'
+                ? 'bookings'
+                : activeTab === 'operations' || activeTab === 'promises' || activeTab === 'rescue'
+                  ? 'operations_group'
+                  : activeTab === 'roster'
+                    ? 'customers_group'
+                    : activeTab === 'channels' || activeTab === 'live_chat'
+                      ? 'comm_group'
+                      : 'ai_group';
+
+        return (
+          <div className="space-y-2">
+            <div className="tabs" role="tablist" aria-label="Owner Console sections">
+              {[
+                { id: 'overview', label: 'Overview', target: 'overview' as CommandTab },
+                { id: 'analytics', label: 'Growth & Profit', target: 'analytics' as CommandTab },
+                { id: 'bookings', label: `Bookings (${(state?.all_bookings || state?.bookings || []).length})`, target: 'bookings' as CommandTab },
+                { id: 'operations_group', label: `Operations${opsBadge > 0 ? ` (${opsBadge})` : ''}`, target: (activeTab === 'promises' || activeTab === 'rescue' ? activeTab : 'operations') as CommandTab },
+                { id: 'customers_group', label: `Customers (${rosterItems.length})`, target: 'roster' as CommandTab },
+                { id: 'comm_group', label: `Communication${commBadge > 0 ? ` (${commBadge} new)` : ''}`, target: (activeTab === 'live_chat' ? 'live_chat' : 'channels') as CommandTab },
+                { id: 'ai_group', label: `AI Management${aiBadge > 0 ? ` (${aiBadge})` : ''}`, target: (activeTab === 'claims' || activeTab === 'calculator' ? activeTab : 'gaps') as CommandTab },
+              ].map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={primaryGroup === g.id}
+                  onClick={() => setActiveTab(g.target)}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+
+            {primaryGroup === 'operations_group' && (
+              <div className="flex flex-wrap gap-2" role="tablist" aria-label="Operations sub-sections">
+                {[
+                  { id: 'operations' as CommandTab, label: 'Trips & Live Seats' },
+                  { id: 'promises' as CommandTab, label: `To-Do & Promises (${promiseBoard?.summary.pending_callbacks ?? 0})` },
+                  { id: 'rescue' as CommandTab, label: `Cancelled Trips & Rescue (${rescueLedger?.metrics.pending_cases_count ?? 0})` },
+                ].map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === sub.id}
+                    onClick={() => setActiveTab(sub.id)}
+                    className={`chip${activeTab === sub.id ? ' on' : ''}`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {primaryGroup === 'comm_group' && (
+              <div className="flex flex-wrap gap-2" role="tablist" aria-label="Communication sub-sections">
+                {[
+                  { id: 'channels' as CommandTab, label: 'Voice & WhatsApp' },
+                  { id: 'live_chat' as CommandTab, label: `Support Messages (${unreadChatsCount > 0 ? `${unreadChatsCount} new` : supportChats.length})` },
+                ].map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === sub.id}
+                    onClick={() => setActiveTab(sub.id)}
+                    className={`chip${activeTab === sub.id ? ' on' : ''}`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {primaryGroup === 'ai_group' && (
+              <div className="flex flex-wrap gap-2" role="tablist" aria-label="AI Management sub-sections">
+                {[
+                  { id: 'gaps' as CommandTab, label: `Teach AI Answers (${pendingGapsCount})` },
+                  { id: 'claims' as CommandTab, label: 'AI Fact Check' },
+                  { id: 'calculator' as CommandTab, label: 'Savings Calculator' },
+                ].map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === sub.id}
+                    onClick={() => setActiveTab(sub.id)}
+                    className={`chip${activeTab === sub.id ? ' on' : ''}`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      <div className="note text-sm flex flex-wrap items-center justify-between gap-2" data-testid="tab-helper-banner">
+        <div>
+          <strong>{TAB_HELP[activeTab].title}:</strong>{' '}
+          <span className="muted">{TAB_HELP[activeTab].whatItDoes}</span>
+        </div>
       </div>
+
+      {activeTab === 'overview' && state && (
+        <CommandCentreOverviewTab
+          state={state}
+          promiseBoard={promiseBoard}
+          rescueLedger={rescueLedger}
+          onNavigateTab={(tab) => setActiveTab(tab)}
+          onInspectCustomer={(leadId) => {
+            if (!token) return;
+            setSelectedTrip(null);
+            api.customerDetail(token, leadId).then(setSelectedLead).catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Could not load guest profile'));
+          }}
+          onInspectTrip={(slot) => {
+            setSelectedLead(null);
+            setSelectedTrip(slot);
+          }}
+          onExportCsv={handleExportCsv}
+        />
+      )}
+
+      {activeTab === 'analytics' && state && token && (
+        <GrowthAnalyticsTab
+          token={token}
+          state={state}
+          onNavigateTab={(tab) => setActiveTab(tab)}
+          onInspectTrip={(slot) => {
+            setSelectedLead(null);
+            setSelectedTrip(slot);
+          }}
+          onError={(msg) => setErrorMsg(msg)}
+        />
+      )}
+
+      {activeTab === 'bookings' && state && (
+        <BookingsDirectoryTab
+          state={state}
+          onInspectCustomer={(leadId) => {
+            if (!token) return;
+            setSelectedTrip(null);
+            api.customerDetail(token, leadId).then(setSelectedLead).catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Could not load guest profile'));
+          }}
+          onInspectTrip={(slot) => {
+            setSelectedLead(null);
+            setSelectedTrip(slot);
+          }}
+        />
+      )}
+
+      {activeTab === 'channels' && state && (
+        <VoiceAndWhatsAppTab
+          state={state}
+          rescueLedger={rescueLedger}
+          onInspectCustomer={(leadId) => {
+            if (!token) return;
+            setSelectedTrip(null);
+            api.customerDetail(token, leadId).then(setSelectedLead).catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Could not load guest profile'));
+          }}
+          onOpenSupportChat={() => setActiveTab('live_chat')}
+        />
+      )}
 
       {activeTab === 'promises' && (
         <div className="space-y-4" data-testid="promise-risk-board">
@@ -641,10 +1026,14 @@ export default function CommandCenter() {
                           try {
                             if (cb.source === 'triage') {
                               await api.outboundOutcome(token, cb.id, 'REACHED', 'Operator initiated call from 8 PM Promise Board.');
-                              await fetchState();
+                              setBusyMsg(`Call logged for ${cb.customer_name} (${cb.phone}).`);
+                            } else {
+                              await api.completePromise(token, cb.id);
+                              setBusyMsg(`Marked callback for ${cb.customer_name} (${cb.phone}) completed.`);
                             }
-                            setBusyMsg(`Call logged for ${cb.customer_name} (${cb.phone}).`);
+                            await fetchState();
                           } catch (e) {
+                            setBusyMsg(null);
                             setErrorMsg(e instanceof Error ? e.message : 'Call action failed');
                           }
                         }}
@@ -713,7 +1102,13 @@ export default function CommandCenter() {
                 promiseBoard.group_size_holds.map((h) => (
                   <div key={h.hold_id} className="card" style={{ padding: 14 }}>
                     <div className="flex items-center justify-between gap-2">
-                      <strong>{h.customer_name} ({h.current_group_size} → {h.requested_group_size} seats)</strong>
+                      <strong>
+                        {h.customer_name} (
+                        {h.current_group_size !== h.requested_group_size
+                          ? `${h.current_group_size} → ${h.requested_group_size} seats`
+                          : `${h.requested_group_size} seats`}
+                        )
+                      </strong>
                       <span className="pill low">HOLD · ₹{h.estimated_revenue_inr.toLocaleString('en-IN')}</span>
                     </div>
                     <div className="text-xs muted mt-1">
@@ -926,10 +1321,22 @@ export default function CommandCenter() {
               </button>
               <button
                 type="button"
-                onClick={() => token && api.stopReschedule(token, previewJob.job_id)}
+                onClick={async () => {
+                  if (!token) return;
+                  setErrorMsg(null);
+                  try {
+                    await api.stopReschedule(token, previewJob.job_id);
+                    setPreviewJob(null);
+                    setConfirmInput('');
+                    setBusyMsg('Trip cancellation preview stopped. No guests were moved.');
+                    await fetchState();
+                  } catch (e) {
+                    setErrorMsg(e instanceof Error ? e.message : 'Unable to stop cancellation preview');
+                  }
+                }}
                 className="btn ghost sm"
               >
-                Stop
+                Stop &amp; Cancel Preview
               </button>
             </div>
           ) : (
@@ -959,11 +1366,11 @@ export default function CommandCenter() {
               <table className="dep">
                 <thead>
                   <tr>
-                    <th>Slot</th>
-                    <th>Cap</th>
-                    <th>Conf</th>
-                    <th>Held</th>
-                    <th>Avail</th>
+                    <th>Trip &amp; Time</th>
+                    <th>Total</th>
+                    <th>Confirmed</th>
+                    <th>Held (15m)</th>
+                    <th>Free Seats</th>
                     <th>Status</th>
                     <th style={{ textAlign: 'right' }}>Action</th>
                   </tr>
@@ -975,31 +1382,32 @@ export default function CommandCenter() {
                         ? Math.round(((s.capacity - s.available) / s.capacity) * 100)
                         : 0;
                     const isLow = s.available > 0 && s.available <= 3;
+                    const slotBadge = formatSlotStatus(s.status, s.available);
 
                     return (
                       <tr key={s.slot_id}>
-                        <td data-l="Slot">
+                        <td data-l="Trip & Time">
                           <div className="font-semibold">{s.label}</div>
                           <div className={`seatbar${isLow ? ' low' : ''}`} aria-hidden="true">
                             <i style={{ width: `${occupiedPct}%` }} />
                           </div>
                         </td>
-                        <td data-l="Cap" className="muted">{s.capacity}</td>
-                        <td data-l="Conf" className="muted">{s.confirmed_seats}</td>
-                        <td data-l="Held" className="font-semibold" style={{ color: 'var(--sun-ink)' }}>
+                        <td data-l="Total" className="muted">{s.capacity}</td>
+                        <td data-l="Confirmed" className="muted">{s.confirmed_seats}</td>
+                        <td data-l="Held (15m)" className="font-semibold" style={{ color: 'var(--sun-ink)' }}>
                           {s.held_seats}
                         </td>
-                        <td data-l="Avail" className="font-semibold">{s.available}</td>
+                        <td data-l="Free Seats" className="font-semibold">{s.available}</td>
                         <td data-l="Status">
                           <span
-                            className={s.status === 'OPEN' ? 'pill ok' : 'pill'}
+                            className={`pill ${slotBadge.pillClass}`}
                             style={
-                              s.status === 'OPEN'
-                                ? undefined
-                                : { background: '#f8dcd5', color: 'var(--bad)' }
+                              slotBadge.pillClass === 'full'
+                                ? { background: '#f8dcd5', color: 'var(--bad)' }
+                                : undefined
                             }
                           >
-                            {s.status}
+                            {slotBadge.label}
                           </span>
                         </td>
                         <td data-l="Action" className="act" style={{ textAlign: 'right' }}>
@@ -1240,7 +1648,7 @@ export default function CommandCenter() {
 
             {supportChats.length === 0 ? (
               <div className="empty text-sm">
-                No {showArchivedChats ? 'archived' : 'active'} widget chats yet. Open the AI Concierge bubble in the bottom corner to start one!
+                No {showArchivedChats ? 'archived' : 'active'} widget chats yet. Open the Oki chat bubble in the bottom corner to start one!
               </div>
             ) : (
               <div className="space-y-2.5">
@@ -1340,7 +1748,7 @@ export default function CommandCenter() {
                           {isAdmin
                             ? 'You (Operator)'
                             : m.sender_type === 'assistant'
-                            ? 'AI Concierge'
+                            ? 'Oki (AI)'
                             : activeSupportChat.customer_name}
                         </span>
                         <div
@@ -1362,12 +1770,14 @@ export default function CommandCenter() {
 
                 <form
                   className="pt-3 mt-3 border-t border-[var(--line)] flex gap-2"
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
                     if (!token || !adminReplyInput.trim()) return;
                     const text = adminReplyInput.trim();
-                    setAdminReplyInput('');
-                    api.adminReplyChat(token, activeSupportChat.id, text, true).then((res) => {
+                    setErrorMsg(null);
+                    try {
+                      const res = await api.adminReplyChat(token, activeSupportChat.id, text, true);
+                      setAdminReplyInput('');
                       setActiveSupportChat((prev) =>
                         prev
                           ? {
@@ -1377,8 +1787,10 @@ export default function CommandCenter() {
                             }
                           : prev
                       );
-                      fetchState();
-                    });
+                      await fetchState();
+                    } catch (err) {
+                      setErrorMsg(err instanceof Error ? err.message : 'Failed to send reply');
+                    }
                   }}
                 >
                   <label className="field flex-1">
@@ -1402,6 +1814,18 @@ export default function CommandCenter() {
             )}
           </div>
         </div>
+      )}
+
+      {(activeTab === 'gaps' || activeTab === 'claims' || activeTab === 'calculator') && state && (
+        <OkiPerformanceOverview
+          state={state}
+          onNavigateTab={(tab) => setActiveTab(tab)}
+          onInspectCustomer={(leadId) => {
+            if (!token) return;
+            setSelectedTrip(null);
+            api.customerDetail(token, leadId).then(setSelectedLead).catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Could not load guest profile'));
+          }}
+        />
       )}
 
       {activeTab === 'gaps' && state && (
@@ -1527,11 +1951,25 @@ export default function CommandCenter() {
                     </button>
                   </div>
                 </div>
+              ) : (g.status as string) === 'REJECTED' ? (
+                <div className="note err text-xs">Rejected — not saved as an AI rule.</div>
               ) : (
-                <div className="note text-xs">Approved Rule Answer: {g.draft_answer}</div>
+                <div className="note ok text-xs">Approved Rule Answer: {g.draft_answer}</div>
               )}
             </div>
           ))}
+
+          {state.approved_faqs.length > 0 && (
+            <div className="pt-4 border-t border-[var(--line)] space-y-2">
+              <h4 className="text-base font-semibold">Saved FAQ Answers ({state.approved_faqs.length})</h4>
+              {state.approved_faqs.map((faq) => (
+                <div key={faq.faq_id} className="card" style={{ padding: 12 }}>
+                  <strong>{faq.question}</strong>
+                  <p className="text-sm mt-1">{faq.answer}</p>
+                </div>
+              ))}
+            </div>
+          )}
 
           {promiseBoard && promiseBoard.verified_rules.length > 0 && (
             <div className="pt-4 border-t border-[var(--line)] space-y-2">
@@ -1551,54 +1989,91 @@ export default function CommandCenter() {
         </div>
       )}
 
-      {activeTab === 'claims' && state && (
+      {activeTab === 'claims' && state && (() => {
+        const slotLabelMap = new Map(state.slots.map((s) => [s.slot_id, s.label]));
+        const formatClaimText = (raw: string) =>
+          raw.replace(/\bSLOT_[A-Z0-9_]+\b/g, (id) => slotLabelMap.get(id) || id);
+
+        const seenClaims = new Set<string>();
+        const dedupedClaims = state.claim_evidence.filter((c) => {
+          const key = `${c.claim_category}:${c.evidence_ref}:${c.verification_status}`;
+          if (c.evidence_ref && seenClaims.has(key)) return false;
+          seenClaims.add(key);
+          return true;
+        });
+
+        const flaggedCount = dedupedClaims.filter((c) => c.verification_status !== 'VERIFIED').length;
+        const verifiedCount = dedupedClaims.filter((c) => c.verification_status === 'VERIFIED').length;
+
+        return (
         <div className="panel space-y-4">
-          <h3 className="text-[22px] font-semibold flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-[var(--sun)]" aria-hidden="true" />
-            AI Fact Check — Every Price &amp; Seat Verified
-          </h3>
-          <div className="space-y-3">
-            {state.claim_evidence.map((c) => (
-              <div
-                key={c.claim_id}
-                className="p-4 rounded-2xl border border-[var(--line)] text-sm space-y-1.5"
-                style={{ background: 'var(--paper)' }}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-semibold">
-                    {c.claim_id} ({c.claim_category})
-                  </span>
-                  <span
-                    className={
-                      c.verification_status === 'VERIFIED'
-                        ? 'pill ok'
-                        : c.verification_status === 'UNSUPPORTED'
-                        ? 'pill'
-                        : 'pill low'
-                    }
-                    style={
-                      c.verification_status === 'UNSUPPORTED'
-                        ? { background: '#f8dcd5', color: 'var(--bad)' }
-                        : undefined
-                    }
-                  >
-                    {c.verification_status === 'VERIFIED' ? (
-                      <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                    ) : (
-                      <XCircle className="w-3 h-3" aria-hidden="true" />
-                    )}
-                    {c.verification_status}
-                  </span>
-                </div>
-                <p>"{c.claim_text}"</p>
-                <p className="text-xs muted">
-                  Evidence ({c.evidence_ref}): {c.verification_reason}
-                </p>
-              </div>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-[22px] font-semibold flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-[var(--sun)]" aria-hidden="true" />
+                AI Fact Check — Every Price &amp; Seat Verified
+              </h3>
+              <p className="text-xs muted">
+                Deduplicated by hold/booking reference so repeated checks do not clutter your audit log.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-2 text-xs">
+              <span className="pill ok">{verifiedCount} Verified</span>
+              {flaggedCount > 0 && (
+                <span className="pill" style={{ background: '#f8dcd5', color: 'var(--bad)' }}>
+                  {flaggedCount} Flagged
+                </span>
+              )}
+            </div>
           </div>
+
+          {dedupedClaims.length === 0 ? (
+            <div className="note text-sm muted">No AI claim records recorded yet.</div>
+          ) : (
+            <div className="space-y-3">
+              {dedupedClaims.map((c) => (
+                <div
+                  key={c.claim_id}
+                  className="p-4 rounded-2xl border border-[var(--line)] text-sm space-y-1.5"
+                  style={{ background: 'var(--paper)' }}
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">
+                      {c.claim_id} ({c.claim_category})
+                    </span>
+                    <span
+                      className={
+                        c.verification_status === 'VERIFIED'
+                          ? 'pill ok'
+                          : c.verification_status === 'UNSUPPORTED'
+                          ? 'pill'
+                          : 'pill low'
+                      }
+                      style={
+                        c.verification_status === 'UNSUPPORTED'
+                          ? { background: '#f8dcd5', color: 'var(--bad)' }
+                          : undefined
+                      }
+                    >
+                      {c.verification_status === 'VERIFIED' ? (
+                        <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                      ) : (
+                        <XCircle className="w-3 h-3" aria-hidden="true" />
+                      )}
+                      {c.verification_status}
+                    </span>
+                  </div>
+                  <p>"{formatClaimText(c.claim_text)}"</p>
+                  <p className="text-xs muted">
+                    Evidence ({c.evidence_ref}): {c.verification_reason}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-      )}
+        );
+      })()}
 
       {activeTab === 'rescue' && (
         <div className="panel space-y-4" data-testid="batch-rescue-ledger">
@@ -1659,31 +2134,42 @@ export default function CommandCenter() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rescueLedger.cases.map((c) => (
+                  {rescueLedger.cases.map((c) => {
+                    const rescueBadge = formatRescueStatus(c.status);
+                    const openSlots = (state?.slots || []).filter(
+                      (s) => s.status === 'OPEN' && s.slot_id !== c.source_slot_id
+                    );
+                    const defaultTarget =
+                      openSlots.find((s) => s.available >= c.seats)?.slot_id ||
+                      openSlots[0]?.slot_id ||
+                      'SLOT_RAFT_SUN_0900';
+                    const chosenTarget = rescueTargets[c.rescue_id] || defaultTarget;
+
+                    return (
                     <tr key={c.rescue_id}>
-                      <td>
+                      <td data-l="Guest">
                         <strong>{c.customer_name}</strong>
                         <div className="text-xs muted">{c.booking_id} · {c.masked_phone}</div>
                       </td>
-                      <td>
+                      <td data-l="Trip">
                         <div>{c.source_slot_label}</div>
                         <div className="text-xs muted">
                           {c.seats} seats · ₹{c.revenue_inr.toLocaleString('en-IN')}
                           {c.rebooked_slot_label ? ` → ${c.rebooked_slot_label}` : ''}
                         </div>
                       </td>
-                      <td>
-                        <span className={c.status === 'REBOOKED' || c.status === 'CALLBACK_COMPLETED' ? 'pill ok' : 'pill low'}>
-                          {c.status}
+                      <td data-l="Status">
+                        <span className={`pill ${rescueBadge.pillClass}`}>
+                          {rescueBadge.label}
                         </span>
                       </td>
-                      <td>
+                      <td data-l="WhatsApp">
                         <span className={c.whatsapp_status === 'DELIVERY_FAILED' ? 'pill' : 'pill ok'}>
-                          {c.whatsapp_status}
+                          {c.whatsapp_status === 'DELIVERY_FAILED' ? 'Failed' : c.whatsapp_status}
                         </span>
                       </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      <td data-l="Actions" className="act" style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center' }}>
                           <a
                             href={`?trip_pass=${encodeURIComponent(c.pass_token)}`}
                             className="btn ghost sm"
@@ -1696,11 +2182,17 @@ export default function CommandCenter() {
                               className="btn ghost sm"
                               onClick={async () => {
                                 if (!token) return;
-                                await api.callRescueCustomer(token, c.rescue_id).catch((e) => setErrorMsg(String(e)));
-                                setBusyMsg(`Call logged for ${c.customer_name} (${c.customer_phone}).`);
+                                setErrorMsg(null);
+                                try {
+                                  await api.callRescueCustomer(token, c.rescue_id);
+                                  setBusyMsg(`Call logged for ${c.customer_name} (${c.customer_phone}).`);
+                                  await fetchState();
+                                } catch (e) {
+                                  setErrorMsg(e instanceof Error ? e.message : 'Unable to log call');
+                                }
                               }}
                             >
-                              Call
+                              Log Call
                             </button>
                           )}
                           <button
@@ -1708,24 +2200,52 @@ export default function CommandCenter() {
                             className="btn ghost sm"
                             onClick={async () => {
                               if (!token) return;
-                              await api.resendRescueWhatsapp(token, c.rescue_id);
-                              await fetchState();
+                              setErrorMsg(null);
+                              try {
+                                await api.resendRescueWhatsapp(token, c.rescue_id);
+                                setBusyMsg(`WhatsApp update resent to ${c.customer_name}.`);
+                                await fetchState();
+                              } catch (e) {
+                                setErrorMsg(e instanceof Error ? e.message : 'Failed to resend WhatsApp');
+                              }
                             }}
                           >
-                            Resend WA
+                            Resend WhatsApp
                           </button>
-                          {c.status !== 'REBOOKED' && (
-                            <button
-                              type="button"
-                              className="btn sun sm"
-                              onClick={async () => {
-                                if (!token) return;
-                                await api.manualRebookRescue(token, c.rescue_id, 'SLOT_RAFT_SUN_0900').catch((e) => setErrorMsg(String(e)));
-                                await fetchState();
-                              }}
-                            >
-                              Move 9 AM
-                            </button>
+                          {c.status !== 'REBOOKED' && openSlots.length > 0 && (
+                            <>
+                              <select
+                                aria-label={`Choose new trip for ${c.customer_name}`}
+                                value={chosenTarget}
+                                onChange={(e) =>
+                                  setRescueTargets((prev) => ({ ...prev, [c.rescue_id]: e.target.value }))
+                                }
+                                className="chip text-xs"
+                              >
+                                {openSlots.map((s) => (
+                                  <option key={s.slot_id} value={s.slot_id} disabled={s.available < c.seats}>
+                                    {s.label} ({s.available} free){s.available < c.seats ? ' — too small' : ''}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                className="btn sun sm"
+                                onClick={async () => {
+                                  if (!token) return;
+                                  setErrorMsg(null);
+                                  try {
+                                    await api.manualRebookRescue(token, c.rescue_id, chosenTarget);
+                                    setBusyMsg(`Moved ${c.customer_name} (${c.seats} seats) to new trip.`);
+                                    await fetchState();
+                                  } catch (e) {
+                                    setErrorMsg(e instanceof Error ? e.message : 'Move failed');
+                                  }
+                                }}
+                              >
+                                Move Guest
+                              </button>
+                            </>
                           )}
                           {c.status === 'CALLBACK_REQUESTED' && (
                             <button
@@ -1733,17 +2253,24 @@ export default function CommandCenter() {
                               className="btn ink sm"
                               onClick={async () => {
                                 if (!token) return;
-                                await api.completeRescueCallback(token, c.rescue_id);
-                                await fetchState();
+                                setErrorMsg(null);
+                                try {
+                                  await api.completeRescueCallback(token, c.rescue_id);
+                                  setBusyMsg(`Callback completed for ${c.customer_name}.`);
+                                  await fetchState();
+                                } catch (e) {
+                                  setErrorMsg(e instanceof Error ? e.message : 'Failed to complete callback');
+                                }
                               }}
                             >
-                              Complete CB
+                              Mark Done
                             </button>
                           )}
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1788,13 +2315,15 @@ export default function CommandCenter() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rosterItems.map((p) => (
+                  {rosterItems.map((p) => {
+                    const safetyBadge = formatSafetyClearance(p.eligibility_status);
+                    return (
                     <tr key={p.participant_id}>
-                      <td>
+                      <td data-l="Guest">
                         <strong>#{p.slot_index} {p.name}</strong>
                         <div className="text-xs muted">{p.booking_id} · Owner: {p.booking_owner_name}</div>
                       </td>
-                      <td>
+                      <td data-l="Trip & Details">
                         <div>{p.batch_label}</div>
                         <div className="text-xs muted">
                           {p.age ? `${p.age} yrs` : 'Age —'} · {p.weight_kg ? `${p.weight_kg} kg` : 'Weight —'} · Consent: {p.consent_given ? 'Yes' : 'No'}
@@ -1803,22 +2332,26 @@ export default function CommandCenter() {
                           <div className="text-xs" style={{ color: 'var(--bad)' }}>Flags: {p.medical_flags.join(', ')}</div>
                         )}
                       </td>
-                      <td>
-                        <span className={p.eligibility_status === 'CLEARED' ? 'pill ok' : p.eligibility_status === 'RESTRICTED' ? 'pill' : 'pill low'}>
-                          {p.eligibility_status}
+                      <td data-l="Safety Status">
+                        <span
+                          className={`pill ${safetyBadge.pillClass}`}
+                          style={safetyBadge.isBad ? { background: '#f8dcd5', color: 'var(--bad)' } : undefined}
+                        >
+                          {safetyBadge.label}
                         </span>
                         <div className="text-xs muted mt-0.5">{p.passport_status}</div>
                       </td>
-                      <td>
+                      <td data-l="Check-In">
                         <span className={p.check_in_status === 'CHECKED_IN' ? 'pill ok' : 'pill low'}>
-                          {p.check_in_status}
+                          {formatCheckInStatus(p.check_in_status)}
                         </span>
                       </td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td data-l="Actions" className="act" style={{ textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                           <button
                             type="button"
                             className="btn sun sm"
+                            title={p.eligibility_status !== 'CLEARED' ? 'Guest must be Cleared to Go before check-in' : 'Check this guest in'}
                             disabled={p.eligibility_status !== 'CLEARED' || p.check_in_status === 'CHECKED_IN'}
                             onClick={() =>
                               token &&
@@ -1842,7 +2375,7 @@ export default function CommandCenter() {
                                   .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Clear failed'))
                               }
                             >
-                              Clear Review
+                              Approve After Check
                             </button>
                           )}
                           <a
@@ -1856,7 +2389,8 @@ export default function CommandCenter() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1867,6 +2401,27 @@ export default function CommandCenter() {
       {activeTab === 'calculator' && state && (
         <ImpactCalculator demoEnquiriesCount={state.metrics.total_enquiries} />
       )}
+
+      <UniversalSlideOverDrawer
+        selectedLead={selectedLead}
+        selectedTrip={selectedTrip}
+        state={state}
+        onClose={() => {
+          setSelectedLead(null);
+          setSelectedTrip(null);
+        }}
+        onPreviewCancel={(slotId) => handlePreviewCancel(slotId)}
+        onCancelRescue={(slotId) => handleCancelBatchRescue(slotId)}
+        onOpenRosterForSlot={(slotId) => {
+          setRosterSlotFilter(slotId);
+          setActiveTab('roster');
+        }}
+        onInspectCustomer={(leadId) => {
+          if (!token) return;
+          setSelectedTrip(null);
+          api.customerDetail(token, leadId).then(setSelectedLead).catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Could not load guest profile'));
+        }}
+      />
     </div>
   );
 }

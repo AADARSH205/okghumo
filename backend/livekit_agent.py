@@ -91,15 +91,25 @@ def build_modify_hold_payload(
 
 
 async def call_okghumo_tool(path: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Call an authoritative OkGhumo backend tool endpoint."""
+    """Call an authoritative OkGhumo backend tool endpoint without crashing the voice session."""
     headers = {
         "X-API-Key": OKGHUMO_INTERNAL_API_KEY,
         "Content-Type": "application/json",
     }
-    async with httpx.AsyncClient(timeout=8.0) as client:
-        res = await client.post(f"{OKGHUMO_API_URL}{path}", json=payload, headers=headers)
-        res.raise_for_status()
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            res = await client.post(f"{OKGHUMO_API_URL}{path}", json=payload, headers=headers)
+        if res.status_code >= 400:
+            detail = ""
+            try:
+                err_body = res.json()
+                detail = str(err_body.get("detail") or err_body.get("message") or "")
+            except Exception:
+                detail = (res.text or "")[:200]
+            return {"ok": False, "status_code": res.status_code, "error": detail or f"HTTP {res.status_code}"}
         return res.json()
+    except Exception as exc:
+        return {"ok": False, "error": f"Backend tool request failed: {type(exc).__name__}"}
 
 
 async def forward_turn_to_okghumo(
@@ -132,7 +142,7 @@ async def forward_turn_to_okghumo(
         return (
             orch.get("spoken_reply")
             or orch.get("reply")
-            or "Namaste! Main OkGhumo AI Concierge hoon. Aaj kis adventure ke liye help karoon?"
+            or "Namaste! Main Oki hoon, OkGhumo par aapka AI travel companion. Aaj kis adventure ke liye help karoon?"
         )
 
 
@@ -141,17 +151,24 @@ def _run_worker() -> None:
     from livekit.agents import Agent, AgentSession, JobContext, RunContext, WorkerOptions, cli, function_tool
     from livekit.plugins import cartesia, deepgram, google, silero
 
+    VOICE_SYSTEM_PROMPT = (
+        "You are Oki, OkGhumo's witty, friendly 24x7 live phone travel companion for Ganga Rapids Adventure Co. in Rishikesh. "
+        "Speak like a sharp, warm Indian human friend on a phone call — short, clear, natural sentences with zero markdown or bullet lists. "
+        "Read the room before you roast the room: if the caller jokes or playfully roasts you, fire back with quick, clever, friendly banter; "
+        "if they are serious, stressed, sad, or giving bug/service feedback, drop the comedy immediately and be empathetic and helpful. "
+        "Match the caller's language naturally: reply in conversational Hindi if they speak Hindi, fluent Indian English if they speak English, "
+        "or natural Hinglish code-switching if they mix Hindi and English. Never force translation or sound overly formal. "
+        "Handle pauses, fillers ('ek minute', 'actually'), and corrections smoothly: remember what the caller already told you, "
+        "update numbers/dates immediately when corrected (e.g. '6 nahi 9'), and never re-ask for information already given. "
+        "NEVER invent prices, slot availability, safety rules, or booking confirmations. "
+        "ALWAYS call check_availability, validate_safety, validate_and_hold, or modify_hold before quoting fares or holding seats, "
+        "and clearly state when a 15-minute hold is temporary (not yet confirmed). "
+        "If a caller asks for non-supported services (like Pune-Mumbai buses, trains, or flights), politely clarify you only handle Rishikesh adventure activities."
+    )
+
     class OkGhumoVoiceAgent(Agent):
         def __init__(self, call_id: str, caller_phone: Optional[str] = None) -> None:
-            super().__init__(
-                instructions=(
-                    "You are OkGhumo's 24x7 Hindi, English, and Hinglish Adventure Receptionist for Ganga Rapids Adventure Co. (Rishikesh). "
-                    "Match the caller's language naturally (Hindi, English, or Hinglish) and speak concisely without markdown. "
-                    "NEVER invent prices, slot availability, safety rules, or booking confirmations. "
-                    "ALWAYS call check_availability, validate_safety, validate_and_hold, modify_hold, cancel_hold, or retrieve_knowledge before quoting numbers or promising seats. "
-                    "If a caller asks for non-supported services, politely clarify what OkGhumo offers across its 9 Indian destinations or escalate to the team."
-                )
-            )
+            super().__init__(instructions=VOICE_SYSTEM_PROMPT)
             self._call_id = call_id
             self._caller_phone = caller_phone
             self._seq = 0
@@ -318,22 +335,42 @@ def _run_worker() -> None:
         participant = await ctx.wait_for_participant()
         call_id = ctx.room.name
         caller_phone = None
+        caller_lang = "hinglish"
         try:
             meta = json.loads(participant.metadata or "{}")
             call_id = meta.get("session_id") or call_id
-            caller_phone = meta.get("phone")
+            caller_phone = meta.get("phone") or None
+            caller_lang = meta.get("lang") or "hinglish"
         except Exception:
             pass
 
         if USE_GEMINI_LIVE:
-            session = AgentSession(
-                llm=google.beta.realtime.RealtimeModel(
-                    model=GEMINI_LIVE_MODEL,
-                    voice="Puck",
+            try:
+                session = AgentSession(
+                    allow_interruptions=True,
+                    min_interruption_duration=0.4,
+                    min_endpointing_delay=0.6,
+                    llm=google.beta.realtime.RealtimeModel(
+                        model=GEMINI_LIVE_MODEL,
+                        voice="Puck",
+                        temperature=0.4,
+                        instructions=VOICE_SYSTEM_PROMPT,
+                    ),
                 )
-            )
+            except Exception:
+                session = AgentSession(
+                    allow_interruptions=True,
+                    min_interruption_duration=0.4,
+                    min_endpointing_delay=0.6,
+                    vad=silero.VAD.load(),
+                    stt=deepgram.STT(model="nova-3", language="multi"),
+                    tts=cartesia.TTS(model="sonic-2", voice=CARTESIA_VOICE_ID),
+                )
         else:
             session = AgentSession(
+                allow_interruptions=True,
+                min_interruption_duration=0.4,
+                min_endpointing_delay=0.6,
                 vad=silero.VAD.load(),
                 stt=deepgram.STT(model="nova-3", language="multi"),
                 tts=cartesia.TTS(model="sonic-2", voice=CARTESIA_VOICE_ID),
@@ -343,11 +380,12 @@ def _run_worker() -> None:
             room=ctx.room,
             agent=OkGhumoVoiceAgent(call_id=call_id, caller_phone=caller_phone),
         )
-        await session.say(
-            "Namaste! OkGhumo AI Receptionist mein aapka swagat hai. "
-            "Aap Hindi, English, ya Hinglish mein rafting, bungee, slots ya seat hold ke baare mein pooch sakte hain.",
-            allow_interruptions=True,
+        greeting = (
+            "Hey! I'm Oki, your personal travel companion at OkGhumo. Ask me about Rishikesh rafting, bungee, live slots, or 15-minute holds."
+            if caller_lang == "english"
+            else "Namaste! Main Oki hoon, OkGhumo par aapka personal travel companion. Aap Hindi, English, ya Hinglish mein rafting, bungee, slots ya seat hold ke baare mein pooch sakte hain."
         )
+        await session.say(greeting, allow_interruptions=True)
 
     cli.run_app(WorkerOptions(entrypoint_fnc=entrypoint))
 

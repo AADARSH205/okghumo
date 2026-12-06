@@ -2551,6 +2551,13 @@
     font-weight: 500;
   }
 
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 14px 16px;
+  }
+
   .note {
     background: var(--paper-2);
     border-radius: 14px;

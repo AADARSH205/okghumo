@@ -199,8 +199,8 @@ export function evaluateOfflineConcierge(
         lang === 'hindi'
           ? 'नमस्ते! OkGhumo में आपका स्वागत है। मैं ऋषिकेश राफ्टिंग (₹1,000), 83m बंजी (₹4,300), सुरक्षा नियम और 9 शहरों के 252+ सत्यापित पैकेज के बारे में हिंदी या इंग्लिश में मदद कर सकता हूँ। आप किस एक्टिविटी या तारीख के बारे में जानना चाहेंगे?'
           : lang === 'hinglish'
-          ? 'Namaste! OkGhumo desk par aapka swagat hai. Main aapko 9 cities ke 252+ verified adventures (jaise 16km Rafting ₹1,000 ya 83m OG Bungee ₹4,300), safety rules aur slots ke baare mein help kar sakta hoon. Aap kaunsi activity aur kitne logon ke liye plan kar rahe hain?'
-          : 'Namaste! Welcome to OkGhumo. I can help you explore 252+ verified adventures across 9 Indian destinations, check activity pricing and safety rules, or capture your booking requirements. Which destination, activity, or group size are you planning?',
+          ? 'Namaste! Main Oki hoon, OkGhumo par aapka personal travel companion. Main aapko 9 cities ke 252+ verified adventures (jaise 16km Rafting ₹1,000 ya 83m OG Bungee ₹4,300), safety rules aur slots ke baare mein help kar sakta hoon. Aaj kahan ghoomne chalein?'
+          : "Hey! I'm Oki, your personal travel companion at OkGhumo. I can help you explore 252+ verified adventures across 9 Indian destinations, check prices, and verify safety rules. Where would you like to go?",
       toolsUsed: ['greeting'],
     };
   }
