@@ -316,6 +316,12 @@ async def verify_claims(owner: dict = Depends(require_owner)):
     return {"claims": claims}
 
 
+def _csv_safe(val: object) -> object:
+    if isinstance(val, str) and val and val[0] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + val
+    return val
+
+
 @router.get("/dashboard/export-csv")
 async def export_daily_report_csv(owner: dict = Depends(require_owner)):
     db = get_db()
@@ -328,13 +334,13 @@ async def export_daily_report_csv(owner: dict = Depends(require_owner)):
     writer.writerow(["Triage ID", "Customer", "Phone", "Activity", "Group", "Status", "Reason", "Estimated Value INR"])
     for t in triage_items:
         writer.writerow([
-            t.get("triage_id", ""),
-            t.get("customer_name", ""),
-            t.get("customer_phone", ""),
-            t.get("requested_activity", ""),
-            t.get("group", ""),
-            t.get("status", ""),
-            t.get("reason_code", ""),
+            _csv_safe(t.get("triage_id", "")),
+            _csv_safe(t.get("customer_name", "")),
+            _csv_safe(t.get("customer_phone", "")),
+            _csv_safe(t.get("requested_activity", "")),
+            _csv_safe(t.get("group", "")),
+            _csv_safe(t.get("status", "")),
+            _csv_safe(t.get("reason_code", "")),
             t.get("estimated_value_inr", 0),
         ])
     output.seek(0)

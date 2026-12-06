@@ -683,7 +683,7 @@ export function EditorialShowcaseSections({
             <div className="side">
               <p>
                 Select any open rapid month (Oct–Jun) to ask about availability. July through
-                September stays locked under <code>MONSOON_CLOSED</code>.
+                September stays closed for monsoon safety.
               </p>
             </div>
           </div>

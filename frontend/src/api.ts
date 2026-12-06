@@ -8,10 +8,51 @@ export interface HealthReady {
     deepgram_configured?: boolean;
     cartesia_configured?: boolean;
     gemini_live_configured?: boolean;
+    stt_available?: boolean;
+    tts_available?: boolean;
+    stt_provider?: string;
+    tts_provider?: string;
     status: string;
   };
   whatsapp?: { configured: boolean; provider: string; mode: string; business_number: string };
   llm: { gemini_configured: boolean; groq_configured: boolean; fallback: string };
+}
+
+export interface VoiceReadiness {
+  mode: string;
+  voice_provider?: string;
+  livekit_configured: boolean;
+  deepgram_configured?: boolean;
+  cartesia_configured?: boolean;
+  gemini_live_configured?: boolean;
+  stt_available?: boolean;
+  tts_available?: boolean;
+  stt_provider?: string;
+  tts_provider?: string;
+  max_audio_bytes?: number;
+  supported_audio_mime_types?: string[];
+  app_mode?: string;
+  consent_prompts: Record<string, string>;
+  recorded_fallback_available: boolean;
+}
+
+export interface VoiceSttResponse {
+  transcript: string;
+  empty_speech: boolean;
+  language: string;
+  provider: string;
+  duration_ms?: number | null;
+  confidence?: number | null;
+}
+
+export interface MessageTurnResponse {
+  session_id: string;
+  lead_id: string;
+  reply: string;
+  spoken_reply?: string;
+  tools_used: string[];
+  action_result: Record<string, unknown>;
+  claim_recorded: ClaimEvidence | null;
 }
 
 export interface SlotItem {
@@ -417,17 +458,75 @@ async function req<T>(url: string, options: RequestInit = {}): Promise<T> {
 
 export const api = {
   health: () => req<HealthReady>('/api/health/ready'),
-  voiceReadiness: () =>
-    req<{
-      mode: string;
-      voice_provider?: string;
-      livekit_configured: boolean;
-      deepgram_configured?: boolean;
-      cartesia_configured?: boolean;
-      gemini_live_configured?: boolean;
-      consent_prompts: Record<string, string>;
-      recorded_fallback_available: boolean;
-    }>('/api/voice/readiness'),
+  voiceReadiness: () => req<VoiceReadiness>('/api/voice/readiness'),
+  transcribeVoiceAudio: async (
+    audioBlob: Blob,
+    lang: 'hinglish' | 'english' | 'hindi' = 'hinglish',
+    sessionId?: string | null,
+    sessionToken?: string | null,
+    signal?: AbortSignal,
+  ): Promise<VoiceSttResponse> => {
+    const form = new FormData();
+    const ext = audioBlob.type.includes('ogg')
+      ? 'ogg'
+      : audioBlob.type.includes('mp4')
+      ? 'm4a'
+      : audioBlob.type.includes('wav')
+      ? 'wav'
+      : 'webm';
+    form.append('audio', audioBlob, `voice.${ext}`);
+    form.append('lang', lang);
+    if (sessionId && sessionToken && sessionToken !== 'local_concierge') {
+      form.append('session_id', sessionId);
+    }
+    const headers: Record<string, string> = {};
+    if (sessionId && sessionToken && sessionToken !== 'local_concierge') {
+      headers['X-Session-Token'] = sessionToken;
+    }
+    const res = await fetch(`${API_BASE}/api/voice/stt`, {
+      method: 'POST',
+      headers,
+      body: form,
+      signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new ApiError(
+        (data as { detail?: string; message?: string }).detail ||
+          (data as { detail?: string; message?: string }).message ||
+          `STT failed (${res.status})`,
+        res.status,
+      );
+    }
+    return data as VoiceSttResponse;
+  },
+  synthesizeVoiceTts: async (
+    text: string,
+    lang: 'hinglish' | 'english' | 'hindi' = 'hinglish',
+    speed = 1.0,
+    signal?: AbortSignal,
+  ): Promise<{ audioBlob: Blob; provider: string | null }> => {
+    const res = await fetch(`${API_BASE}/api/voice/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text, lang, speed }),
+      signal,
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new ApiError(
+        (errData as { detail?: string; message?: string }).detail ||
+          (errData as { detail?: string; message?: string }).message ||
+          `TTS failed (${res.status})`,
+        res.status,
+      );
+    }
+    const audioBlob = await res.blob();
+    return {
+      audioBlob,
+      provider: res.headers.get('X-TTS-Provider'),
+    };
+  },
   createLivekitToken: (body: { phone?: string; name?: string; consent_given: boolean; consent_lang: string }) =>
     req<{
       session_id: string;
@@ -452,7 +551,10 @@ export const api = {
       wa_me_base: string;
       dnc_safe_channel: boolean;
     }>('/api/whatsapp/readiness'),
-  whatsappInbound: (body: { from_phone: string; profile_name: string; text: string; message_id?: string }) =>
+  whatsappInbound: (
+    body: { from_phone: string; profile_name: string; text: string; message_id?: string },
+    signal?: AbortSignal,
+  ) =>
     req<{
       status: string;
       message_id: string;
@@ -463,12 +565,14 @@ export const api = {
       channel: string;
       provider: string;
       reply: string;
+      spoken_reply?: string;
       tools_used: string[];
       action_result: Record<string, unknown>;
       claim_recorded: ClaimEvidence | null;
     }>('/api/whatsapp/inbound', {
       method: 'POST',
       body: JSON.stringify(body),
+      signal,
     }),
   sendOwnerWhatsApp: (
     token: string,
@@ -496,18 +600,18 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  sendMessage: (sessionId: string, token: string, text: string, requestKey?: string) =>
-    req<{
-      session_id: string;
-      lead_id: string;
-      reply: string;
-      tools_used: string[];
-      action_result: Record<string, unknown>;
-      claim_recorded: ClaimEvidence | null;
-    }>(`/api/conversations/${sessionId}/messages`, {
+  sendMessage: (
+    sessionId: string,
+    token: string,
+    text: string,
+    requestKey?: string,
+    signal?: AbortSignal,
+  ) =>
+    req<MessageTurnResponse>(`/api/conversations/${sessionId}/messages`, {
       method: 'POST',
       headers: { 'X-Session-Token': token },
       body: JSON.stringify({ text, ...(requestKey ? { request_key: requestKey } : {}) }),
+      signal,
     }),
   streamMessage: async (
     sessionId: string,
@@ -515,14 +619,8 @@ export const api = {
     text: string,
     onChunk: (partialReply: string) => void,
     requestKey?: string,
-  ): Promise<{
-    session_id: string;
-    lead_id: string;
-    reply: string;
-    tools_used: string[];
-    action_result: Record<string, unknown>;
-    claim_recorded: ClaimEvidence | null;
-  }> => {
+    signal?: AbortSignal,
+  ): Promise<MessageTurnResponse> => {
     const res = await fetch(`${API_BASE}/api/conversations/${sessionId}/messages/stream`, {
       method: 'POST',
       headers: {
@@ -530,6 +628,7 @@ export const api = {
         'X-Session-Token': token,
       },
       body: JSON.stringify({ text, ...(requestKey ? { request_key: requestKey } : {}) }),
+      signal,
     });
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
@@ -537,7 +636,7 @@ export const api = {
     }
     const contentType = res.headers.get('content-type') || '';
     if (!contentType.includes('text/event-stream') || !res.body) {
-      return api.sendMessage(sessionId, token, text, requestKey);
+      return api.sendMessage(sessionId, token, text, requestKey, signal);
     }
 
     const reader = res.body.getReader();
@@ -548,6 +647,7 @@ export const api = {
       session_id?: string;
       lead_id?: string;
       reply?: string;
+      spoken_reply?: string;
       tools_used?: string[];
       action_result?: Record<string, unknown>;
       claim_recorded?: ClaimEvidence | null;
@@ -586,13 +686,24 @@ export const api = {
       }
     };
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() || '';
-      processLines(lines);
+    try {
+      while (true) {
+        if (signal?.aborted) {
+          await reader.cancel().catch(() => {});
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        processLines(lines);
+      }
+    } catch (err) {
+      if (signal?.aborted) {
+        await reader.cancel().catch(() => {});
+      }
+      throw err;
     }
 
     buffer += decoder.decode();
@@ -609,6 +720,7 @@ export const api = {
       session_id: finalMeta.session_id || sessionId,
       lead_id: finalMeta.lead_id || '',
       reply: finalReply,
+      spoken_reply: finalMeta.spoken_reply,
       tools_used: finalMeta.tools_used || [],
       action_result: finalMeta.action_result || {},
       claim_recorded: finalMeta.claim_recorded ?? null,
@@ -708,7 +820,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body),
     }),
-  sendSupportChatMessage: (chatId: string, chatToken: string, content: string, clientMsgId?: string) =>
+  sendSupportChatMessage: (
+    chatId: string,
+    chatToken: string,
+    content: string,
+    clientMsgId?: string,
+    signal?: AbortSignal,
+  ) =>
     req<{
       user_message: SupportMessageItem;
       assistant_message: SupportMessageItem | null;
@@ -717,6 +835,7 @@ export const api = {
       method: 'POST',
       headers: { 'X-Chat-Token': chatToken },
       body: JSON.stringify({ content, client_msg_id: clientMsgId }),
+      signal,
     }),
   markSupportChatRead: (chatId: string, chatToken: string) =>
     req<{ chat_id: string; marked_read: number }>(`/api/support_chat/${chatId}/mark_read`, {

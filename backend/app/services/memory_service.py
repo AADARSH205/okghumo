@@ -32,10 +32,17 @@ class MemoryService:
             {"_id": 0},
         ).sort("created_at", -1).limit(5).to_list(length=5)
 
-        recent_events = await db.interactions.find(
-            {"operator_id": op_id, "lead_id": lead_id},
-            {"_id": 0, "event_id": 1, "event_type": 1, "actor": 1, "content": 1, "created_at": 1},
-        ).sort("created_at", -1).limit(10).to_list(length=10)
+        recent_events: List[Dict[str, Any]] = []
+        if session_id:
+            recent_events = await db.interactions.find(
+                {"operator_id": op_id, "lead_id": lead_id, "session_id": session_id},
+                {"_id": 0, "event_id": 1, "session_id": 1, "event_type": 1, "actor": 1, "content": 1, "created_at": 1},
+            ).sort("created_at", -1).limit(10).to_list(length=10)
+        if not recent_events:
+            recent_events = await db.interactions.find(
+                {"operator_id": op_id, "lead_id": lead_id},
+                {"_id": 0, "event_id": 1, "session_id": 1, "event_type": 1, "actor": 1, "content": 1, "created_at": 1},
+            ).sort("created_at", -1).limit(10).to_list(length=10)
         recent_events.reverse()
 
         now = datetime.now(timezone.utc)

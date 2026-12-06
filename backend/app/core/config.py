@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     app_mode: str = "SIMULATED"  # SIMULATED | LIVE
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    cors_origin_regex: str = r"https://okghumo[a-z0-9-]*\.vercel\.app"
 
     mongo_uri: str = Field(
         default="mongodb://127.0.0.1:27017/?replicaSet=rs0",
@@ -36,8 +37,10 @@ class Settings(BaseSettings):
 
     gemini_api_key: str = ""
     gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_live_model: str = "gemini-2.5-flash-native-audio-preview-12-2025"
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-20b"
+    groq_stt_model: str = "whisper-large-v3-turbo"
 
     voice_provider: str = "LIVEKIT"
     voice_webhook_secret: str = "okghumo-dev-voice-webhook-secret-2026"
@@ -48,6 +51,10 @@ class Settings(BaseSettings):
     deepgram_api_key: str = ""
     cartesia_api_key: str = ""
     cartesia_voice_id: str = "228ba45f-710c-4a62-8425-7a0090965239"
+    max_audio_upload_bytes: int = 10 * 1024 * 1024
+    stt_timeout_seconds: float = 10.0
+    tts_timeout_seconds: float = 10.0
+    voice_turn_timeout_seconds: float = 15.0
 
     whatsapp_business_number: str = "+918511838237"
     whatsapp_provider: str = "SIMULATED"  # SIMULATED | META | TWILIO

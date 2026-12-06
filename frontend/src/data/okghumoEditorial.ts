@@ -684,8 +684,8 @@ export const HERO_WAYPOINTS: HeroWaypoint[] = [
   { id: 'wp-shivpuri', label: 'Shivpuri · 16km & 117m', x: 760, y: 310, major: true },
   { id: 'wp-golf', label: 'Golf Course & 800m Zip', x: 930, y: 245 },
   { id: 'wp-mohanchatti', label: 'Mohan Chatti · 83m OG', x: 1110, y: 325, major: true },
-  { id: 'wp-tapovan', label: 'Tapovan & Triveni Base', x: 1265, y: 265, major: true },
-  { id: 'wp-nim', label: 'NIM Beach Finish', x: 1410, y: 350 },
+  { id: 'wp-tapovan', label: 'Tapovan & Triveni Base', x: 1205, y: 315, major: true },
+  { id: 'wp-nim', label: 'NIM Beach Finish', x: 1330, y: 375 },
 ];
 
 export const HERO_ROUTE_POINTS: Point[] = HERO_WAYPOINTS.map(({ x, y }) => ({ x, y }));
@@ -1028,9 +1028,9 @@ export const RIVER_CALENDAR_MONTHS: CalendarMonth[] = [
   { month: 'Apr', departures: 36, heightPct: 95, note: 'High weekend demand across Rishikesh, Tehri & Mussoorie' },
   { month: 'May', departures: 38, heightPct: 100, note: 'Warmest snowmelt rapids & Manali 65m bungee' },
   { month: 'Jun', departures: 26, heightPct: 72, note: 'Pre-monsoon final rafting weeks' },
-  { month: 'Jul', departures: 0, heightPct: 14, closed: true, note: 'MONSOON_CLOSED (Ganga Rafting closed)' },
-  { month: 'Aug', departures: 0, heightPct: 14, closed: true, note: 'MONSOON_CLOSED (Ganga Rafting closed)' },
-  { month: 'Sep', departures: 0, heightPct: 14, closed: true, note: 'MONSOON_CLOSED (Reopens late Sep / Oct)' },
+  { month: 'Jul', departures: 0, heightPct: 14, closed: true, note: 'Monsoon Closed (Ganga Rafting closed)' },
+  { month: 'Aug', departures: 0, heightPct: 14, closed: true, note: 'Monsoon Closed (Ganga Rafting closed)' },
+  { month: 'Sep', departures: 0, heightPct: 14, closed: true, note: 'Monsoon Closed (Reopens late Sep / Oct)' },
   { month: 'Oct', departures: 34, heightPct: 90, note: 'Post-monsoon emerald Ganga & Goa bungy reopen' },
   { month: 'Nov', departures: 30, heightPct: 82, note: 'Crisp visibility for Paramotoring, Skydive & Jawai' },
   { month: 'Dec', departures: 22, heightPct: 62, note: 'Winter wetsuits included · Rajasthan peak season' },
@@ -1060,6 +1060,6 @@ export const SAFETY_FAQS: SafetyFaqItem[] = [
   {
     id: 'faq-monsoon',
     q: 'What happens during weather disruptions, Tapovan pickups, or monsoon closure?',
-    a: 'Free Tapovan office pickup & drop is included on major Rishikesh bungee jumps (Jumpin Heights, Himalayan Bungee, Splash Bungy & Maa Ganga 9 AM batch). Ganga rafting is MONSOON_CLOSED Jul–Sep; if high water shifts a Saturday batch, eligible groups are rescheduled automatically while Do-Not-Call guests get WhatsApp-only alerts.',
+    a: 'Free Tapovan office pickup & drop is included on major Rishikesh bungee jumps (Jumpin Heights, Himalayan Bungee, Splash Bungy & Maa Ganga 9 AM batch). Ganga rafting is closed for monsoon Jul–Sep; if high water shifts a Saturday batch, eligible groups are rescheduled automatically while Do-Not-Call guests get WhatsApp-only alerts.',
   },
 ];

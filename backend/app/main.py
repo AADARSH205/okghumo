@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import re
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -21,7 +22,7 @@ from app.api.whatsapp import router as whatsapp_router
 from app.api.ws import router as ws_router
 from app.core.config import get_settings
 from app.core.logging import get_logger
-from app.core.rate_limit import rate_limiter
+from app.core.rate_limit import match_rate_limit, rate_limiter
 from app.db.mongo import mongo
 
 logger = get_logger("okghumo.main")
@@ -33,9 +34,22 @@ RATE_LIMITS = {
     # locking a legitimate operator out of the console.
     "/api/auth/login": (60, 60),
     "/api/voice/session": (20, 60),
+    "/api/voice/livekit/token": (30, 60),
+    "/api/voice/stt": (30, 60),
+    "/api/voice/tts": (40, 60),
     "/api/whatsapp/inbound": (20, 60),
     "/api/mcp": (60, 60),
+    "/api/conversations": (120, 60),
+    "/api/support_chat": (120, 60),
 }
+
+PATTERN_RATE_LIMITS = (
+    (
+        re.compile(r"/api/support_chat/[^/]+/messages(?:/stream)?"),
+        "/api/support_chat/{chat_id}/messages",
+        (60, 60),
+    ),
+)
 
 
 @asynccontextmanager
@@ -63,7 +77,7 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origin_list,
-        allow_origin_regex=r"https://.*\.vercel\.app",
+        allow_origin_regex=settings.cors_origin_regex,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -73,11 +87,12 @@ def create_app() -> FastAPI:
     async def enforce_rate_limits(request: Request, call_next):
         # Public AI and authentication endpoints are common abuse targets. Keep
         # this before route handlers so rejected requests do not spend AI credits.
-        rule = RATE_LIMITS.get(request.url.path)
-        if request.method == "POST" and rule:
+        matched = match_rate_limit(request.url.path, RATE_LIMITS, PATTERN_RATE_LIMITS)
+        if request.method == "POST" and matched:
+            scope, rule = matched
             forwarded = request.headers.get("x-forwarded-for", "")
             client_id = forwarded.split(",", 1)[0].strip() or (request.client.host if request.client else "unknown")
-            allowed, retry_after = rate_limiter.allow(request.url.path, client_id, *rule)
+            allowed, retry_after = rate_limiter.allow(scope, client_id, *rule)
             if not allowed:
                 return JSONResponse(
                     status_code=429,
@@ -88,14 +103,12 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception):
-        import re
-
         logger.exception("Unhandled error on %s %s", request.method, request.url.path)
         headers = {}
         origin = request.headers.get("origin", "")
         if origin and (
             origin in settings.cors_origin_list
-            or re.fullmatch(r"https://.*\.vercel\.app", origin)
+            or re.fullmatch(settings.cors_origin_regex, origin)
         ):
             headers["Access-Control-Allow-Origin"] = origin
             headers["Access-Control-Allow-Credentials"] = "true"

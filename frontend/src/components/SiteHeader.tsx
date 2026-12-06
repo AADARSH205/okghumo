@@ -272,9 +272,7 @@ export default function SiteHeader({
     <>
       <header
         data-testid="site-header"
-        className={`hdr${compact || megaOpen || view === 'owner' ? ' compact' : ''}${
-          hidden && !megaOpen && !mobileOpen ? ' hide' : ''
-        }`}
+        className={`hdr${compact || megaOpen || view === 'owner' ? ' compact' : ''}`}
         onMouseLeave={scheduleMegaClose}
       >
         <div className="wrap hdr-in">

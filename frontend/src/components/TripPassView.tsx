@@ -395,7 +395,13 @@ export default function TripPassView({ passToken, onBackToHome }: TripPassViewPr
             </div>
             <div>
               <div style={{ fontSize: 12, opacity: 0.65 }}>PAYMENT STATUS</div>
-              <div style={{ fontWeight: 600 }}>{pass.payment_status}</div>
+              <div style={{ fontWeight: 600 }}>
+                {pass.payment_status === 'PAID_10_PERCENT'
+                  ? '10% Advance Paid'
+                  : pass.payment_status === 'PAID_FULL'
+                    ? 'Paid in Full'
+                    : pass.payment_status.replace(/_/g, ' ')}
+              </div>
               <div style={{ fontSize: 13, opacity: 0.75 }}>Total ₹{pass.total_price_inr.toLocaleString('en-IN')}</div>
             </div>
           </div>

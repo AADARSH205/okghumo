@@ -3,6 +3,7 @@ from typing import Optional
 from fastapi import APIRouter, Header
 from fastapi.responses import StreamingResponse
 
+from app.core.config import get_settings
 from app.models.schemas import ConversationMessageRequest, CreateConversationRequest
 from app.orchestrator.receptionist import orchestrator
 from app.services.session_service import session_service
@@ -13,8 +14,10 @@ router = APIRouter(prefix="/api/conversations", tags=["conversations"])
 
 @router.post("")
 async def create_conversation(body: CreateConversationRequest):
+    # A public client must never choose the tenant/operator it writes data into.
+    settings = get_settings()
     return await session_service.create_session(
-        operator_id=body.operator_id,
+        operator_id=settings.default_operator_id,
         phone=body.phone,
         name=body.name,
         channel=body.channel,

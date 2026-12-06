@@ -87,6 +87,19 @@ def require_api_key(x_api_key: Optional[str] = Header(default=None, alias="X-API
     return x_api_key
 
 
+def parse_ws_subprotocol_token(
+    header_value: Optional[str],
+    expected_prefix: str,
+) -> tuple[Optional[str], Optional[str]]:
+    """Extract (token, accepted_subprotocol) from Sec-WebSocket-Protocol '<prefix>, <token>'."""
+    if not header_value:
+        return None, None
+    protocols = [p.strip() for p in header_value.split(",") if p.strip()]
+    if len(protocols) >= 2 and protocols[0] == expected_prefix and protocols[1]:
+        return protocols[1], protocols[0]
+    return None, None
+
+
 def verify_webhook_auth(
     x_webhook_secret: Optional[str] = Header(default=None, alias="X-Webhook-Secret"),
     x_api_key: Optional[str] = Header(default=None, alias="X-API-Key"),

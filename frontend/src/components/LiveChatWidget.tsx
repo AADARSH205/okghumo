@@ -6,18 +6,28 @@ import {
   MessageSquare,
   Mic,
   MicOff,
+  RotateCcw,
   Send,
+  ShieldAlert,
   Sparkles,
   Square,
   UserCheck,
   VolumeX,
   X,
 } from 'lucide-react';
-import { api, API_BASE, type SupportMessageItem } from '../api';
+import { api, API_BASE, ApiError, type SupportMessageItem } from '../api';
 import type { HoldUpdatePayload } from './CustomerReceptionist';
 import { WA_QUICK_ACTIONS, WhatsAppIcon } from './WhatsAppFloat';
 import { evaluateOfflineConcierge } from '../utils/offlineConcierge';
 import { buildHoldShareMessage, buildWhatsAppUrl, formatWhatsAppDisplay } from '../utils/whatsapp';
+import {
+  createSpeechPlaybackController,
+  queryMicPermission,
+  registerPageLifecycleCleanup,
+  sanitizeSpeechText,
+  startMicCaptureSession,
+  type MicCaptureSession,
+} from '../utils/voiceAudio';
 
 export interface LiveChatWidgetProps {
   businessNumber?: string | null;
@@ -36,6 +46,7 @@ function safeStorage(): Storage | null {
 
 const STORAGE_CHAT_ID = 'okghumo_support_chat_id';
 const STORAGE_CHAT_TOKEN = 'okghumo_support_chat_token';
+const MAX_WS_RECONNECT_ATTEMPTS = 5;
 
 const WIDGET_STARTERS = [
   'What adventures can I experience?',
@@ -50,6 +61,13 @@ function formatShortTime(iso: string): string {
   } catch {
     return '';
   }
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === 'AbortError') ||
+    (err instanceof Error && err.name === 'AbortError')
+  );
 }
 
 export default function LiveChatWidget({
@@ -79,16 +97,28 @@ export default function LiveChatWidget({
   const [sending, setSending] = useState(false);
   const [input, setInput] = useState('');
   const [listening, setListening] = useState(false);
+  const [recordingMode, setRecordingMode] = useState(false);
   const [speaking, setSpeaking] = useState(false);
+  const [voiceLevel, setVoiceLevel] = useState(0);
   const [voiceStatus, setVoiceStatus] = useState<string | null>(null);
+  const [widgetError, setWidgetError] = useState<string | null>(null);
+  const [lastFailedText, setLastFailedText] = useState<string | null>(null);
+  const [ttsAvailable, setTtsAvailable] = useState(false);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const wsRetryCountRef = useRef(0);
+  const wsReconnectTimerRef = useRef<number | null>(null);
   const seenIdsRef = useRef<Set<string>>(new Set(['welcome_local']));
   const pendingClientMsgIdsRef = useRef<Set<string>>(new Set());
   const messagesRef = useRef<SupportMessageItem[]>(messages);
   const endRef = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const recognitionRef = useRef<{ stop: () => void } | null>(null);
+  const recognitionRef = useRef<{ stop: () => void; abort?: () => void } | null>(null);
+  const micCaptureRef = useRef<MicCaptureSession | null>(null);
+  const micAbortRef = useRef<AbortController | null>(null);
+  const speechControllerRef = useRef(createSpeechPlaybackController());
+  const ttsAbortRef = useRef<AbortController | null>(null);
+  const speakEpochRef = useRef(0);
   const fabRef = useRef<HTMLButtonElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const wasOpenRef = useRef(false);
@@ -123,56 +153,116 @@ export default function LiveChatWidget({
         }
       });
 
+    api.voiceReadiness()
+      .then((r) => {
+        if (!cancelled) setTtsAvailable(Boolean(r.tts_available));
+      })
+      .catch(() => {});
+
     return () => {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Subscribe to per-chat WebSocket channel for real-time AI + Admin replies
+  // Subscribe to per-chat WebSocket channel with exponential-backoff reconnect
   useEffect(() => {
-    if (!onlineBackend || !chatId || !chatToken) return;
+    if (!onlineBackend || !chatId || !chatToken || typeof WebSocket === 'undefined') return;
+
+    let disposed = false;
+    let currentWs: WebSocket | null = null;
 
     const wsBase = API_BASE
       ? API_BASE.replace(/^http/, 'ws')
       : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
 
-    let ws: WebSocket | null = null;
-    try {
-      ws = new WebSocket(
-        `${wsBase}/api/ws/support/${encodeURIComponent(chatId)}?token=${encodeURIComponent(chatToken)}`
-      );
-      wsRef.current = ws;
+    const clearReconnectTimer = () => {
+      if (wsReconnectTimerRef.current !== null && typeof window !== 'undefined') {
+        window.clearTimeout(wsReconnectTimerRef.current);
+        wsReconnectTimerRef.current = null;
+      }
+    };
 
-      ws.onopen = () => setConnected(true);
-      ws.onclose = () => setConnected(false);
-      ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          if (data.type === 'new_message' && data.message?.id) {
-            const incoming: SupportMessageItem = data.message;
-            if (seenIdsRef.current.has(incoming.id)) return;
-            if (incoming.client_msg_id && pendingClientMsgIdsRef.current.has(incoming.client_msg_id)) {
-              seenIdsRef.current.add(incoming.id);
-              return;
-            }
-            if (incoming.reply_to_client_msg_id && pendingClientMsgIdsRef.current.has(incoming.reply_to_client_msg_id)) {
-              seenIdsRef.current.add(incoming.id);
-              return;
-            }
-            seenIdsRef.current.add(incoming.id);
-            setMessages((prev) => [...prev, incoming]);
+    const connect = () => {
+      if (disposed) return;
+      try {
+        const ws = new WebSocket(
+          `${wsBase}/api/ws/support/${encodeURIComponent(chatId)}?token=${encodeURIComponent(chatToken)}`,
+        );
+        currentWs = ws;
+        wsRef.current = ws;
+
+        ws.onopen = () => {
+          if (disposed) {
+            ws.close();
+            return;
           }
-        } catch {
-          // ignore malformed frames
-        }
-      };
-    } catch {
-      setConnected(false);
-    }
+          wsRetryCountRef.current = 0;
+          setConnected(true);
+        };
+
+        ws.onclose = () => {
+          setConnected(false);
+          if (wsRef.current === ws) {
+            wsRef.current = null;
+          }
+          if (!disposed && wsRetryCountRef.current < MAX_WS_RECONNECT_ATTEMPTS) {
+            const delayMs = Math.min(16000, 1000 * Math.pow(2, wsRetryCountRef.current));
+            wsRetryCountRef.current += 1;
+            clearReconnectTimer();
+            wsReconnectTimerRef.current = window.setTimeout(() => {
+              wsReconnectTimerRef.current = null;
+              connect();
+            }, delayMs);
+          }
+        };
+
+        ws.onerror = () => {
+          setConnected(false);
+        };
+
+        ws.onmessage = (event) => {
+          try {
+            const data = JSON.parse(event.data);
+            if (data.type === 'new_message' && data.message?.id) {
+              const incoming: SupportMessageItem = data.message;
+              if (seenIdsRef.current.has(incoming.id)) return;
+              if (incoming.client_msg_id && pendingClientMsgIdsRef.current.has(incoming.client_msg_id)) {
+                seenIdsRef.current.add(incoming.id);
+                return;
+              }
+              if (
+                incoming.reply_to_client_msg_id &&
+                pendingClientMsgIdsRef.current.has(incoming.reply_to_client_msg_id)
+              ) {
+                seenIdsRef.current.add(incoming.id);
+                return;
+              }
+              seenIdsRef.current.add(incoming.id);
+              setMessages((prev) => [...prev, incoming]);
+            }
+          } catch {
+            // ignore malformed frames
+          }
+        };
+      } catch {
+        setConnected(false);
+      }
+    };
+
+    connect();
 
     return () => {
-      if (ws) ws.close();
+      disposed = true;
+      clearReconnectTimer();
+      wsRetryCountRef.current = 0;
+      if (currentWs) {
+        currentWs.onclose = null;
+        currentWs.onerror = null;
+        currentWs.onmessage = null;
+        currentWs.onopen = null;
+        currentWs.close();
+      }
       wsRef.current = null;
     };
   }, [onlineBackend, chatId, chatToken]);
@@ -183,8 +273,8 @@ export default function LiveChatWidget({
     const nowIso = new Date().toISOString();
     setMessages((prev) =>
       prev.map((m) =>
-        m.sender_type !== 'user' && !m.read_at ? { ...m, read_at: nowIso } : m
-      )
+        m.sender_type !== 'user' && !m.read_at ? { ...m, read_at: nowIso } : m,
+      ),
     );
     if (onlineBackend && chatId && chatToken) {
       api.markSupportChatRead(chatId, chatToken).catch(() => {});
@@ -209,38 +299,70 @@ export default function LiveChatWidget({
     }
   }, [isOpen]);
 
-  // Keep messagesRef synced and stop voice recognition if widget closes or unmounts
+  // Keep messagesRef synced
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
 
-  useEffect(() => {
-    if (!isOpen && listening && recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
-      }
-      setListening(false);
+  const stopSpeaking = useCallback(() => {
+    speakEpochRef.current += 1;
+    if (ttsAbortRef.current) {
+      ttsAbortRef.current.abort();
+      ttsAbortRef.current = null;
     }
-  }, [isOpen, listening]);
+    speechControllerRef.current.cancel();
+    setSpeaking(false);
+  }, []);
 
-  useEffect(() => {
-    return () => {
+  const stopVoiceCapture = useCallback(() => {
+    if (micAbortRef.current) {
+      micAbortRef.current.abort();
+      micAbortRef.current = null;
+    }
+    if (recognitionRef.current) {
+      const rec = recognitionRef.current;
+      recognitionRef.current = null;
       try {
-        recognitionRef.current?.stop();
-      } catch {
-        // ignore
-      }
-      try {
-        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-          window.speechSynthesis.cancel();
+        if (typeof rec.abort === 'function') {
+          rec.abort();
+        } else {
+          rec.stop();
         }
       } catch {
         // ignore
       }
-    };
+    }
+    if (micCaptureRef.current) {
+      micCaptureRef.current.cancel();
+      micCaptureRef.current = null;
+    }
+    setRecordingMode(false);
+    setListening(false);
+    setVoiceLevel(0);
   }, []);
+
+  useEffect(() => {
+    if (!isOpen && listening) {
+      stopVoiceCapture();
+    }
+  }, [isOpen, listening, stopVoiceCapture]);
+
+  // Page visibility / unload / unmount cleanup
+  useEffect(() => {
+    const cleanup = () => {
+      stopVoiceCapture();
+      stopSpeaking();
+      if (abortRef.current) {
+        abortRef.current.abort();
+        abortRef.current = null;
+      }
+    };
+    const unregister = registerPageLifecycleCleanup(cleanup);
+    return () => {
+      unregister();
+      cleanup();
+    };
+  }, [stopVoiceCapture, stopSpeaking]);
 
   // Auto-scroll on new messages or when returning to Web Chat tab
   useEffect(() => {
@@ -250,46 +372,50 @@ export default function LiveChatWidget({
   }, [messages, isOpen, activeTab]);
 
   const unreadCount = messages.filter(
-    (m) => m.sender_type === 'admin' && !m.read_at
+    (m) => m.sender_type === 'admin' && !m.read_at,
   ).length;
 
-  const stopSpeaking = useCallback(() => {
-    try {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-      }
-    } catch {
-      // ignore
-    }
-    setSpeaking(false);
-  }, []);
-
   const speakText = useCallback(
-    (text: string) => {
-      try {
-        if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-        const cleanText = text
-          .replace(/https?:\/\/\S+/g, '')
-          .replace(/[*_`#>]/g, '')
-          .replace(/\s+/g, ' ')
-          .trim();
-        if (!cleanText) return;
-        window.speechSynthesis.cancel();
-        if (window.speechSynthesis.paused) {
-          window.speechSynthesis.resume();
+    async (text: string) => {
+      const cleanText = sanitizeSpeechText(text);
+      if (!cleanText) return;
+      stopSpeaking();
+      const mySpeakEpoch = speakEpochRef.current;
+
+      let serverAudioBlob: Blob | null = null;
+      if (ttsAvailable) {
+        const ttsAbort = new AbortController();
+        ttsAbortRef.current = ttsAbort;
+        try {
+          const ttsRes = await api.synthesizeVoiceTts(cleanText, 'hinglish', 1.02, ttsAbort.signal);
+          if (speakEpochRef.current !== mySpeakEpoch) return;
+          serverAudioBlob = ttsRes.audioBlob;
+        } catch (err) {
+          if (isAbortError(err) || speakEpochRef.current !== mySpeakEpoch) return;
+        } finally {
+          if (ttsAbortRef.current === ttsAbort) {
+            ttsAbortRef.current = null;
+          }
         }
-        const utter = new SpeechSynthesisUtterance(cleanText);
-        utter.lang = 'en-IN';
-        utter.rate = 1.02;
-        utter.onstart = () => setSpeaking(true);
-        utter.onend = () => setSpeaking(false);
-        utter.onerror = () => setSpeaking(false);
-        window.speechSynthesis.speak(utter);
-      } catch {
-        setSpeaking(false);
       }
+
+      if (speakEpochRef.current !== mySpeakEpoch) return;
+      await speechControllerRef.current.speak(cleanText, {
+        lang: 'hinglish',
+        speed: 1.02,
+        serverAudioBlob,
+        onStart: () => {
+          if (speakEpochRef.current === mySpeakEpoch) setSpeaking(true);
+        },
+        onEnd: () => {
+          if (speakEpochRef.current === mySpeakEpoch) setSpeaking(false);
+        },
+        onError: () => {
+          if (speakEpochRef.current === mySpeakEpoch) setSpeaking(false);
+        },
+      });
     },
-    []
+    [stopSpeaking, ttsAvailable],
   );
 
   const handleCancelOngoing = useCallback(() => {
@@ -297,9 +423,10 @@ export default function LiveChatWidget({
       abortRef.current.abort();
       abortRef.current = null;
     }
+    stopVoiceCapture();
     stopSpeaking();
     setSending(false);
-  }, [stopSpeaking]);
+  }, [stopSpeaking, stopVoiceCapture]);
 
   const handleSend = useCallback(
     async (overrideText?: string, viaVoice = false) => {
@@ -316,6 +443,8 @@ export default function LiveChatWidget({
 
       setSending(true);
       setVoiceStatus(null);
+      setWidgetError(null);
+      setLastFailedText(null);
       const clientMsgId = `wgt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 
       let optimisticAdded = false;
@@ -351,6 +480,16 @@ export default function LiveChatWidget({
               signal: controller.signal,
             });
 
+            if (resp.status === 429 || resp.status === 401 || resp.status === 403) {
+              const errData = await resp.json().catch(() => ({}));
+              throw new ApiError(
+                (errData as { detail?: string; message?: string }).detail ||
+                  (errData as { detail?: string; message?: string }).message ||
+                  `Request failed (${resp.status})`,
+                resp.status,
+              );
+            }
+
             if (resp.ok && resp.body) {
               const reader = resp.body.getReader();
               const decoder = new TextDecoder();
@@ -358,6 +497,10 @@ export default function LiveChatWidget({
               let buffer = '';
               let gotDone = false;
               while (true) {
+                if (controller.signal.aborted) {
+                  await reader.cancel().catch(() => {});
+                  throw new DOMException('Aborted', 'AbortError');
+                }
                 const { value, done } = await reader.read();
                 if (done) break;
                 buffer += decoder.decode(value, { stream: true });
@@ -368,8 +511,11 @@ export default function LiveChatWidget({
                   let payload: {
                     type?: string;
                     text?: string;
+                    status?: number;
+                    detail?: string;
                     result?: {
                       reply?: string;
+                      spoken_reply?: string;
                       tools_used?: string[];
                       action_result?: { hold?: Record<string, unknown> };
                       user_message_id?: string;
@@ -381,10 +527,13 @@ export default function LiveChatWidget({
                   } catch {
                     continue;
                   }
+                  if (payload.type === 'error') {
+                    throw new ApiError(payload.detail || 'Stream error', payload.status ?? 500);
+                  }
                   if (payload.type === 'chunk' && payload.text) {
                     accumulated += payload.text;
                     setMessages((prev) =>
-                      prev.map((m) => (m.id === streamMsgId ? { ...m, content: accumulated } : m))
+                      prev.map((m) => (m.id === streamMsgId ? { ...m, content: accumulated } : m)),
                     );
                   } else if (payload.type === 'done' && payload.result) {
                     gotDone = true;
@@ -409,12 +558,14 @@ export default function LiveChatWidget({
                           };
                         }
                         return m;
-                      })
+                      }),
                     );
                     if (hold && hold.slot_id && hold.seats) {
                       onHoldUpdate?.({ slotId: String(hold.slot_id), seatsDelta: Number(hold.seats) });
                     }
-                    if (viaVoice && finalText) speakText(finalText);
+                    if (viaVoice && finalText) {
+                      void speakText(payload.result.spoken_reply || finalText);
+                    }
                   }
                 }
               }
@@ -423,7 +574,13 @@ export default function LiveChatWidget({
               }
             }
           } catch (streamErr) {
-            if (streamErr instanceof DOMException && streamErr.name === 'AbortError') {
+            if (isAbortError(streamErr)) {
+              throw streamErr;
+            }
+            if (
+              streamErr instanceof ApiError &&
+              (streamErr.status === 429 || streamErr.status === 401 || streamErr.status === 403)
+            ) {
               throw streamErr;
             }
             // Fall through to non-streaming endpoint
@@ -435,12 +592,19 @@ export default function LiveChatWidget({
           }
 
           // Fallback to non-streaming endpoint if stream endpoint unavailable or empty
-          const res = await api.sendSupportChatMessage(chatId, chatToken, content, clientMsgId);
+          const res = await api.sendSupportChatMessage(
+            chatId,
+            chatToken,
+            content,
+            clientMsgId,
+            controller.signal,
+          );
           const realUserId = res.user_message?.id;
           const realAsstId = res.assistant_message?.id;
           if (realUserId) seenIdsRef.current.add(realUserId);
           if (realAsstId) seenIdsRef.current.add(realAsstId);
           const finalReply = res.assistant_message?.content || '';
+          const fallbackHold = res.assistant_message?.hold_info;
           setMessages((prev) =>
             prev
               .map((m) => {
@@ -454,18 +618,46 @@ export default function LiveChatWidget({
                     id: realAsstId || m.id,
                     content: finalReply,
                     tools_used: res.assistant_message.tools_used || [],
-                    hold_info: res.assistant_message.hold_info || null,
+                    hold_info: fallbackHold || null,
                   };
                 }
                 return m;
               })
-              .filter((m): m is SupportMessageItem => m !== null)
+              .filter((m): m is SupportMessageItem => m !== null),
           );
-          if (viaVoice && finalReply) speakText(finalReply);
+          if (fallbackHold && fallbackHold.slot_id && fallbackHold.seats) {
+            onHoldUpdate?.({
+              slotId: String(fallbackHold.slot_id),
+              seatsDelta: Number(fallbackHold.seats),
+            });
+          }
+          if (viaVoice && finalReply) void speakText(finalReply);
           setSending(false);
           return;
         } catch (err) {
-          if (err instanceof DOMException && err.name === 'AbortError') {
+          if (isAbortError(err) || controller.signal.aborted) {
+            setMessages((prev) => prev.filter((m) => m.id !== streamMsgId || m.content.trim().length > 0));
+            setSending(false);
+            return;
+          }
+          const status = err instanceof ApiError ? err.status : undefined;
+          if (status === 429 || status === 401 || status === 403) {
+            setMessages((prev) => prev.filter((m) => m.id !== streamMsgId));
+            setLastFailedText(content);
+            if (status === 429) {
+              setWidgetError(
+                err instanceof Error && err.message
+                  ? err.message
+                  : 'Too many messages in a short time. Please wait a few seconds and retry.',
+              );
+            } else {
+              safeStorage()?.removeItem(STORAGE_CHAT_ID);
+              safeStorage()?.removeItem(STORAGE_CHAT_TOKEN);
+              setChatId(null);
+              setChatToken(null);
+              setOnlineBackend(false);
+              setWidgetError('Session expired or unauthorized. Please send your message again.');
+            }
             setSending(false);
             return;
           }
@@ -506,18 +698,114 @@ export default function LiveChatWidget({
           seatsDelta: botEval.holdInfo.seats,
         });
       }
-      if (viaVoice) speakText(botEval.reply);
+      if (viaVoice) void speakText(botEval.reply);
       setSending(false);
     },
-    [input, onlineBackend, chatId, chatToken, isOpen, onHoldUpdate, speakText, stopSpeaking]
+    [input, onlineBackend, chatId, chatToken, isOpen, onHoldUpdate, speakText, stopSpeaking],
   );
 
-  const toggleVoiceListen = useCallback(() => {
-    if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
+  const startRecorderFallback = useCallback(async () => {
+    stopVoiceCapture();
+    const abort = new AbortController();
+    micAbortRef.current = abort;
+    setRecordingMode(true);
+    setListening(true);
+    setVoiceStatus('Recording… tap the mic button again when done.');
+
+    try {
+      const session = await startMicCaptureSession({
+        enableRecorder: true,
+        onLevel: setVoiceLevel,
+        onTrackEnded: () => {
+          setRecordingMode(false);
+          setListening(false);
+          setVoiceLevel(0);
+          micCaptureRef.current = null;
+          setVoiceStatus('Microphone disconnected. Reconnect and tap mic to retry.');
+        },
+        signal: abort.signal,
+      });
+      if (abort.signal.aborted) {
+        session.cancel();
+        return;
+      }
+      micCaptureRef.current = session;
+    } catch (err) {
+      if (isAbortError(err)) return;
+      setRecordingMode(false);
       setListening(false);
+      setVoiceLevel(0);
+      const errName = err instanceof Error ? err.name : '';
+      if (errName === 'NotAllowedError' || errName === 'PermissionDeniedError') {
+        setVoiceStatus('Microphone permission denied. Please allow mic access or type instead.');
+      } else if (errName === 'NotFoundError' || errName === 'DevicesNotFoundError') {
+        setVoiceStatus('No microphone found. Check your audio input or type below.');
+      } else {
+        setVoiceStatus('Voice input is not supported in this browser. Please type your message.');
+      }
+    } finally {
+      if (micAbortRef.current === abort) {
+        micAbortRef.current = null;
+      }
+    }
+  }, [stopVoiceCapture]);
+
+  const stopAndSubmitRecorder = useCallback(async () => {
+    const session = micCaptureRef.current;
+    micCaptureRef.current = null;
+    setRecordingMode(false);
+    setListening(false);
+    setVoiceLevel(0);
+
+    if (!session) {
+      setVoiceStatus('No speech detected — tap to retry');
       return;
     }
+
+    const result = await session.stop();
+    if (result.tooShort || !result.blob) {
+      setVoiceStatus('No speech detected — tap to retry');
+      return;
+    }
+
+    setVoiceStatus('Transcribing voice…');
+    try {
+      const stt = await api.transcribeVoiceAudio(result.blob, 'hinglish');
+      if (stt.empty_speech || !stt.transcript.trim()) {
+        setVoiceStatus('No speech detected — tap to retry');
+        return;
+      }
+      setVoiceStatus(null);
+      await handleSend(stt.transcript.trim(), true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Speech recognition unavailable.';
+      setVoiceStatus(`${msg} Please try again or type.`);
+    }
+  }, [handleSend]);
+
+  const toggleVoiceListen = useCallback(async () => {
+    if (listening) {
+      if (recordingMode) {
+        await stopAndSubmitRecorder();
+        return;
+      }
+      if (recognitionRef.current) {
+        recognitionRef.current.stop();
+        setListening(false);
+        return;
+      }
+      stopVoiceCapture();
+      return;
+    }
+
+    stopSpeaking();
+
+    const perm = await queryMicPermission();
+    if (perm === 'denied') {
+      setVoiceStatus('Microphone permission denied. Allow mic access in browser settings or type instead.');
+      return;
+    }
+
     const w = window as unknown as {
       SpeechRecognition?: new () => {
         lang: string;
@@ -527,6 +815,7 @@ export default function LiveChatWidget({
         onend: () => void;
         start: () => void;
         stop: () => void;
+        abort?: () => void;
       };
       webkitSpeechRecognition?: new () => {
         lang: string;
@@ -536,14 +825,19 @@ export default function LiveChatWidget({
         onend: () => void;
         start: () => void;
         stop: () => void;
+        abort?: () => void;
       };
     };
     const SpeechRec = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!SpeechRec) {
-      setVoiceStatus('Voice input is not supported in this browser. Please type your message.');
+      if (typeof navigator !== 'undefined' && typeof navigator.mediaDevices?.getUserMedia === 'function' && typeof MediaRecorder !== 'undefined') {
+        await startRecorderFallback();
+      } else {
+        setVoiceStatus('Voice input is not supported in this browser. Please type your message.');
+      }
       return;
     }
-    stopSpeaking();
+
     const rec = new SpeechRec();
     rec.lang = 'en-IN';
     rec.interimResults = true;
@@ -553,10 +847,12 @@ export default function LiveChatWidget({
 
     let latestTranscript = '';
     let hadError = false;
+    let switchedToRecorder = false;
+
     rec.onresult = (e) => {
       const parts: string[] = [];
-      for (let i = 0; i < e.results.length; i++) {
-        const seg = e.results[i]?.[0]?.transcript;
+      for (let i = 0; i < e.results.length; i += 1) {
+        const seg = e.results[i]?.[0]?.transcript?.trim();
         if (seg) parts.push(seg);
       }
       latestTranscript = parts.join(' ').trim();
@@ -567,17 +863,34 @@ export default function LiveChatWidget({
       hadError = true;
       latestTranscript = '';
       setListening(false);
+      if (
+        (e.error === 'network' || e.error === 'service-not-allowed') &&
+        typeof navigator !== 'undefined' &&
+        typeof navigator.mediaDevices?.getUserMedia === 'function' &&
+        typeof MediaRecorder !== 'undefined'
+      ) {
+        switchedToRecorder = true;
+        recognitionRef.current = null;
+        void startRecorderFallback();
+        return;
+      }
       setVoiceStatus(
-        e.error === 'not-allowed'
+        e.error === 'not-allowed' || e.error === 'service-not-allowed'
           ? 'Microphone permission denied. Please allow mic access or type instead.'
-          : 'Could not hear clearly. Please try again or type.'
+          : e.error === 'audio-capture'
+          ? 'No microphone found. Check your mic input or type instead.'
+          : 'Could not hear clearly. Please try again or type.',
       );
     };
     rec.onend = () => {
+      if (switchedToRecorder) return;
+      if (recognitionRef.current === rec) {
+        recognitionRef.current = null;
+      }
       setListening(false);
       if (!hadError && latestTranscript.trim()) {
         setVoiceStatus(null);
-        handleSend(latestTranscript.trim(), true);
+        void handleSend(latestTranscript.trim(), true);
       }
     };
     try {
@@ -586,7 +899,15 @@ export default function LiveChatWidget({
       setListening(false);
       setVoiceStatus('Unable to start microphone.');
     }
-  }, [listening, handleSend, stopSpeaking]);
+  }, [
+    listening,
+    recordingMode,
+    stopAndSubmitRecorder,
+    stopVoiceCapture,
+    stopSpeaking,
+    startRecorderFallback,
+    handleSend,
+  ]);
 
   return (
     <aside className="chat-widget-dock" data-testid="live-chat-widget" aria-label="AI Concierge">
@@ -735,7 +1056,7 @@ export default function LiveChatWidget({
                 <a
                   href={buildWhatsAppUrl(
                     'Hi OkGhumo! I would like to check Saturday rafting & bungee availability in Rishikesh.',
-                    businessNumber
+                    businessNumber,
                   )}
                   target="_blank"
                   rel="noopener noreferrer"
@@ -763,166 +1084,216 @@ export default function LiveChatWidget({
             </div>
           ) : (
             <>
-
-          <div
-            className="chat-widget-messages"
-            role="log"
-            aria-live="polite"
-            aria-relevant="additions"
-            aria-label="Conversation messages"
-          >
-            {messages.map((m) => {
-              const isUser = m.sender_type === 'user';
-              const isAdmin = m.sender_type === 'admin';
-              return (
-                <div
-                  key={m.id}
-                  className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
-                >
-                  {!isUser && (
-                    <span className="text-[10px] uppercase tracking-wider muted mb-1 px-1 flex items-center gap-1">
-                      {isAdmin ? (
-                        <>
-                          <UserCheck className="w-3 h-3 text-[var(--sun-ink)]" /> Base Camp Staff
-                        </>
-                      ) : (
-                        'AI Concierge'
-                      )}
-                    </span>
-                  )}
-                  <div
-                    className={`chat-widget-bubble ${
-                      isUser ? 'user' : isAdmin ? 'admin' : 'assistant'
-                    }`}
-                  >
-                    <p className="whitespace-pre-wrap">
-                      {m.content.replace(/\s*\(Approved FAQ:\s*[^)]+\)\s*/gi, '').trim()}
-                    </p>
-
-                    {m.hold_info && Boolean(m.hold_info.hold_id) && (
-                      <div className="mt-2 pt-2 border-t border-[var(--line)] flex items-center justify-between gap-2 text-[11px]">
-                        <span className="inline-flex items-center gap-1 font-semibold text-[var(--sun-ink)]">
-                          <Clock className="w-3 h-3" /> 15m Hold Active
-                        </span>
-                        <a
-                          href={buildWhatsAppUrl(
-                            buildHoldShareMessage(m.hold_info),
-                            businessNumber
+              <div
+                className="chat-widget-messages"
+                role="log"
+                aria-live="polite"
+                aria-relevant="additions"
+                aria-label="Conversation messages"
+              >
+                {messages.map((m) => {
+                  const isUser = m.sender_type === 'user';
+                  const isAdmin = m.sender_type === 'admin';
+                  return (
+                    <div
+                      key={m.id}
+                      className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
+                    >
+                      {!isUser && (
+                        <span className="text-[10px] uppercase tracking-wider muted mb-1 px-1 flex items-center gap-1">
+                          {isAdmin ? (
+                            <>
+                              <UserCheck className="w-3 h-3 text-[var(--sun-ink)]" /> Base Camp Staff
+                            </>
+                          ) : (
+                            'AI Concierge'
                           )}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="pill ok !text-[10px]"
-                        >
-                          <WhatsAppIcon className="w-2.5 h-2.5" /> Keep on WhatsApp
-                        </a>
+                        </span>
+                      )}
+                      <div
+                        className={`chat-widget-bubble ${
+                          isUser ? 'user' : isAdmin ? 'admin' : 'assistant'
+                        }`}
+                      >
+                        <p className="whitespace-pre-wrap">
+                          {m.content.replace(/\s*\(Approved FAQ:\s*[^)]+\)\s*/gi, '').trim()}
+                        </p>
+
+                        {m.hold_info && Boolean(m.hold_info.hold_id) && (
+                          <div className="mt-2 pt-2 border-t border-[var(--line)] flex items-center justify-between gap-2 text-[11px]">
+                            <span className="inline-flex items-center gap-1 font-semibold text-[var(--sun-ink)]">
+                              <Clock className="w-3 h-3" /> 15m Hold Active
+                            </span>
+                            <a
+                              href={buildWhatsAppUrl(
+                                buildHoldShareMessage(m.hold_info),
+                                businessNumber,
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="pill ok !text-[10px]"
+                            >
+                              <WhatsAppIcon className="w-2.5 h-2.5" /> Keep on WhatsApp
+                            </a>
+                          </div>
+                        )}
                       </div>
+                      <span className="text-[10px] muted mt-0.5 px-1">
+                        {formatShortTime(m.created_at)}
+                      </span>
+                    </div>
+                  );
+                })}
+
+                {sending && (
+                  <div className="text-xs muted italic px-1 flex items-center justify-between">
+                    <span>Checking live inventory &amp; safety rules…</span>
+                    <button type="button" onClick={handleCancelOngoing} className="underline text-[var(--sun-ink)]">
+                      Stop
+                    </button>
+                  </div>
+                )}
+
+                {widgetError && (
+                  <div
+                    role="alert"
+                    className="note err flex items-center justify-between gap-2 text-xs !py-1.5 !px-2.5"
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <ShieldAlert className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      <span>{widgetError}</span>
+                    </span>
+                    {lastFailedText && !sending && (
+                      <button
+                        type="button"
+                        onClick={() => void handleSend(lastFailedText)}
+                        className="voice-retry-btn"
+                      >
+                        <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                        Retry
+                      </button>
                     )}
                   </div>
-                  <span className="text-[10px] muted mt-0.5 px-1">
-                    {formatShortTime(m.created_at)}
-                  </span>
-                </div>
-              );
-            })}
+                )}
 
-            {sending && (
-              <div className="text-xs muted italic px-1 flex items-center justify-between">
-                <span>Checking live inventory &amp; safety rules…</span>
-                <button type="button" onClick={handleCancelOngoing} className="underline text-[var(--sun-ink)]">
-                  Stop
-                </button>
+                {(voiceStatus || listening || speaking) && (
+                  <div
+                    aria-live="polite"
+                    className="text-xs px-2.5 py-1.5 rounded-lg bg-[var(--paper-2)] border border-[var(--line)] flex items-center justify-between gap-2"
+                  >
+                    <span className="flex items-center gap-1.5 truncate">
+                      {listening && (
+                        <span
+                          className="inline-block w-2 h-2 rounded-full bg-[var(--sun)]"
+                          style={{ transform: `scale(${1 + voiceLevel * 0.6})` }}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="truncate">
+                        {voiceStatus || (speaking ? 'Speaking reply…' : 'Listening…')}
+                      </span>
+                    </span>
+                    {(listening || speaking) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          stopVoiceCapture();
+                          stopSpeaking();
+                          setVoiceStatus(null);
+                        }}
+                        className="text-[11px] font-semibold underline text-[var(--sun-ink)] shrink-0"
+                      >
+                        Stop
+                      </button>
+                    )}
+                  </div>
+                )}
+                <div ref={endRef} />
               </div>
-            )}
-            {voiceStatus && (
-              <div className="text-xs px-2 py-1 rounded bg-[var(--paper2)] border border-[var(--line)]">
-                {voiceStatus}
+
+              <div className="chat-widget-chips">
+                {WIDGET_STARTERS.map((prompt) => (
+                  <button
+                    key={prompt}
+                    type="button"
+                    onClick={() => void handleSend(prompt)}
+                    disabled={sending}
+                    className="chat-mini-chip"
+                  >
+                    {prompt}
+                  </button>
+                ))}
               </div>
-            )}
-            <div ref={endRef} />
-          </div>
 
-          <div className="chat-widget-chips">
-            {WIDGET_STARTERS.map((prompt) => (
-              <button
-                key={prompt}
-                type="button"
-                onClick={() => handleSend(prompt)}
-                disabled={sending}
-                className="chat-mini-chip"
-              >
-                {prompt}
-              </button>
-            ))}
-          </div>
-
-          <form
-            className="chat-widget-input"
-            onSubmit={(e) => {
-              e.preventDefault();
-              handleSend();
-            }}
-          >
-            <button
-              type="button"
-              onClick={toggleVoiceListen}
-              className="chat-send-btn"
-              aria-label={listening ? 'Stop listening' : 'Voice input'}
-              title={listening ? 'Stop listening' : 'Speak to AI Concierge'}
-              data-testid="live-chat-mic"
-              style={listening ? { background: 'var(--sun-ink)', color: '#fff' } : undefined}
-            >
-              {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-            </button>
-            {speaking && (
-              <button
-                type="button"
-                onClick={stopSpeaking}
-                className="chat-send-btn"
-                aria-label="Stop speaking"
-                title="Stop speaking"
-                data-testid="live-chat-stop-speak"
-              >
-                <VolumeX className="w-4 h-4" />
-              </button>
-            )}
-            <label htmlFor="live-widget-textarea" className="sr">
-              Message AI &amp; Support Concierge
-            </label>
-            <textarea
-              id="live-widget-textarea"
-              rows={1}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
+              <form
+                className="chat-widget-input"
+                onSubmit={(e) => {
                   e.preventDefault();
-                  handleSend();
-                }
-              }}
-              placeholder={listening ? 'Listening…' : 'Ask prices, safety, or hold seats…'}
-            />
-            {sending ? (
-              <button
-                type="button"
-                onClick={handleCancelOngoing}
-                className="chat-send-btn"
-                aria-label="Stop response"
-                data-testid="live-chat-stop"
+                  void handleSend();
+                }}
               >
-                <Square className="w-4 h-4" />
-              </button>
-            ) : (
-              <button
-                type="submit"
-                disabled={!input.trim()}
-                className="chat-send-btn"
-                aria-label="Send message"
-                data-testid="live-chat-send"
-              >
-                <Send className="w-4 h-4" />
-              </button>
-            )}
-          </form>
+                <button
+                  type="button"
+                  onClick={() => void toggleVoiceListen()}
+                  className="chat-send-btn"
+                  aria-pressed={listening}
+                  aria-label={listening ? 'Stop listening' : 'Voice input'}
+                  title={listening ? 'Stop listening' : 'Speak to AI Concierge'}
+                  data-testid="live-chat-mic"
+                  style={listening ? { background: 'var(--sun-ink)', color: '#fff' } : undefined}
+                >
+                  {listening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+                </button>
+                {speaking && (
+                  <button
+                    type="button"
+                    onClick={stopSpeaking}
+                    className="chat-send-btn"
+                    aria-label="Stop speaking"
+                    title="Stop speaking"
+                    data-testid="live-chat-stop-speak"
+                  >
+                    <VolumeX className="w-4 h-4" />
+                  </button>
+                )}
+                <label htmlFor="live-widget-textarea" className="sr">
+                  Message AI &amp; Support Concierge
+                </label>
+                <textarea
+                  id="live-widget-textarea"
+                  rows={1}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.shiftKey) {
+                      e.preventDefault();
+                      void handleSend();
+                    }
+                  }}
+                  placeholder={listening ? 'Listening…' : 'Ask prices, safety, or hold seats…'}
+                />
+                {sending ? (
+                  <button
+                    type="button"
+                    onClick={handleCancelOngoing}
+                    className="chat-send-btn"
+                    aria-label="Stop response"
+                    data-testid="live-chat-stop"
+                  >
+                    <Square className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={!input.trim()}
+                    className="chat-send-btn"
+                    aria-label="Send message"
+                    data-testid="live-chat-send"
+                  >
+                    <Send className="w-4 h-4" />
+                  </button>
+                )}
+              </form>
             </>
           )}
         </div>

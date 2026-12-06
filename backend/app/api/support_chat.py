@@ -4,8 +4,10 @@ from pydantic import BaseModel, Field
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from fastapi.responses import StreamingResponse
 
+from app.core.config import get_settings
 from app.core.logging import get_logger
 from app.core.security import require_owner
+from app.orchestrator.guardrails import check_rate_limit
 from app.orchestrator.receptionist import orchestrator
 from app.services.support_chat_service import support_chat_service
 
@@ -38,8 +40,9 @@ class AdminAutopilotToggleIn(BaseModel):
 
 @router.post("/api/support_chat")
 async def init_or_resume_support_chat(body: SupportChatInitRequest):
+    settings = get_settings()
     return await support_chat_service.create_or_resume_chat(
-        operator_id=body.operator_id,
+        operator_id=settings.default_operator_id,
         chat_id=body.chat_id,
         chat_token=body.chat_token,
         customer_name=body.customer_name,
@@ -135,6 +138,8 @@ async def stream_support_message(
         phrase in text.lower()
         for phrase in ("talk to human", "human agent", "live agent", "speak to owner", "call me")
     )
+    if wants_human:
+        check_rate_limit(chat["session_id"])
 
     async def _persisted_stream():
         if wants_human:

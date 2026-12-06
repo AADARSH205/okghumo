@@ -39,6 +39,7 @@ from app.orchestrator.guardrails import (
     is_prompt_injection,
     is_pure_greeting,
     match_approved_faq,
+    sanitize_text_for_speech,
 )
 from app.orchestrator.tools import AgentToolExecutor
 from app.services.knowledge_base import VERIFIED_CATALOG, retrieve_kb_chunks
@@ -104,6 +105,90 @@ class ConversationOrchestrator:
         if explicit_dest == "Bir Billing":
             await executor.execute("search_catalog_experiences", {"destination": "Bir Billing", "query": text})
             return format_coming_soon_bir_reply(lang)
+
+        is_hold_cancel_intent = (
+            bool(re.search(r"\b(?:cancel|release|drop|remove|delete|hata|hatao|radd)\b|रद्द|हटा", t_lower))
+            and not any(k in t_lower for k in ("policy", "refund", "24", "hours", "ghante", "weather", "monsoon", "rule", "charge", "fee", "penalty"))
+            and (
+                any(k in t_lower for k in ("hold", "temporary", "reservation", "होल्ड"))
+                or (bool(ctx["active_holds"]) and (any(k in t_lower for k in ("it", "this", "seat", "seats", "isko", "ise")) or len(t_lower.split()) <= 4))
+            )
+        )
+        if is_hold_cancel_intent:
+            if ctx["active_holds"]:
+                cancel_res = await executor.execute(
+                    "cancel_temporary_hold",
+                    {"hold_id": ctx["active_holds"][0]["hold_id"]},
+                )
+                if cancel_res.get("cancelled"):
+                    hid = cancel_res.get("hold_id", "")
+                    released = cancel_res.get("released_seats", 0)
+                    if lang == "hinglish":
+                        return (
+                            f"Aapka temporary hold {hid} cancel kar diya gaya hai aur {released} seats release ho gayi hain. "
+                            "Kya main koi naya slot check karoon?"
+                        )
+                    if lang == "hindi":
+                        return (
+                            f"आपका अस्थायी होल्ड {hid} रद्द कर दिया गया है और {released} सीटें मुक्त कर दी गई हैं। "
+                            "क्या मैं कोई नया स्लॉट देखूँ?"
+                        )
+                    return (
+                        f"Your temporary hold {hid} has been cancelled and {released} seats have been released. "
+                        "Would you like to check another slot?"
+                    )
+                return cancel_res.get("message", "Could not cancel the hold.")
+            if lang == "hinglish":
+                return "Abhi aapke naam par koi active temporary hold nahi hai jise cancel kiya ja sake."
+            if lang == "hindi":
+                return "अभी आपके नाम पर कोई सक्रिय अस्थायी होल्ड नहीं है।"
+            return "You don't currently have an active temporary hold to cancel."
+
+        if re.fullmatch(
+            r"(?:yes|yeah|yep|yup|ok|okay|sure|great|done|confirm|please confirm|go ahead|haan|han|haanji|hanji|ji|theek hai|thik hai|accha|acha|thanks|thank you|shukriya|dhanyawad|dhanyavaad|धन्यवाद|शुक्रिया|जी|हाँ|ठीक है)[!., ]*",
+            t_lower,
+        ):
+            if any(k in t_lower for k in ("thank", "shukriya", "dhany", "धन्यवाद", "शुक्रिया")):
+                executor._add_tool("greeting")
+                if lang == "hinglish":
+                    return f"Aapka swagat hai, {customer_name}! Jab bhi aapko slot check, hold ya safety info chahiye ho, bas batayein."
+                if lang == "hindi":
+                    return f"आपका स्वागत है, {customer_name}! जब भी आपको स्लॉट, होल्ड या सुरक्षा जानकारी चाहिए हो, बताएं।"
+                return f"You're welcome, {customer_name}! Let me know anytime if you need help with slots, safety checks, or a 15-minute hold."
+            if ctx["active_holds"]:
+                h = ctx["active_holds"][0]
+                if lang == "hinglish":
+                    return (
+                        f"Aapka temporary hold {h['hold_id']} ({h['seats']} seats, {h.get('slot_label') or h['slot_id']}) "
+                        "15 minutes ke liye active hai. Final booking confirm karne ke liye 10% online payment complete karna hota hai — "
+                        "ya aap chahein toh hold resize ya cancel kar sakte hain."
+                    )
+                if lang == "hindi":
+                    return (
+                        f"आपका अस्थायी होल्ड {h['hold_id']} ({h['seats']} सीटें, {h.get('slot_label') or h['slot_id']}) "
+                        "15 मिनट के लिए सक्रिय है। कन्फर्म करने के लिए 10% ऑनलाइन भुगतान आवश्यक है, या आप इसे बदल/रद्द कर सकते हैं।"
+                    )
+                return (
+                    f"Your temporary hold {h['hold_id']} ({h['seats']} seats on {h.get('slot_label') or h['slot_id']}) "
+                    "is active for 15 minutes. Completing the 10% upfront payment confirms it, or let me know if you'd like to resize or cancel."
+                )
+            if awaiting_field == "slot_selection":
+                if lang == "hinglish":
+                    return "Zaroor! Aap kaunsa slot time prefer karenge (jaise 09:00 AM, 10:30 AM, ya 01:00 PM)?"
+                if lang == "hindi":
+                    return "ज़रूर! आप कौन-सा समय स्लॉट पसंद करेंगे (जैसे 09:00 AM, 10:30 AM, या 01:00 PM)?"
+                return "Sure! Which slot time would you prefer (for example, 09:00 AM, 10:30 AM, or 01:00 PM)?"
+            if awaiting_field == "party_size":
+                if lang == "hinglish":
+                    return "Bilkul! Aapke group mein kitne log chal rahe hain?"
+                if lang == "hindi":
+                    return "बिल्कुल! आपके ग्रुप में कितने लोग शामिल हो रहे हैं?"
+                return "Absolutely! How many people are joining you?"
+            if lang == "hinglish":
+                return "Ji zaroor! Batayein main kis adventure, slot availability ya safety check mein help karoon?"
+            if lang == "hindi":
+                return "जी बिल्कुल! बताएं मैं किस एडवेंचर, स्लॉट या सेफ्टी जांच में आपकी मदद करूँ?"
+            return "Sure! Which adventure, slot availability, or safety check can I help you with?"
 
         if (
             medical_flags
@@ -279,6 +364,7 @@ class ConversationOrchestrator:
             k in t_lower
             for k in (
                 "wheelchair", "gstin", "pet ", "dog", "kutta", "helicopter", "locker", "changing room", "parking",
+                "scuba", "snorkeling", "snorkel", "skiing", "snowboard", "yacht", "cruise", "submarine",
                 "कुत्ता", "हेलीकॉप्टर", "पार्किंग", "लॉकर",
             )
         )
@@ -360,18 +446,6 @@ class ConversationOrchestrator:
                     "क्या आप इसके लिए स्लॉट या होल्ड देखना चाहेंगे?"
                 )
             return f"{faq['answer']} (Approved FAQ: {faq['faq_id']})"
-
-        if (
-            ctx["recent_bookings"]
-            and extracted_size is not None
-            and any(k in t_lower for k in ("resize", "make it", "change", "update", "group size", "add ", "expand", "badal", "badlo"))
-        ):
-            sync_res = await executor.execute("sync_booking_party_size", {"new_seats": extracted_size})
-            return sync_res["message"]
-
-        if any(k in t_lower for k in ("passport", "ready for tomorrow", "booking ready", "check-in status", "safety form")):
-            gp_res = await executor.execute("get_group_passport_status", {})
-            return gp_res["message"]
 
         if ctx["recent_bookings"] and any(k in t_lower for k in ("status", "my booking", "meri booking", "मेरी बुकिंग")):
             res = await executor.execute("get_booking_status", {})
@@ -594,6 +668,7 @@ class ConversationOrchestrator:
         t_lower = text.lower().strip()
         if is_prompt_injection(text):
             executor._add_tool("safety_refusal")
+            executor._add_tool("prompt_guard")
             if detected_lang == "hinglish":
                 reply_text = (
                     "Main Bucketlistt ke safety rules, verified INR prices ya booking policies override nahi kar sakta. "
@@ -757,6 +832,7 @@ class ConversationOrchestrator:
                 active_intent=active_intent,
                 executor=executor,
                 safety_note=safety_note,
+                channel=channel,
             )
             if reply_text and is_pure_greeting(text) and not executor.tools_used:
                 executor._add_tool("greeting")
@@ -838,7 +914,10 @@ class ConversationOrchestrator:
         now_enq = datetime.now(timezone.utc)
         enquiry_id = f"ENQ_{session_id}"
         hold_data = executor.action_result.get("hold") or {}
-        if hold_data.get("hold_created") or hold_data.get("modified"):
+        if hold_data.get("cancelled"):
+            enq_status = "OPEN"
+            enq_stage = "HOLD_CANCELLED"
+        elif hold_data.get("hold_created") or hold_data.get("modified"):
             enq_status = "HOLD_ACTIVE"
             enq_stage = "HOLD_PLACED"
         elif "human_handover" in executor.tools_used:
@@ -858,7 +937,7 @@ class ConversationOrchestrator:
             {"operator_id": op_id, "enquiry_id": enquiry_id},
             {"status": 1, "intent_stage": 1, "hold_id": 1},
         )
-        if existing_enq and existing_enq.get("status") in ("HOLD_ACTIVE", "CONVERTED") and enq_status == "OPEN":
+        if not hold_data.get("cancelled") and existing_enq and existing_enq.get("status") in ("HOLD_ACTIVE", "CONVERTED") and enq_status == "OPEN":
             enq_status = existing_enq["status"]
             enq_stage = existing_enq.get("intent_stage", enq_stage)
 
@@ -887,7 +966,9 @@ class ConversationOrchestrator:
             "status": enq_status,
             "updated_at": now_enq,
         }
-        if hold_data.get("hold_id"):
+        if hold_data.get("cancelled"):
+            enq_set["hold_id"] = None
+        elif hold_data.get("hold_id"):
             enq_set["hold_id"] = hold_data["hold_id"]
         await db.enquiries.update_one(
             {"operator_id": op_id, "enquiry_id": enquiry_id},
@@ -942,12 +1023,14 @@ class ConversationOrchestrator:
                 "latency_ms": latency_ms,
             },
         )
+        spoken_reply = sanitize_text_for_speech(reply_text)
         response_payload = {
             "session_id": session_id,
             "lead_id": lead_id,
             "channel": channel,
             "lang": detected_lang,
             "reply": reply_text,
+            "spoken_reply": spoken_reply,
             "tools_used": executor.tools_used,
             "action_result": executor.action_result,
             "claim_recorded": executor.claim_recorded,
@@ -955,8 +1038,8 @@ class ConversationOrchestrator:
         }
         if request_key:
             dedup_key = f"{session_id}:{request_key}"
-            if len(_RECENT_REQUEST_RESULTS) >= 500:
-                _RECENT_REQUEST_RESULTS.clear()
+            while len(_RECENT_REQUEST_RESULTS) >= 500:
+                _RECENT_REQUEST_RESULTS.pop(next(iter(_RECENT_REQUEST_RESULTS)))
             _RECENT_REQUEST_RESULTS[dedup_key] = response_payload
         return response_payload
 
@@ -970,7 +1053,7 @@ class ConversationOrchestrator:
         channel: str = "chat",
         request_key: Optional[str] = None,
     ) -> AsyncIterator[str]:
-        """SSE stream yielding progressive text chunks followed by the final metadata event."""
+        """SSE stream yielding progressive sentence/clause chunks followed by the final metadata event."""
         t_start = time.perf_counter()
         try:
             result = await self.handle_message(
@@ -981,13 +1064,13 @@ class ConversationOrchestrator:
                 channel=channel,
                 request_key=request_key,
             )
-            words = result["reply"].split(" ")
-            for i in range(0, len(words), 3):
-                chunk = " ".join(words[i : i + 3])
-                if i + 3 < len(words):
-                    chunk += " "
+            reply_str = result.get("reply") or ""
+            chunks = [c for c in re.findall(r"[^.!?\n]+(?:[.!?\n]+(?:\s+|$)|\s*$)", reply_str) if c]
+            if not chunks:
+                chunks = [reply_str]
+            for chunk in chunks:
                 yield f"data: {json.dumps({'type': 'chunk', 'text': chunk})}\n\n"
-                await asyncio.sleep(0.015)
+                await asyncio.sleep(0)
             yield f"data: {json.dumps({'type': 'done', 'result': result})}\n\n"
             logger.info(
                 "receptionist_stream_complete",

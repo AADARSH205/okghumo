@@ -8,6 +8,7 @@ from fastapi import HTTPException, status
 from app.core.config import get_settings
 from app.core.security import generate_session_token, hash_token
 from app.db.mongo import get_db
+from app.orchestrator.guardrails import check_rate_limit
 from app.orchestrator.receptionist import orchestrator
 
 
@@ -57,6 +58,7 @@ class SupportChatService:
                 return {
                     "id": chat_id,
                     "chat_token": chat_token,
+                    "operator_id": op_id,
                     "lead_id": existing["lead_id"],
                     "session_id": existing["session_id"],
                     "customer_name": existing.get("customer_name", customer_name),
@@ -146,6 +148,7 @@ class SupportChatService:
         return {
             "id": new_chat_id,
             "chat_token": raw_token,
+            "operator_id": op_id,
             "lead_id": lead["lead_id"],
             "session_id": new_session_id,
             "customer_name": chat_doc["customer_name"],
@@ -253,6 +256,7 @@ class SupportChatService:
 
         serialized_assistant = None
         if wants_human:
+            check_rate_limit(chat["session_id"])
             reply_now = datetime.now(timezone.utc)
             handoff_msg = {
                 "operator_id": op_id,
@@ -336,6 +340,8 @@ class SupportChatService:
         text = (content or "").strip()
         if not text:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Reply cannot be empty.")
+        if len(text) > 2000:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Reply exceeds 2000 characters.")
 
         now = datetime.now(timezone.utc)
         admin_msg = {

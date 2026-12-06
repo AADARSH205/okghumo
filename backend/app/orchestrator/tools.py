@@ -142,6 +142,16 @@ AGENT_TOOL_DECLARATIONS: List[types.FunctionDeclaration] = [
         ),
     ),
     types.FunctionDeclaration(
+        name="cancel_temporary_hold",
+        description="Cancel an existing active temporary hold and release its held seats back to slot availability.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "hold_id": types.Schema(type=types.Type.STRING, description="Optional active Hold ID to cancel."),
+            },
+        ),
+    ),
+    types.FunctionDeclaration(
         name="sync_booking_party_size",
         description="Update/resize the party size on an existing confirmed or rescheduled booking across Voice, WhatsApp & Trip Pass.",
         parameters=types.Schema(
@@ -481,6 +491,35 @@ class AgentToolExecutor:
             )
             self.action_result["hold"] = mod_res
             return mod_res
+
+        if fn_name == "cancel_temporary_hold":
+            hold_id = args.get("hold_id")
+            if not hold_id and self.ctx.get("active_holds"):
+                hold_id = self.ctx["active_holds"][0]["hold_id"]
+            if not hold_id:
+                return {
+                    "cancelled": False,
+                    "status": "HOLD_NOT_FOUND",
+                    "message": "No active temporary hold found to cancel.",
+                }
+            self._add_tool("cancel_temporary_hold")
+            cancel_res = await hold_service.cancel_hold(hold_id, operator_id=self.operator_id)
+            self.action_result["hold"] = cancel_res
+            if cancel_res.get("cancelled"):
+                self.ctx["active_holds"] = [
+                    h for h in self.ctx.get("active_holds", []) if h.get("hold_id") != hold_id
+                ]
+                await timeline_service.record_event(
+                    operator_id=self.operator_id,
+                    session_id=self.session_id,
+                    lead_id=self.lead_id,
+                    channel=self.channel,
+                    event_type="hold_cancelled",
+                    actor="backend",
+                    content=f"Cancelled temporary hold {hold_id} ({cancel_res.get('released_seats', 0)} seats released).",
+                    metadata={"hold_id": hold_id, "released_seats": cancel_res.get("released_seats", 0)},
+                )
+            return cancel_res
 
         if fn_name == "sync_booking_party_size":
             from app.services.trip_pass_service import trip_pass_service

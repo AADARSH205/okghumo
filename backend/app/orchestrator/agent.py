@@ -14,6 +14,8 @@ from app.orchestrator.tools import AGENT_TOOL_DECLARATIONS, AgentToolExecutor
 
 _logger = get_logger("okghumo.agent")
 _GENAI_CLIENTS: Dict[str, genai.Client] = {}
+_GEMINI_COOLDOWN_UNTIL: float = 0.0
+_GEMINI_COOLDOWN_SECONDS: float = 45.0
 
 
 def _get_genai_client(api_key: str) -> genai.Client:
@@ -92,11 +94,17 @@ def _build_system_instruction(
     active_holds: List[Dict[str, Any]],
     recent_bookings: List[Dict[str, Any]],
     safety_note: Optional[str] = None,
+    channel: str = "chat",
 ) -> str:
     depth_rule = (
         "Provide a clear, structured comparison or breakdown with concise bullet points."
         if response_depth == "detailed"
         else "Keep your reply warm, refined, and concise (1-3 crisp sentences)."
+    )
+    voice_rule = (
+        "VOICE CHANNEL RULE: Keep responses crisp, natural for speech, without markdown asterisks, bullet lists, or raw URLs; say amounts in rupees clearly.\n"
+        if channel == "voice"
+        else ""
     )
     holds_summary = (
         json.dumps(
@@ -136,6 +144,7 @@ def _build_system_instruction(
         f"Guest Name: {customer_name}\n"
         f"Target Language: {lang} (if hinglish, respond naturally in conversational Hinglish—never word-for-word translation; if hindi, respond naturally in Devanagari Hindi; if english, use warm Indian English).\n"
         f"Style Rule: {depth_rule}\n"
+        f"{voice_rule}"
         f"Active Intent Memory: {json.dumps(active_intent)}\n"
         f"Active Temporary Holds: {holds_summary}\n"
         f"Recent Confirmed/Rescheduled Bookings: {bookings_summary}\n"
@@ -158,7 +167,8 @@ def _build_system_instruction(
         "If the guest gave a party size WITHOUT a specific slot/time (e.g. '4 people'), call check_availability first and ask which slot they prefer. "
         "If the guest explicitly asks to hold/reserve/book AND gives BOTH party size AND a time/slot (e.g. '10:30 AM'), call create_temporary_hold DIRECTLY without calling check_availability first. "
         "When create_temporary_hold succeeds, ALWAYS include the exact Hold ID, seats, slot, INR total, and explicitly state it is a "
-        "'temporary 15-minute hold, not a confirmed booking yet'.\n"
+        "'temporary 15-minute hold, not a confirmed booking yet'. "
+        "If the guest asks to cancel or release an active temporary hold, call cancel_temporary_hold.\n"
         "6. BIR BILLING: Bir Billing is Coming Soon—never create a hold for it; suggest Mussoorie or Tehri Lake paragliding instead.\n"
         "7. UNCERTAINTY & KNOWLEDGE GAPS: If retrieve_knowledge and search_catalog_experiences do not have an owner-approved answer "
         "(e.g. heated wetsuits, pets, scuba in Andaman), call log_knowledge_gap and tell the guest you have logged it to "
@@ -596,6 +606,24 @@ def _synthesize_from_tool_results(
                 parts.append(res.get("message", "Hold updated."))
         elif name == "sync_booking_party_size":
             parts.append(res.get("message", "Booking party size synced."))
+        elif name == "cancel_temporary_hold":
+            if res.get("cancelled"):
+                hid = res.get("hold_id", "")
+                released = res.get("released_seats", 0)
+                if lang == "hinglish":
+                    parts.append(
+                        f"Aapka temporary hold {hid} cancel kar diya gaya hai aur {released} seats release kar di gayi hain."
+                    )
+                elif lang == "hindi":
+                    parts.append(
+                        f"आपका अस्थायी होल्ड {hid} रद्द कर दिया गया है और {released} सीटें मुक्त कर दी गई हैं।"
+                    )
+                else:
+                    parts.append(
+                        f"Your temporary hold {hid} has been cancelled and {released} seats have been released."
+                    )
+            else:
+                parts.append(res.get("message", "No active temporary hold found to cancel."))
         elif name == "ask_booking_party_size":
             if lang == "hinglish":
                 parts.append("Bilkul! Aapke group mein kitne log chal rahe hain?")
@@ -688,13 +716,16 @@ async def run_agentic_turn(
     max_rounds: int = 3,
     total_budget_s: float = 4.6,
     safety_note: Optional[str] = None,
+    channel: str = "chat",
 ) -> Optional[str]:
+    global _GEMINI_COOLDOWN_UNTIL
     settings = get_settings()
     api_key = settings.gemini_api_key.strip()
     if not api_key and not settings.groq_api_key.strip():
         return None
 
-    client = _get_genai_client(api_key) if api_key else None
+    in_cooldown = time.monotonic() < _GEMINI_COOLDOWN_UNTIL
+    client = _get_genai_client(api_key) if (api_key and not in_cooldown) else None
     sys_instruction = _build_system_instruction(
         customer_name=customer_name,
         lang=lang,
@@ -703,6 +734,7 @@ async def run_agentic_turn(
         active_holds=executor.ctx.get("active_holds", []),
         recent_bookings=executor.ctx.get("recent_bookings", []),
         safety_note=safety_note,
+        channel=channel,
     )
 
     contents: List[types.Content] = []
@@ -748,7 +780,12 @@ async def run_agentic_turn(
         try:
             resp = await asyncio.wait_for(asyncio.to_thread(_call_sync), timeout=min(remaining, 3.8))
         except Exception as exc:
-            _logger.warning("Gemini agent call failed/timed out: %s", exc)
+            err_str = str(exc)
+            if "429" in err_str or "RESOURCE_EXHAUSTED" in err_str or getattr(exc, "code", None) == 429:
+                _GEMINI_COOLDOWN_UNTIL = time.monotonic() + _GEMINI_COOLDOWN_SECONDS
+                _logger.warning("Gemini 429 rate-limit encountered; entering %.0fs cooldown", _GEMINI_COOLDOWN_SECONDS)
+            else:
+                _logger.warning("Gemini agent call failed/timed out: %s", type(exc).__name__)
             break
 
         fn_calls = getattr(resp, "function_calls", None) or []

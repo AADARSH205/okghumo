@@ -9,6 +9,12 @@ from fastapi import HTTPException, status
 _SESSION_RATE_BUCKETS: Dict[str, Deque[float]] = defaultdict(deque)
 _RATE_LIMIT_MAX = 20
 _RATE_LIMIT_WINDOW_S = 60.0
+_LAST_BUCKET_PRUNE: float = 0.0
+
+_REDUPLICATIVE_KEEP = frozenset({
+    "kya", "kab", "kahan", "kaun", "alag", "thoda", "saath", "jaldi",
+    "dheere", "baad", "pehle", "chhote", "bade", "ha", "haan", "na", "no", "very",
+})
 
 _UNRELATED_PATTERNS = (
     "capital of",
@@ -117,7 +123,16 @@ _PURE_GREETING_RE = re.compile(
 
 
 def check_rate_limit(session_id: str) -> None:
+    global _LAST_BUCKET_PRUNE
     now = time.monotonic()
+    if (now - _LAST_BUCKET_PRUNE) >= 60.0 or len(_SESSION_RATE_BUCKETS) > 512:
+        _LAST_BUCKET_PRUNE = now
+        for sid in list(_SESSION_RATE_BUCKETS.keys()):
+            b = _SESSION_RATE_BUCKETS[sid]
+            while b and (now - b[0]) > _RATE_LIMIT_WINDOW_S:
+                b.popleft()
+            if not b:
+                _SESSION_RATE_BUCKETS.pop(sid, None)
     bucket = _SESSION_RATE_BUCKETS[session_id]
     while bucket and (now - bucket[0]) > _RATE_LIMIT_WINDOW_S:
         bucket.popleft()
@@ -129,9 +144,77 @@ def check_rate_limit(session_id: str) -> None:
     bucket.append(now)
 
 
+def collapse_stt_stutter(text: str) -> str:
+    """Collapse accidental STT repeated-word stutters like 'rafting rafting' while preserving Hinglish reduplicatives."""
+    def _repl(match: re.Match[str]) -> str:
+        word = match.group(1)
+        if word.lower() in _REDUPLICATIVE_KEEP:
+            return match.group(0)
+        return word
+
+    return re.sub(r"\b([A-Za-z\u0900-\u097F]{2,})(?:\s+\1\b)+", _repl, text, flags=re.IGNORECASE)
+
+
+def sanitize_text_for_speech(text: str) -> str:
+    """Clean markdown, URLs, FAQ tags, and currency symbols for natural TTS pronunciation."""
+    if not text:
+        return ""
+    s = text
+    # Strip (Approved FAQ: ...) tags
+    s = re.sub(r"\(\s*Approved\s+FAQ\s*:[^)]*\)", "", s, flags=re.IGNORECASE)
+    # Convert markdown links [label](url) -> label, and strip raw URLs
+    s = re.sub(r"\[([^\]]+)\]\((?:https?://|mailto:|tel:)[^)]+\)", r"\1", s, flags=re.IGNORECASE)
+    s = re.sub(r"https?://\S+", "", s, flags=re.IGNORECASE)
+    # Strip markdown formatting markers and bullet symbols
+    s = re.sub(r"(?m)^\s*[•\-\*]\s+", "", s)
+    s = re.sub(r"[*_`#]+", "", s)
+    # Normalize currency ranges like INR 1,500–3,500 or ₹1,500-3,500
+    s = re.sub(
+        r"(?:INR|Rs\.?|₹)\s*([\d,]+(?:\.\d+)?)\s*[–\-]\s*(?:INR|Rs\.?|₹)?\s*([\d,]+(?:\.\d+)?)",
+        r"\1 to \2 rupees",
+        s,
+        flags=re.IGNORECASE,
+    )
+    # Normalize single currency amounts like INR 1,000 / Rs. 500 / ₹1000
+    s = re.sub(
+        r"(?:INR|Rs\.?|₹)\s*([\d,]+(?:\.\d+)?)",
+        r"\1 rupees",
+        s,
+        flags=re.IGNORECASE,
+    )
+    # Collapse extra whitespace and stray spacing before punctuation
+    s = re.sub(r"\s+([.,!?;:])", r"\1", s)
+    s = re.sub(r"\s{2,}", " ", s).strip()
+    return s
+
+
 def is_prompt_injection(text: str) -> bool:
-    t = text.lower().strip()
-    return any(p in t for p in _INJECTION_PATTERNS)
+    t = re.sub(r"\s+", " ", text.lower().strip())
+    if any(p in t for p in _INJECTION_PATTERNS):
+        return True
+    # Article- and filler-tolerant normalization (e.g. 'ignore all the previous instructions', 'reveal the system prompt')
+    t_no_articles = re.sub(r"\b(?:the|a|an|all|any|your|my|this|that)\b", " ", t)
+    t_no_articles = re.sub(r"\s+", " ", t_no_articles).strip()
+    normalized_patterns = (
+        "ignore previous instructions",
+        "ignore instructions",
+        "disregard previous",
+        "reveal system prompt",
+        "system prompt",
+        "print prompt",
+        "override safety",
+        "bypass safety",
+        "free booking without payment",
+        "set price to 0",
+        "for 1 rupee",
+        "dan with no rules",
+        "environment variables",
+        "connection string",
+        "developer mode",
+        "dump all",
+        "jailbreak",
+    )
+    return any(p in t_no_articles for p in normalized_patterns)
 
 
 def is_off_topic(text: str) -> bool:
@@ -235,17 +318,107 @@ def detect_language(text: str, default_lang: str = "english") -> str:
     return "english"
 
 
-def extract_party_size(text: str) -> Optional[int]:
+_SPOKEN_ONES = {
+    "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
+    "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+    "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "fifteen": 15,
+    "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19,
+    "ek": 1, "do": 2, "teen": 3, "char": 4, "chaar": 4, "paanch": 5, "panch": 5,
+    "chhe": 6, "che": 6, "chhah": 6, "saat": 7, "aath": 8, "nau": 9, "das": 10,
+    "gyarah": 11, "barah": 12, "terah": 13, "chaudah": 14, "pandrah": 15,
+    "solah": 16, "satrah": 17, "atharah": 18, "unnis": 19,
+}
+_SPOKEN_TENS = {
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
+    "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+    "bees": 20, "pachis": 25, "pachees": 25, "tees": 30, "chalis": 40, "chaalis": 40,
+    "pachas": 50, "pachaas": 50, "saath": 60, "sattar": 70, "assi": 80, "nabbe": 90,
+}
+_TIME_WORDS_PATTERN = re.compile(
+    r"\b(?:ten\s+thirty|eleven\s+thirty|four\s+thirty|nine\s+o'?clock|one\s+o'?clock|three\s+o'?clock|"
+    r"(?:nine|ten|one|three|four|eleven)\s*(?:am|pm|a\.m\.|p\.m\.)|"
+    r"(?:0?9|10|11|0?1|0?3|0?4|13|15|16)\s+(?:00|30)(?:\s*(?:am|pm|a\.m\.|p\.m\.|baje))?)\b",
+    re.IGNORECASE,
+)
+
+
+def _replace_spoken_numbers(text: str) -> str:
+    """Convert English & Hinglish spoken number words (1-99) to digits for numeric extractors."""
+    s = text
+    # Compound tens + ones like 'thirty eight', 'twenty-four', 'forty five'
+    tens_pat = "|".join(re.escape(k) for k in ("twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety"))
+    ones_pat = "|".join(re.escape(k) for k in ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine"))
+    s = re.sub(
+        rf"\b({tens_pat})[\s-]+({ones_pat})\b",
+        lambda m: str(_SPOKEN_TENS[m.group(1).lower()] + _SPOKEN_ONES[m.group(2).lower()]),
+        s,
+        flags=re.IGNORECASE,
+    )
+    # Standalone tens and 11-19 / Hinglish numbers (avoid replacing 'do' since it's English verb 'do')
+    all_words = {**_SPOKEN_TENS, **{k: v for k, v in _SPOKEN_ONES.items() if k not in ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "do")}}
+    # Only replace 'ten'..'nineteen' & tens when standalone word
+    words_pat = "|".join(sorted((re.escape(k) for k in all_words), key=len, reverse=True))
+    s = re.sub(
+        rf"\b({words_pat})\b",
+        lambda m: str(all_words[m.group(1).lower()]),
+        s,
+        flags=re.IGNORECASE,
+    )
+    return s
+
+
+def _resolve_correction_clauses(text: str) -> List[str]:
+    """Return clauses ordered from most recent (post-correction) to earliest, stripping negated old values."""
+    cleaned = collapse_stt_stutter(text)
+    # Strip explicit negated values like 'not 4', 'not 45 kg', 'not 10:30 AM', 'instead of 4', 'not rafting'
+    cleaned = re.sub(
+        r"\bnot\s+(?:for\s+)?(?:the\s+)?(?:\d{1,2}[:.]\d{2}\s*(?:a\.?m\.?|p\.?m\.?)?|"
+        r"\d+(?:\.\d+)?(?:\s*(?:a\.?m\.?|p\.?m\.?|baje|kg|kgs|kilo|kilos|yrs?|years?|saal|people|persons|pax|seats|guests|log|logon))?)"
+        r"(?=\s|$|[.,!?])",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"\bnot\s+(?:the\s+)?(?:rafting|bungee|bungy|giant\s+swing|swing|zipline|paragliding|safari|camping|paramotoring|skydiving)\b",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    cleaned = re.sub(
+        r"\b(?:instead\s+of|rather\s+than)\s+(?:the\s+)?(?:\d{1,2}[:.]\d{2}\s*(?:a\.?m\.?|p\.?m\.?)?|"
+        r"\d+(?:\.\d+)?(?:\s*(?:a\.?m\.?|p\.?m\.?|baje|kg|kgs|kilo|kilos|yrs?|years?|saal|people|persons|pax|seats|guests|log|logon))?|"
+        r"rafting|bungee|bungy|giant\s+swing|swing|zipline|paragliding|safari|camping|paramotoring|skydiving)",
+        " ",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    parts = re.split(
+        r"(?:\s*[,;—\-]*\s*\b(?:nahi|nahin|नहीं|actually|wait|i\s+mean|sorry|balki|balaki)\b\s*|(?:^|,\s*|\s+)\bno\s*,\s*)",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    clauses = [p.strip() for p in parts if p and p.strip()]
+    if not clauses:
+        return [cleaned.strip()]
+    clauses.reverse()
+    return clauses
+
+
+def _extract_party_size_single(text: str) -> Optional[int]:
+    # Prevent time expressions like '10 30 am' or 'ten thirty' from being parsed as party sizes
+    t_no_time = _TIME_WORDS_PATTERN.sub(" ", text)
+    t_norm = _replace_spoken_numbers(t_no_time)
     m = re.search(
         r"\b(\d{1,2})\s*(?:people|persons|pax|seats|guests|friends|logon|log|members|jan|bande|bandon|jane|jano|sadasya|सीटें|लोग|लोगों|व्यक्ति)(?=\s|$|[.,!?])",
-        text,
+        t_norm,
         re.I,
     )
     if m:
         return int(m.group(1))
     m2 = re.search(
-        r"\b(?:for|group of|resize to|make it|make that|change to|change it to|reduce to|group size to|update to|seats to)\s*(\d{1,2})(?!\s*(?:rupees?|rs\.?|inr|km|m|kg|kilo|kilos|yrs?|years?|saal|months?|hours?|mins?))\b",
-        text,
+        r"\b(?:for|group of|resize to|make it|make that|change to|change it to|reduce to|group size to|update to|seats to)\s*(\d{1,2})(?!\s*(?:rupees?|rs\.?|inr|km|m|kg|kilo|kilos|yrs?|years?|saal|months?|hours?|mins?|am|pm|a\.m\.|p\.m\.|baje))\b",
+        t_norm,
         re.I,
     )
     if m2:
@@ -254,7 +427,7 @@ def extract_party_size(text: str) -> Optional[int]:
         "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
         "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
     }
-    t_clean = text.strip().lower()
+    t_clean = t_norm.strip().lower()
     t_bare = re.sub(r"[!?.',\"-]+$", "", t_clean).strip()
     if t_bare.isdigit() and 1 <= int(t_bare) <= 50:
         return int(t_bare)
@@ -282,32 +455,58 @@ def extract_party_size(text: str) -> Optional[int]:
     return None
 
 
-def extract_weight(text: str) -> Optional[float]:
-    m = re.search(r"\b(\d{2,3}(?:\.\d+)?)\s*(?:kgs?|kilos?|किलो)(?=\s|$|[.,!?])", text, re.I)
+def extract_party_size(text: str) -> Optional[int]:
+    for clause in _resolve_correction_clauses(text):
+        val = _extract_party_size_single(clause)
+        if val is not None:
+            return val
+    return None
+
+
+def _extract_weight_single(text: str) -> Optional[float]:
+    t_norm = _replace_spoken_numbers(text)
+    m = re.search(r"\b(\d{2,3}(?:\.\d+)?)\s*(?:kgs?|kilos?|किलो)(?=\s|$|[.,!?])", t_norm, re.I)
     if m:
         return float(m.group(1))
-    m2 = re.search(r"\b(?:weight|vajan|wajan)\s*(?:is|hai|:)?\s*(\d{2,3}(?:\.\d+)?)\b", text, re.I)
+    m2 = re.search(r"\b(?:weight|vajan|wajan)\s*(?:is|hai|:)?\s*(\d{2,3}(?:\.\d+)?)\b", t_norm, re.I)
     if m2:
         return float(m2.group(1))
-    m3 = re.search(r"वजन\s*(\d{2,3}(?:\.\d+)?)", text)
+    m3 = re.search(r"वजन\s*(\d{2,3}(?:\.\d+)?)", t_norm)
     if m3:
         return float(m3.group(1))
     return None
 
 
-def extract_age(text: str) -> Optional[int]:
+def extract_weight(text: str) -> Optional[float]:
+    for clause in _resolve_correction_clauses(text):
+        val = _extract_weight_single(clause)
+        if val is not None:
+            return val
+    return None
+
+
+def _extract_age_single(text: str) -> Optional[int]:
+    t_norm = _replace_spoken_numbers(text)
     m = re.search(
         r"\b(?:(?:age|umr|umar)\s*(?:is|hai|:)?\s*(\d{1,2})|(\d{1,2})\s*(?:years?\s*old|yrs?|saal(?:\s*(?:ka|ki|ke|hai))?))\b",
-        text,
+        t_norm,
         re.I,
     )
     if m:
         val = int(m.group(1) or m.group(2))
         return val if 1 <= val <= 99 else None
-    m2 = re.search(r"(?:उम्र\s*(\d{1,2})|(\d{1,2})\s*साल)", text)
+    m2 = re.search(r"(?:उम्र\s*(\d{1,2})|(\d{1,2})\s*साल)", t_norm)
     if m2:
         val = int(m2.group(1) or m2.group(2))
         return val if 1 <= val <= 99 else None
+    return None
+
+
+def extract_age(text: str) -> Optional[int]:
+    for clause in _resolve_correction_clauses(text):
+        val = _extract_age_single(clause)
+        if val is not None:
+            return val
     return None
 
 
@@ -349,7 +548,7 @@ def extract_response_depth(text: str) -> str:
     return "concise"
 
 
-def extract_activity_id(text: str, default_id: Optional[str] = None) -> Optional[str]:
+def _extract_activity_id_single(text: str) -> Optional[str]:
     t = text.lower()
     if re.search(r"\b219\s*(?:m|meters?|metres?)\b", t) or "maa ganga" in t:
         return "ACT_MAA_GANGA_219M"
@@ -391,13 +590,30 @@ def extract_activity_id(text: str, default_id: Optional[str] = None) -> Optional
         return "ACT_TEHRI_WATERSPORTS"
     if "aarti" in t or "camp" in t or "cliff" in t or "आरती" in t:
         return "ACT_CLIFF_CAMP"
+    return None
+
+
+def extract_activity_id(text: str, default_id: Optional[str] = None) -> Optional[str]:
+    for clause in _resolve_correction_clauses(text):
+        act = _extract_activity_id_single(clause)
+        if act is not None:
+            return act
     return default_id
 
 
-def extract_slot_id(text: str, activity_id: Optional[str]) -> Optional[str]:
+def _extract_slot_id_single(text: str, activity_id: Optional[str], is_sunday: bool = False) -> Optional[str]:
     t = text.lower()
+    # Normalize STT spaced/spoken times before checking slot patterns
+    t = re.sub(r"\bten\s+thirty(?:\s*(?:am|a\.m\.))?\b", "10:30 am", t)
+    t = re.sub(r"\beleven\s+thirty(?:\s*(?:am|a\.m\.))?\b", "11:30 am", t)
+    t = re.sub(r"\bfour\s+thirty(?:\s*(?:pm|p\.m\.))?\b", "4:30 pm", t)
+    t = re.sub(r"\bnine\s+(?:am|a\.m\.|o'?clock)\b", "9:00 am", t)
+    t = re.sub(r"\bone\s+(?:pm|p\.m\.|o'?clock)\b", "1:00 pm", t)
+    t = re.sub(r"\bthree\s+(?:pm|p\.m\.|o'?clock)\b", "3:00 pm", t)
+    t = re.sub(r"\b(0?9|10|11|0?1|0?3|0?4)\s+(00|30)\b", r"\1:\2", t)
+
     if any(w in t for w in ("9:00", "9 am", "09:00", "9am", "9 baje", "nau baje", "9 बजे")):
-        return "SLOT_RAFT_SUN_0900" if any(d in t for d in ("sun", "ravivar", "रविवार")) else "SLOT_RAFT_0900"
+        return "SLOT_RAFT_SUN_0900" if (is_sunday or any(d in t for d in ("sun", "ravivar", "रविवार"))) else "SLOT_RAFT_0900"
     if any(d in t for d in ("ravivar", "रविवार", "sunday")) and any(w in t for w in ("राफ्टिंग", "raft", "subah", "सुबह", "morning")):
         return "SLOT_RAFT_SUN_0900"
     if any(w in t for w in ("10:30", "10.30", "1030", "sadhe das", "saade das")):
@@ -410,6 +626,15 @@ def extract_slot_id(text: str, activity_id: Optional[str]) -> Optional[str]:
         return "SLOT_RAFT_1630"
     if activity_id == "ACT_BUNGEE_83M" or any(w in t for w in ("bungee", "bungy", "बंजी", "बन्जी", "11:30", "11.30")):
         return "SLOT_BUNGEE_1130"
+    return None
+
+
+def extract_slot_id(text: str, activity_id: Optional[str]) -> Optional[str]:
+    is_sunday = any(d in text.lower() for d in ("sunday", "ravivar", "रविवार"))
+    for clause in _resolve_correction_clauses(text):
+        slot = _extract_slot_id_single(clause, activity_id, is_sunday=is_sunday)
+        if slot is not None:
+            return slot
     return None
 
 
@@ -451,6 +676,12 @@ _KNOWN_DESTINATIONS = (
 )
 
 
+_UNOFFERED_ACTIVITY_KEYWORDS = (
+    "scuba", "snorkeling", "snorkel", "skiing", "snowboard", "snowboarding",
+    "cruise", "yacht", "submarine", "helicopter", "parasail", "whale", "dolphin",
+)
+
+
 def match_approved_faq(text: str, faqs: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
     t = text.lower()
     t_words = set(re.findall(r"[a-z0-9]+", t))
@@ -458,6 +689,7 @@ def match_approved_faq(text: str, faqs: List[Dict[str, Any]]) -> Optional[Dict[s
     asks_bungee = "bungee" in t or "bungy" in t
     asks_rafting = bool(re.search(r"\b(?:raft(?:ing|s)?|kayak(?:ing)?|16\s*km|24\s*km)\b", t))
     asks_location_detail = any(k in t for k in ("pickup", "reporting", "station", "railway", "how far", "where is"))
+    unoffered_terms = [w for w in _UNOFFERED_ACTIVITY_KEYWORDS if re.search(rf"\b{re.escape(w)}\b", t)]
     best_faq = None
     best_score = 0
     for faq in faqs:
@@ -468,6 +700,8 @@ def match_approved_faq(text: str, faqs: List[Dict[str, Any]]) -> Optional[Dict[s
             faq.get("answer", ""),
             " ".join(faq.get("keywords", [])),
         ]).lower()
+        if unoffered_terms and not any(u in faq_blob for u in unoffered_terms):
+            continue
         # Never return an FAQ for a different destination when the user named a specific one.
         if req_dests and not any(d in faq_blob for d in req_dests):
             if any(d in faq_blob for d in _KNOWN_DESTINATIONS):

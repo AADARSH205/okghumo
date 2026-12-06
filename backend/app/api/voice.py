@@ -1,8 +1,12 @@
-from fastapi import APIRouter, Depends
+from typing import Optional
+
+from fastapi import APIRouter, Depends, File, Form, Header, UploadFile
+from fastapi.responses import JSONResponse, Response
 
 from app.core.config import get_settings
 from app.core.security import verify_webhook_auth
-from app.models.schemas import VoiceSessionRequest, VoiceWebhookRequest
+from app.models.schemas import VoiceSessionRequest, VoiceTTSRequest, VoiceWebhookRequest
+from app.services.session_service import session_service
 from app.services.voice_service import voice_service
 
 router = APIRouter(tags=["voice"])
@@ -35,6 +39,49 @@ async def create_livekit_token(body: VoiceSessionRequest):
         name=body.name,
         consent_given=body.consent_given,
         consent_lang=body.consent_lang,
+    )
+
+
+@router.post("/api/voice/stt")
+async def voice_stt(
+    audio: UploadFile = File(...),
+    lang: str = Form(default="hinglish"),
+    session_id: Optional[str] = Form(default=None),
+    x_session_token: Optional[str] = Header(default=None, alias="X-Session-Token"),
+):
+    settings = get_settings()
+    if session_id and session_id.strip():
+        await session_service.validate_session(session_id.strip(), x_session_token)
+    data = await audio.read(settings.max_audio_upload_bytes + 1)
+    return await voice_service.transcribe_audio(
+        data=data,
+        content_type=audio.content_type,
+        filename=audio.filename,
+        lang=lang,
+    )
+
+
+@router.post("/api/voice/tts")
+async def voice_tts(body: VoiceTTSRequest):
+    audio_bytes, media_type, provider, spoken_text = await voice_service.synthesize_speech(
+        text=body.text,
+        lang=body.lang,
+        speed=body.speed,
+        voice_id=body.voice_id,
+    )
+    if audio_bytes is None:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "detail": "Server TTS unavailable",
+                "fallback": "browser_speech_synthesis",
+                "spoken_text": spoken_text,
+            },
+        )
+    return Response(
+        content=audio_bytes,
+        media_type=media_type,
+        headers={"X-TTS-Provider": provider},
     )
 
 

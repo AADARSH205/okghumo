@@ -1,7 +1,8 @@
+import re
 from datetime import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class RiverStatus(str, Enum):
@@ -377,11 +378,28 @@ class ModifyHoldRequest(BaseModel):
     operator_id: Optional[str] = None
 
 
+def _clean_optional_text(val: Optional[str], max_len: int) -> Optional[str]:
+    if val is None:
+        return None
+    cleaned = re.sub(r"[\x00-\x1f\x7f]+", " ", val).strip()
+    return cleaned[:max_len] if cleaned else None
+
+
 class CreateConversationRequest(BaseModel):
     operator_id: Optional[str] = None
-    phone: Optional[str] = None
-    name: Optional[str] = None
-    channel: str = "chat"
+    phone: Optional[str] = Field(default=None, max_length=32)
+    name: Optional[str] = Field(default=None, max_length=100)
+    channel: str = Field(default="chat", max_length=32)
+
+    @field_validator("phone", mode="before")
+    @classmethod
+    def _clean_phone(cls, v: Optional[str]) -> Optional[str]:
+        return _clean_optional_text(v, 32)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _clean_name(cls, v: Optional[str]) -> Optional[str]:
+        return _clean_optional_text(v, 100)
 
 
 class ConversationMessageRequest(BaseModel):
@@ -450,10 +468,51 @@ class RescheduleExecuteRequest(BaseModel):
 
 class VoiceSessionRequest(BaseModel):
     operator_id: Optional[str] = None
-    phone: Optional[str] = None
-    name: Optional[str] = None
+    phone: Optional[str] = Field(default=None, max_length=32)
+    name: Optional[str] = Field(default=None, max_length=100)
     consent_given: bool
     consent_lang: str = "hinglish"
+
+    @field_validator("phone", mode="before")
+    @classmethod
+    def _clean_phone(cls, v: Optional[str]) -> Optional[str]:
+        return _clean_optional_text(v, 32)
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _clean_name(cls, v: Optional[str]) -> Optional[str]:
+        return _clean_optional_text(v, 100)
+
+    @field_validator("consent_lang", mode="before")
+    @classmethod
+    def _validate_consent_lang(cls, v: Any) -> str:
+        norm = str(v or "hinglish").strip().lower()
+        if norm not in ("hinglish", "english", "hindi"):
+            raise ValueError("consent_lang must be 'hinglish', 'english', or 'hindi'.")
+        return norm
+
+
+class VoiceTTSRequest(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    lang: str = "hinglish"
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)
+    voice_id: Optional[str] = Field(default=None, max_length=120)
+
+    @field_validator("text")
+    @classmethod
+    def _validate_text(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Text cannot be empty.")
+        return cleaned
+
+    @field_validator("lang", mode="before")
+    @classmethod
+    def _validate_lang(cls, v: Any) -> str:
+        norm = str(v or "hinglish").strip().lower()
+        if norm not in ("hinglish", "english", "hindi"):
+            raise ValueError("lang must be 'hinglish', 'english', or 'hindi'.")
+        return norm
 
 
 class VoiceWebhookRequest(BaseModel):
