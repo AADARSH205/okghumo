@@ -14,6 +14,7 @@ import {
 import {
   api,
   API_BASE,
+  ApiError,
   type AdminSupportChatListItem,
   type DashboardState,
   type PromiseBoardResponse,
@@ -22,6 +23,13 @@ import {
   type SupportChatState,
   type TriageItem,
 } from '../api';
+import {
+  formatCheckInStatus,
+  formatRescueStatus,
+  formatSafetyClearance,
+  formatSlotStatus,
+  TAB_HELP,
+} from './commandCenterCopy';
 import ImpactCalculator from './ImpactCalculator';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildWhatsAppUrl } from '../utils/whatsapp';
@@ -66,30 +74,38 @@ export default function CommandCenter() {
   const [showArchivedChats, setShowArchivedChats] = useState(false);
   const [activeSupportChat, setActiveSupportChat] = useState<SupportChatState | null>(null);
   const [adminReplyInput, setAdminReplyInput] = useState('');
+  const [rescueTargets, setRescueTargets] = useState<Record<string, string>>({});
+  const [showDemoTools, setShowDemoTools] = useState(false);
   const activeSupportChatIdRef = useRef<string | null>(null);
+  const fetchInFlightRef = useRef(false);
 
   useEffect(() => {
     activeSupportChatIdRef.current = activeSupportChat?.id ?? null;
   }, [activeSupportChat?.id]);
 
   const fetchState = useCallback(async () => {
-    if (!token) return;
+    if (!token || fetchInFlightRef.current) return;
+    fetchInFlightRef.current = true;
     try {
       const data = await api.dashboardState(token);
       setState(data);
-      const chatsRes = await api.adminListChats(token, showArchivedChats).catch(() => ({ chats: [] }));
+      const [chatsRes, ledgerRes, boardRes, rosterRes] = await Promise.all([
+        api.adminListChats(token, showArchivedChats).catch(() => ({ chats: [] })),
+        api.getRescueLedger(token).catch(() => null),
+        api.getPromiseBoard(token, promiseFilter).catch(() => null),
+        api.getRiverRoster(token, rosterSlotFilter || undefined).catch(() => null),
+      ]);
       setSupportChats(chatsRes.chats || []);
-      const ledgerRes = await api.getRescueLedger(token).catch(() => null);
       if (ledgerRes) setRescueLedger(ledgerRes);
-      const boardRes = await api.getPromiseBoard(token, promiseFilter).catch(() => null);
       if (boardRes) setPromiseBoard(boardRes);
-      const rosterRes = await api.getRiverRoster(token, rosterSlotFilter || undefined).catch(() => null);
       if (rosterRes) setRosterItems(rosterRes.participants || []);
     } catch (e) {
-      if (e instanceof Error && e.message.includes('401')) {
+      if (e instanceof ApiError && e.status === 401) {
         sessionStorage.removeItem('okghumo_owner_token');
         setToken(null);
       }
+    } finally {
+      fetchInFlightRef.current = false;
     }
   }, [token, showArchivedChats, promiseFilter, rosterSlotFilter]);
 
@@ -112,8 +128,8 @@ export default function CommandCenter() {
               `Live ping: ${msg.payload.customer_name} (${(msg.payload.tools_used || []).join(', ') || msg.payload.channel})`
             );
             fetchState();
-          } else if (msg.event === 'batch_rescue_update' || msg.event === 'trip_pass_updated') {
-            setLivePing(`Rescue update: ${msg.payload.booking_id || msg.payload.slot_id || 'batch'} (${msg.payload.status || 'synced'})`);
+          } else if (msg.event === 'batch_rescue_update' || msg.event === 'trip_pass_updated' || msg.event === 'roster_updated') {
+            setLivePing(`Live update: ${msg.payload.booking_id || msg.payload.slot_id || msg.payload.participant_id || 'board'} (${msg.payload.status || 'synced'})`);
             fetchState();
           } else if (msg.event === 'new_user_message') {
             setLivePing(
@@ -236,8 +252,14 @@ export default function CommandCenter() {
 
   const handleCancelBatchRescue = async (slotId: string) => {
     if (!token) return;
+    if (
+      typeof window !== 'undefined' &&
+      !window.confirm(`Cancel trip ${slotId} due to weather and send Trip Pass rebooking links to all affected guests?`)
+    ) {
+      return;
+    }
     setErrorMsg(null);
-    setBusyMsg('Cancelling batch & triggering 1-Click Batch Rescue notifications...');
+    setBusyMsg('Cancelling trip & sending Trip Pass rescue links...');
     try {
       const res = await api.cancelBatchRescue(token, slotId);
       setRescueLedger({ metrics: res.metrics, cases: res.cases });
@@ -415,6 +437,48 @@ export default function CommandCenter() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
+              onClick={handleExportCsv}
+              className="btn ghost sm"
+              title="Download today's bookings and enquiries as a spreadsheet"
+            >
+              <Download className="w-3.5 h-3.5" aria-hidden="true" />
+              Download Report
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowDemoTools((v) => !v)}
+              aria-expanded={showDemoTools}
+              className={`chip${showDemoTools ? ' on' : ''}`}
+              title="Open simulation & test buttons (Sample Day, Rain Alert, Reset Data)"
+            >
+              <Play className="w-3.5 h-3.5 text-[var(--sun)]" aria-hidden="true" />
+              {showDemoTools ? 'Hide Demo Tools' : 'Demo & Test Tools'}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                sessionStorage.removeItem('okghumo_owner_token');
+                setToken(null);
+              }}
+              className="btn ghost sm"
+            >
+              Sign Out
+            </button>
+          </div>
+        </div>
+        <p className="text-xs muted">
+          See everything happening today in one place. Pick a tab below to call guests back, manage seats, check people in, or handle cancelled trips.
+        </p>
+
+        {showDemoTools && (
+          <div className="pt-3 border-t border-[var(--line)] flex flex-wrap items-center gap-2" data-testid="demo-tools-bar">
+            <span className="text-xs font-semibold uppercase tracking-[0.08em] muted mr-1">
+              Simulation Controls:
+            </span>
+            <button
+              type="button"
               onClick={handlePlayDemoScenario}
               disabled={demoRunning}
               className="btn sm"
@@ -447,16 +511,6 @@ export default function CommandCenter() {
 
             <button
               type="button"
-              onClick={handleExportCsv}
-              className="btn ghost sm"
-              title="Download today's bookings and enquiries as a spreadsheet"
-            >
-              <Download className="w-3.5 h-3.5" aria-hidden="true" />
-              Download Report
-            </button>
-
-            <button
-              type="button"
               onClick={handleReset}
               className="btn ghost sm"
               title="Restore sample bookings and seats to starting state"
@@ -464,22 +518,8 @@ export default function CommandCenter() {
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               Reset Data
             </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                sessionStorage.removeItem('okghumo_owner_token');
-                setToken(null);
-              }}
-              className="btn ghost sm"
-            >
-              Sign Out
-            </button>
           </div>
-        </div>
-        <p className="text-xs muted">
-          See everything happening today in one place. Pick a tab below to call guests back, manage seats, check people in, or handle cancelled trips.
-        </p>
+        )}
       </div>
 
       {livePing && (
@@ -495,11 +535,27 @@ export default function CommandCenter() {
         </div>
       )}
 
-      {busyMsg && <div className="note font-medium">{busyMsg}</div>}
+      {busyMsg && (
+        <div className="note ok font-medium flex flex-wrap items-center justify-between gap-2">
+          <span>{busyMsg}</span>
+          <button type="button" onClick={() => setBusyMsg(null)} className="link-u text-xs font-semibold">
+            Dismiss
+          </button>
+        </div>
+      )}
 
       {errorMsg && (
-        <div className="note err font-medium" role="alert">
-          {errorMsg}
+        <div className="note err font-medium flex flex-wrap items-center justify-between gap-2" role="alert">
+          <span>{errorMsg}</span>
+          <button type="button" onClick={() => setErrorMsg(null)} className="link-u text-xs font-semibold">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {!state && (
+        <div className="panel text-sm muted">
+          Loading Saturday Command Center data…
         </div>
       )}
 
@@ -560,6 +616,13 @@ export default function CommandCenter() {
             {tab.label}
           </button>
         ))}
+      </div>
+
+      <div className="note text-sm flex flex-wrap items-center justify-between gap-2" data-testid="tab-helper-banner">
+        <div>
+          <strong>{TAB_HELP[activeTab].title}:</strong>{' '}
+          <span className="muted">{TAB_HELP[activeTab].whatItDoes}</span>
+        </div>
       </div>
 
       {activeTab === 'promises' && (
@@ -641,10 +704,14 @@ export default function CommandCenter() {
                           try {
                             if (cb.source === 'triage') {
                               await api.outboundOutcome(token, cb.id, 'REACHED', 'Operator initiated call from 8 PM Promise Board.');
-                              await fetchState();
+                              setBusyMsg(`Call logged for ${cb.customer_name} (${cb.phone}).`);
+                            } else {
+                              await api.completePromise(token, cb.id);
+                              setBusyMsg(`Marked callback for ${cb.customer_name} (${cb.phone}) completed.`);
                             }
-                            setBusyMsg(`Call logged for ${cb.customer_name} (${cb.phone}).`);
+                            await fetchState();
                           } catch (e) {
+                            setBusyMsg(null);
                             setErrorMsg(e instanceof Error ? e.message : 'Call action failed');
                           }
                         }}
@@ -713,7 +780,13 @@ export default function CommandCenter() {
                 promiseBoard.group_size_holds.map((h) => (
                   <div key={h.hold_id} className="card" style={{ padding: 14 }}>
                     <div className="flex items-center justify-between gap-2">
-                      <strong>{h.customer_name} ({h.current_group_size} → {h.requested_group_size} seats)</strong>
+                      <strong>
+                        {h.customer_name} (
+                        {h.current_group_size !== h.requested_group_size
+                          ? `${h.current_group_size} → ${h.requested_group_size} seats`
+                          : `${h.requested_group_size} seats`}
+                        )
+                      </strong>
                       <span className="pill low">HOLD · ₹{h.estimated_revenue_inr.toLocaleString('en-IN')}</span>
                     </div>
                     <div className="text-xs muted mt-1">
@@ -926,10 +999,22 @@ export default function CommandCenter() {
               </button>
               <button
                 type="button"
-                onClick={() => token && api.stopReschedule(token, previewJob.job_id)}
+                onClick={async () => {
+                  if (!token) return;
+                  setErrorMsg(null);
+                  try {
+                    await api.stopReschedule(token, previewJob.job_id);
+                    setPreviewJob(null);
+                    setConfirmInput('');
+                    setBusyMsg('Trip cancellation preview stopped. No guests were moved.');
+                    await fetchState();
+                  } catch (e) {
+                    setErrorMsg(e instanceof Error ? e.message : 'Unable to stop cancellation preview');
+                  }
+                }}
                 className="btn ghost sm"
               >
-                Stop
+                Stop &amp; Cancel Preview
               </button>
             </div>
           ) : (
@@ -959,11 +1044,11 @@ export default function CommandCenter() {
               <table className="dep">
                 <thead>
                   <tr>
-                    <th>Slot</th>
-                    <th>Cap</th>
-                    <th>Conf</th>
-                    <th>Held</th>
-                    <th>Avail</th>
+                    <th>Trip &amp; Time</th>
+                    <th>Total</th>
+                    <th>Confirmed</th>
+                    <th>Held (15m)</th>
+                    <th>Free Seats</th>
                     <th>Status</th>
                     <th style={{ textAlign: 'right' }}>Action</th>
                   </tr>
@@ -975,31 +1060,32 @@ export default function CommandCenter() {
                         ? Math.round(((s.capacity - s.available) / s.capacity) * 100)
                         : 0;
                     const isLow = s.available > 0 && s.available <= 3;
+                    const slotBadge = formatSlotStatus(s.status, s.available);
 
                     return (
                       <tr key={s.slot_id}>
-                        <td data-l="Slot">
+                        <td data-l="Trip & Time">
                           <div className="font-semibold">{s.label}</div>
                           <div className={`seatbar${isLow ? ' low' : ''}`} aria-hidden="true">
                             <i style={{ width: `${occupiedPct}%` }} />
                           </div>
                         </td>
-                        <td data-l="Cap" className="muted">{s.capacity}</td>
-                        <td data-l="Conf" className="muted">{s.confirmed_seats}</td>
-                        <td data-l="Held" className="font-semibold" style={{ color: 'var(--sun-ink)' }}>
+                        <td data-l="Total" className="muted">{s.capacity}</td>
+                        <td data-l="Confirmed" className="muted">{s.confirmed_seats}</td>
+                        <td data-l="Held (15m)" className="font-semibold" style={{ color: 'var(--sun-ink)' }}>
                           {s.held_seats}
                         </td>
-                        <td data-l="Avail" className="font-semibold">{s.available}</td>
+                        <td data-l="Free Seats" className="font-semibold">{s.available}</td>
                         <td data-l="Status">
                           <span
-                            className={s.status === 'OPEN' ? 'pill ok' : 'pill'}
+                            className={`pill ${slotBadge.pillClass}`}
                             style={
-                              s.status === 'OPEN'
-                                ? undefined
-                                : { background: '#f8dcd5', color: 'var(--bad)' }
+                              slotBadge.pillClass === 'full'
+                                ? { background: '#f8dcd5', color: 'var(--bad)' }
+                                : undefined
                             }
                           >
-                            {s.status}
+                            {slotBadge.label}
                           </span>
                         </td>
                         <td data-l="Action" className="act" style={{ textAlign: 'right' }}>
@@ -1362,12 +1448,14 @@ export default function CommandCenter() {
 
                 <form
                   className="pt-3 mt-3 border-t border-[var(--line)] flex gap-2"
-                  onSubmit={(e) => {
+                  onSubmit={async (e) => {
                     e.preventDefault();
                     if (!token || !adminReplyInput.trim()) return;
                     const text = adminReplyInput.trim();
-                    setAdminReplyInput('');
-                    api.adminReplyChat(token, activeSupportChat.id, text, true).then((res) => {
+                    setErrorMsg(null);
+                    try {
+                      const res = await api.adminReplyChat(token, activeSupportChat.id, text, true);
+                      setAdminReplyInput('');
                       setActiveSupportChat((prev) =>
                         prev
                           ? {
@@ -1377,8 +1465,10 @@ export default function CommandCenter() {
                             }
                           : prev
                       );
-                      fetchState();
-                    });
+                      await fetchState();
+                    } catch (err) {
+                      setErrorMsg(err instanceof Error ? err.message : 'Failed to send reply');
+                    }
                   }}
                 >
                   <label className="field flex-1">
@@ -1527,11 +1617,25 @@ export default function CommandCenter() {
                     </button>
                   </div>
                 </div>
+              ) : (g.status as string) === 'REJECTED' ? (
+                <div className="note err text-xs">Rejected — not saved as an AI rule.</div>
               ) : (
-                <div className="note text-xs">Approved Rule Answer: {g.draft_answer}</div>
+                <div className="note ok text-xs">Approved Rule Answer: {g.draft_answer}</div>
               )}
             </div>
           ))}
+
+          {state.approved_faqs.length > 0 && (
+            <div className="pt-4 border-t border-[var(--line)] space-y-2">
+              <h4 className="text-base font-semibold">Saved FAQ Answers ({state.approved_faqs.length})</h4>
+              {state.approved_faqs.map((faq) => (
+                <div key={faq.faq_id} className="card" style={{ padding: 12 }}>
+                  <strong>{faq.question}</strong>
+                  <p className="text-sm mt-1">{faq.answer}</p>
+                </div>
+              ))}
+            </div>
+          )}
 
           {promiseBoard && promiseBoard.verified_rules.length > 0 && (
             <div className="pt-4 border-t border-[var(--line)] space-y-2">
@@ -1659,31 +1763,42 @@ export default function CommandCenter() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rescueLedger.cases.map((c) => (
+                  {rescueLedger.cases.map((c) => {
+                    const rescueBadge = formatRescueStatus(c.status);
+                    const openSlots = (state?.slots || []).filter(
+                      (s) => s.status === 'OPEN' && s.slot_id !== c.source_slot_id
+                    );
+                    const defaultTarget =
+                      openSlots.find((s) => s.available >= c.seats)?.slot_id ||
+                      openSlots[0]?.slot_id ||
+                      'SLOT_RAFT_SUN_0900';
+                    const chosenTarget = rescueTargets[c.rescue_id] || defaultTarget;
+
+                    return (
                     <tr key={c.rescue_id}>
-                      <td>
+                      <td data-l="Guest">
                         <strong>{c.customer_name}</strong>
                         <div className="text-xs muted">{c.booking_id} · {c.masked_phone}</div>
                       </td>
-                      <td>
+                      <td data-l="Trip">
                         <div>{c.source_slot_label}</div>
                         <div className="text-xs muted">
                           {c.seats} seats · ₹{c.revenue_inr.toLocaleString('en-IN')}
                           {c.rebooked_slot_label ? ` → ${c.rebooked_slot_label}` : ''}
                         </div>
                       </td>
-                      <td>
-                        <span className={c.status === 'REBOOKED' || c.status === 'CALLBACK_COMPLETED' ? 'pill ok' : 'pill low'}>
-                          {c.status}
+                      <td data-l="Status">
+                        <span className={`pill ${rescueBadge.pillClass}`}>
+                          {rescueBadge.label}
                         </span>
                       </td>
-                      <td>
+                      <td data-l="WhatsApp">
                         <span className={c.whatsapp_status === 'DELIVERY_FAILED' ? 'pill' : 'pill ok'}>
-                          {c.whatsapp_status}
+                          {c.whatsapp_status === 'DELIVERY_FAILED' ? 'Failed' : c.whatsapp_status}
                         </span>
                       </td>
-                      <td style={{ textAlign: 'right' }}>
-                        <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      <td data-l="Actions" className="act" style={{ textAlign: 'right' }}>
+                        <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end', alignItems: 'center' }}>
                           <a
                             href={`?trip_pass=${encodeURIComponent(c.pass_token)}`}
                             className="btn ghost sm"
@@ -1696,11 +1811,17 @@ export default function CommandCenter() {
                               className="btn ghost sm"
                               onClick={async () => {
                                 if (!token) return;
-                                await api.callRescueCustomer(token, c.rescue_id).catch((e) => setErrorMsg(String(e)));
-                                setBusyMsg(`Call logged for ${c.customer_name} (${c.customer_phone}).`);
+                                setErrorMsg(null);
+                                try {
+                                  await api.callRescueCustomer(token, c.rescue_id);
+                                  setBusyMsg(`Call logged for ${c.customer_name} (${c.customer_phone}).`);
+                                  await fetchState();
+                                } catch (e) {
+                                  setErrorMsg(e instanceof Error ? e.message : 'Unable to log call');
+                                }
                               }}
                             >
-                              Call
+                              Log Call
                             </button>
                           )}
                           <button
@@ -1708,24 +1829,52 @@ export default function CommandCenter() {
                             className="btn ghost sm"
                             onClick={async () => {
                               if (!token) return;
-                              await api.resendRescueWhatsapp(token, c.rescue_id);
-                              await fetchState();
+                              setErrorMsg(null);
+                              try {
+                                await api.resendRescueWhatsapp(token, c.rescue_id);
+                                setBusyMsg(`WhatsApp update resent to ${c.customer_name}.`);
+                                await fetchState();
+                              } catch (e) {
+                                setErrorMsg(e instanceof Error ? e.message : 'Failed to resend WhatsApp');
+                              }
                             }}
                           >
-                            Resend WA
+                            Resend WhatsApp
                           </button>
-                          {c.status !== 'REBOOKED' && (
-                            <button
-                              type="button"
-                              className="btn sun sm"
-                              onClick={async () => {
-                                if (!token) return;
-                                await api.manualRebookRescue(token, c.rescue_id, 'SLOT_RAFT_SUN_0900').catch((e) => setErrorMsg(String(e)));
-                                await fetchState();
-                              }}
-                            >
-                              Move 9 AM
-                            </button>
+                          {c.status !== 'REBOOKED' && openSlots.length > 0 && (
+                            <>
+                              <select
+                                aria-label={`Choose new trip for ${c.customer_name}`}
+                                value={chosenTarget}
+                                onChange={(e) =>
+                                  setRescueTargets((prev) => ({ ...prev, [c.rescue_id]: e.target.value }))
+                                }
+                                className="chip text-xs"
+                              >
+                                {openSlots.map((s) => (
+                                  <option key={s.slot_id} value={s.slot_id} disabled={s.available < c.seats}>
+                                    {s.label} ({s.available} free){s.available < c.seats ? ' — too small' : ''}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                className="btn sun sm"
+                                onClick={async () => {
+                                  if (!token) return;
+                                  setErrorMsg(null);
+                                  try {
+                                    await api.manualRebookRescue(token, c.rescue_id, chosenTarget);
+                                    setBusyMsg(`Moved ${c.customer_name} (${c.seats} seats) to new trip.`);
+                                    await fetchState();
+                                  } catch (e) {
+                                    setErrorMsg(e instanceof Error ? e.message : 'Move failed');
+                                  }
+                                }}
+                              >
+                                Move Guest
+                              </button>
+                            </>
                           )}
                           {c.status === 'CALLBACK_REQUESTED' && (
                             <button
@@ -1733,17 +1882,24 @@ export default function CommandCenter() {
                               className="btn ink sm"
                               onClick={async () => {
                                 if (!token) return;
-                                await api.completeRescueCallback(token, c.rescue_id);
-                                await fetchState();
+                                setErrorMsg(null);
+                                try {
+                                  await api.completeRescueCallback(token, c.rescue_id);
+                                  setBusyMsg(`Callback completed for ${c.customer_name}.`);
+                                  await fetchState();
+                                } catch (e) {
+                                  setErrorMsg(e instanceof Error ? e.message : 'Failed to complete callback');
+                                }
                               }}
                             >
-                              Complete CB
+                              Mark Done
                             </button>
                           )}
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -1788,13 +1944,15 @@ export default function CommandCenter() {
                   </tr>
                 </thead>
                 <tbody>
-                  {rosterItems.map((p) => (
+                  {rosterItems.map((p) => {
+                    const safetyBadge = formatSafetyClearance(p.eligibility_status);
+                    return (
                     <tr key={p.participant_id}>
-                      <td>
+                      <td data-l="Guest">
                         <strong>#{p.slot_index} {p.name}</strong>
                         <div className="text-xs muted">{p.booking_id} · Owner: {p.booking_owner_name}</div>
                       </td>
-                      <td>
+                      <td data-l="Trip & Details">
                         <div>{p.batch_label}</div>
                         <div className="text-xs muted">
                           {p.age ? `${p.age} yrs` : 'Age —'} · {p.weight_kg ? `${p.weight_kg} kg` : 'Weight —'} · Consent: {p.consent_given ? 'Yes' : 'No'}
@@ -1803,22 +1961,26 @@ export default function CommandCenter() {
                           <div className="text-xs" style={{ color: 'var(--bad)' }}>Flags: {p.medical_flags.join(', ')}</div>
                         )}
                       </td>
-                      <td>
-                        <span className={p.eligibility_status === 'CLEARED' ? 'pill ok' : p.eligibility_status === 'RESTRICTED' ? 'pill' : 'pill low'}>
-                          {p.eligibility_status}
+                      <td data-l="Safety Status">
+                        <span
+                          className={`pill ${safetyBadge.pillClass}`}
+                          style={safetyBadge.isBad ? { background: '#f8dcd5', color: 'var(--bad)' } : undefined}
+                        >
+                          {safetyBadge.label}
                         </span>
                         <div className="text-xs muted mt-0.5">{p.passport_status}</div>
                       </td>
-                      <td>
+                      <td data-l="Check-In">
                         <span className={p.check_in_status === 'CHECKED_IN' ? 'pill ok' : 'pill low'}>
-                          {p.check_in_status}
+                          {formatCheckInStatus(p.check_in_status)}
                         </span>
                       </td>
-                      <td style={{ textAlign: 'right' }}>
+                      <td data-l="Actions" className="act" style={{ textAlign: 'right' }}>
                         <div style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                           <button
                             type="button"
                             className="btn sun sm"
+                            title={p.eligibility_status !== 'CLEARED' ? 'Guest must be Cleared to Go before check-in' : 'Check this guest in'}
                             disabled={p.eligibility_status !== 'CLEARED' || p.check_in_status === 'CHECKED_IN'}
                             onClick={() =>
                               token &&
@@ -1842,7 +2004,7 @@ export default function CommandCenter() {
                                   .catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Clear failed'))
                               }
                             >
-                              Clear Review
+                              Approve After Check
                             </button>
                           )}
                           <a
@@ -1856,7 +2018,8 @@ export default function CommandCenter() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

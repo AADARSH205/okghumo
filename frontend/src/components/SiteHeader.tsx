@@ -581,6 +581,28 @@ export default function SiteHeader({
           >
             Owner Console <small>Protected</small>
           </button>
+          <button
+            type="button"
+            data-testid="m-nav-trip-pass"
+            tabIndex={mobileOpen ? 0 : -1}
+            onClick={() => {
+              setMobileOpen(false);
+              onSwitchView('trip-pass');
+            }}
+          >
+            Trip Pass <small>Rebook</small>
+          </button>
+          <button
+            type="button"
+            data-testid="m-nav-group-passport"
+            tabIndex={mobileOpen ? 0 : -1}
+            onClick={() => {
+              setMobileOpen(false);
+              onSwitchView('group-passport');
+            }}
+          >
+            Group Passport <small>Safety Form</small>
+          </button>
         </nav>
 
         <div className="mnav-dests">

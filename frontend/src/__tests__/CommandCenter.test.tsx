@@ -1,0 +1,174 @@
+import '@testing-library/jest-dom/vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import CommandCenter from '../components/CommandCenter';
+import { api, ApiError } from '../api';
+
+const mockDashboardState = {
+  operator: {
+    operator_id: 'OP_GANGA_RAPIDS',
+    name: 'Ganga Rapids Adventure Co.',
+    hub_city: 'Rishikesh',
+    river_status: 'OPEN',
+  },
+  metrics: {
+    total_enquiries: 20,
+    needs_owner_call: 2,
+    auto_handled: 5,
+    safety_blocked: 1,
+    active_holds: 1,
+    confirmed_bookings: 9,
+    seats_filled_pct: 57.3,
+  },
+  slots: [
+    {
+      slot_id: 'SLOT_RAFT_1500',
+      activity_id: 'ACT_RAFTING_16KM',
+      label: 'Sat 03:00 PM — 16km Rafting',
+      day_label: 'Saturday',
+      capacity: 12,
+      confirmed_seats: 5,
+      held_seats: 0,
+      available: 0,
+      price_per_person: 1000,
+      status: 'CANCELLED_WEATHER',
+    },
+    {
+      slot_id: 'SLOT_RAFT_1630',
+      activity_id: 'ACT_RAFTING_16KM',
+      label: 'Sat 04:30 PM — 16km Rafting',
+      day_label: 'Saturday',
+      capacity: 12,
+      confirmed_seats: 6,
+      held_seats: 0,
+      available: 6,
+      price_per_person: 1000,
+      status: 'OPEN',
+    },
+    {
+      slot_id: 'SLOT_RAFT_SUN_0900',
+      activity_id: 'ACT_RAFTING_16KM',
+      label: 'Sun 09:00 AM — 16km Rafting',
+      day_label: 'Sunday',
+      capacity: 12,
+      confirmed_seats: 8,
+      held_seats: 0,
+      available: 4,
+      price_per_person: 1000,
+      status: 'OPEN',
+    },
+  ],
+  triage_items: [],
+  knowledge_gaps: [
+    {
+      gap_id: 'GAP_REJ_1',
+      question: 'Do you allow drones?',
+      status: 'REJECTED',
+      draft_answer: 'Should not show as approved',
+      created_at: new Date().toISOString(),
+    },
+  ],
+  approved_faqs: [
+    {
+      faq_id: 'FAQ_1',
+      question: 'Is swimming required?',
+      answer: 'No, life jackets and guides are included.',
+    },
+  ],
+  claim_evidence: [],
+};
+
+describe('Saturday Command Center', () => {
+  beforeEach(() => {
+    sessionStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('shows collapsible demo tools, plain-English tab helpers, dynamic rescue slot selector, and accurate rejected gap state', async () => {
+    sessionStorage.setItem('okghumo_owner_token', 'test-jwt-token');
+    vi.spyOn(api, 'dashboardState').mockResolvedValue(mockDashboardState as never);
+    vi.spyOn(api, 'adminListChats').mockResolvedValue({ chats: [] } as never);
+    vi.spyOn(api, 'getPromiseBoard').mockResolvedValue({
+      summary: {
+        promises_created: 1,
+        pending_callbacks: 0,
+        active_group_size_holds: 0,
+        unresolved_safety_questions: 0,
+        safety_alarms_count: 0,
+        estimated_revenue_at_risk_inr: 0,
+      },
+      pending_callbacks: [],
+      group_size_holds: [],
+      safety_alarms: [],
+      promises: [],
+      verified_rules: [],
+      revenue: {
+        pending_deposits_inr: 0,
+        cancelled_revenue_at_risk_inr: 0,
+        active_hold_revenue_inr: 0,
+        recovered_revenue_inr: 0,
+        confirmed_collected_inr: 0,
+        estimated_revenue_at_risk_inr: 0,
+      },
+    } as never);
+    vi.spyOn(api, 'getRescueLedger').mockResolvedValue({
+      metrics: {
+        cancelled_slot_id: 'SLOT_RAFT_1500',
+        total_affected_bookings: 1,
+        total_affected_guests: 5,
+        whatsapp_sent_count: 1,
+        rebooked_count: 0,
+        callback_requested_count: 1,
+        pending_cases_count: 1,
+        recovered_revenue_inr: 0,
+        remaining_revenue_at_risk_inr: 5000,
+      },
+      cases: [
+        {
+          rescue_id: 'RES_1',
+          booking_id: 'BK_1500_ANANYA',
+          customer_name: 'Ananya Roy',
+          customer_phone: '+919800000101',
+          masked_phone: '+91••••0101',
+          seats: 5,
+          revenue_inr: 5000,
+          source_slot_id: 'SLOT_RAFT_1500',
+          source_slot_label: 'Sat 03:00 PM',
+          status: 'CALLBACK_REQUESTED',
+          whatsapp_status: 'SENT',
+          pass_token: 'tok_ananya',
+          do_not_call: false,
+        },
+      ],
+    } as never);
+    vi.spyOn(api, 'getRiverRoster').mockResolvedValue({ participants: [] } as never);
+
+    render(<CommandCenter />);
+
+    expect(await screen.findByTestId('tab-helper-banner')).toHaveTextContent("Today's To-Do & Promises");
+    expect(screen.queryByTestId('demo-tools-bar')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Demo & Test Tools/i }));
+    expect(screen.getByTestId('demo-tools-bar')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Cancelled Trips/i }));
+    const select = await screen.findByLabelText(/Choose new trip for Ananya Roy/i);
+    expect((select as HTMLSelectElement).value).toBe('SLOT_RAFT_1630');
+
+    fireEvent.click(screen.getByRole('tab', { name: /Teach AI Answers/i }));
+    expect(await screen.findByText(/Rejected — not saved as an AI rule\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Saved FAQ Answers \(1\)/i)).toBeInTheDocument();
+  });
+
+  it('logs out automatically when ApiError status is 401', async () => {
+    sessionStorage.setItem('okghumo_owner_token', 'expired-jwt');
+    vi.spyOn(api, 'dashboardState').mockRejectedValue(new ApiError('Invalid or expired owner token.', 401));
+
+    render(<CommandCenter />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Owner Command Center Login/i)).toBeInTheDocument();
+    });
+    expect(sessionStorage.getItem('okghumo_owner_token')).toBeNull();
+  });
+});
