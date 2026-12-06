@@ -67,6 +67,28 @@ def _is_out_of_domain_transport(text: str) -> bool:
     return has_transport and not has_adventure
 
 
+def _social_banter_reply(text: str, lang: str) -> Optional[str]:
+    """Read the room for roasts, jokes, emotional support, or bug feedback without breaking adventure workflows."""
+    low = (text or "").lower().strip()
+    if any(term in low for term in ("sad", "depressed", "stressed", "anxious", "upset", "crying", "dukhi", "udaas", "tension")):
+        if lang == "hinglish":
+            return "Hey, sun ke bura laga. Agar baat karni ho ya bas thoda mind fresh karne ke liye Rishikesh/mountains ka plan banana ho, main yahan hoon—no jokes right now, just here to help."
+        return "Hey, I'm sorry you're feeling that way. Want to talk about what's going on? I'm here to listen—no jokes today."
+    if any(term in low for term in ("bug", "broken", "glitch", "error", "not working", "crash", "feedback", "complaint")):
+        if lang == "hinglish":
+            return "Thanks batane ke liye! Batao kya issue aaya, main abhi check karne mein help karta hoon—aaj bug reporter ko roast nahi karunga."
+        return "Thanks for flagging that! Tell me what happened and I'll help you figure it out. No roasting the bug reporter today."
+    if any(term in low for term in ("roast me", "roast karo", "mujhe roast")):
+        if lang == "hinglish":
+            return "Bro, tera weekend plan dekh ke Google Maps ne bhi 'good luck' bol diya. 💀 Chal ab bata, rafting book karein ya sirf overthinking?"
+        return "Bro, your Wi-Fi has more connection stability than your weekend plans. 💀 Now tell me—are we booking rafting or just overthinking?"
+    if any(term in low for term in ("you are stupid", "you're stupid", "you are dumb", "you're dumb", "idiot", "bakwas", "pagal")):
+        return "Bold words from someone who voluntarily started a conversation with an AI at this hour. 😭 Anyway, what adventure are we planning?"
+    if any(term in low for term in ("tell me a joke", "joke sunao", "ek joke")):
+        return "Why did the programmer quit his job? Because he didn't get arrays. 💀 Now let's get you some rapids instead."
+    return None
+
+
 class ConversationOrchestrator:
     async def _deterministic_fallback(
         self,
@@ -118,6 +140,10 @@ class ConversationOrchestrator:
                 "I can help you explore 252+ verified adventures across 9 Indian destinations, check live slots and safety rules, "
                 "or lock a 15-minute seat hold. Where would you like to go?"
             )
+
+        if (banter := _social_banter_reply(text, lang)) is not None:
+            executor._add_tool("banter")
+            return banter
 
         if explicit_dest == "Bir Billing":
             await executor.execute("search_catalog_experiences", {"destination": "Bir Billing", "query": text})
@@ -702,6 +728,9 @@ class ConversationOrchestrator:
                     "Sure! I have escalated your request to our human adventure team (+91 85118 38237) for personal assistance. "
                     "Our staff will follow up shortly—you can also message us directly on WhatsApp anytime."
                 )
+        elif (banter := _social_banter_reply(text, detected_lang)) is not None:
+            executor._add_tool("banter")
+            reply_text = banter
         elif is_off_topic(text):
             executor._add_tool("concierge_redirect")
             if detected_lang == "hinglish":

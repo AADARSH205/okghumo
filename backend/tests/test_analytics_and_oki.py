@@ -163,5 +163,22 @@ async def test_oki_ai_branding_in_chat_and_support():
             )
             assert hi_resp.status_code == 200
             assert "Oki" in hi_resp.json()["reply"]
+
+            roast_resp = await client.post(
+                f"/api/conversations/{sid}/messages",
+                headers={"X-Session-Token": tok},
+                json={"text": "Roast me", "channel": "web"},
+            )
+            assert roast_resp.status_code == 200
+            assert "💀" in roast_resp.json()["reply"]
+
+            sad_resp = await client.post(
+                f"/api/conversations/{sid}/messages",
+                headers={"X-Session-Token": tok},
+                json={"text": "I am feeling sad today", "channel": "web"},
+            )
+            assert sad_resp.status_code == 200
+            assert "sorry" in sad_resp.json()["reply"].lower()
+            assert "💀" not in sad_resp.json()["reply"]
     finally:
         await mongo.close()
