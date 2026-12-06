@@ -90,6 +90,8 @@ export default function CommandCenter() {
   const [showDemoTools, setShowDemoTools] = useState(false);
   const activeSupportChatIdRef = useRef<string | null>(null);
   const fetchInFlightRef = useRef(false);
+  const [wsConnected, setWsConnected] = useState(false);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
   useEffect(() => {
     activeSupportChatIdRef.current = activeSupportChat?.id ?? null;
@@ -111,6 +113,15 @@ export default function CommandCenter() {
       if (ledgerRes) setRescueLedger(ledgerRes);
       if (boardRes) setPromiseBoard(boardRes);
       if (rosterRes) setRosterItems(rosterRes.participants || []);
+      setLastSyncedAt(
+        new Intl.DateTimeFormat('en-IN', {
+          timeZone: 'Asia/Kolkata',
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true,
+        }).format(new Date())
+      );
     } catch (e) {
       if (e instanceof ApiError && e.status === 401) {
         sessionStorage.removeItem('okghumo_owner_token');
@@ -124,7 +135,20 @@ export default function CommandCenter() {
   useEffect(() => {
     fetchState();
     if (!token) return;
-    const id = setInterval(fetchState, 2000);
+
+    const pollIfVisible = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void fetchState();
+    };
+    const id = setInterval(pollIfVisible, wsConnected ? 30000 : 8000);
+    const onVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        void fetchState();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
 
     const wsBase = API_BASE
       ? API_BASE.replace(/^http/, 'ws')
@@ -132,6 +156,9 @@ export default function CommandCenter() {
     let ws: WebSocket | null = null;
     try {
       ws = new WebSocket(`${wsBase}/api/ws/dashboard`, ['okghumo-owner', token]);
+      ws.onopen = () => setWsConnected(true);
+      ws.onclose = () => setWsConnected(false);
+      ws.onerror = () => setWsConnected(false);
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);
@@ -162,9 +189,13 @@ export default function CommandCenter() {
 
     return () => {
       clearInterval(id);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
       if (ws) ws.close();
+      setWsConnected(false);
     };
-  }, [token, fetchState]);
+  }, [token, fetchState, wsConnected]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -444,6 +475,10 @@ export default function CommandCenter() {
             <span className={riverPill.className} style={riverPill.style}>
               <span className="dot pulse" aria-hidden="true" />
               {riverStatus === 'OPEN' ? 'River Open · Safe to Launch' : riverStatus === 'WARNING_HOLD' ? 'Weather Hold' : 'Monsoon Closed'}
+            </span>
+            <span className="text-[11px] muted" data-testid="live-sync-status">
+              {wsConnected ? 'Live sync connected' : 'Auto-refresh active'}
+              {lastSyncedAt ? ` · Updated ${lastSyncedAt} IST` : ''}
             </span>
           </div>
 

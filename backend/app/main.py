@@ -56,7 +56,7 @@ async def lifespan(app: FastAPI):
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
-        title="OkGhumo AI Receptionist & Saturday Command Center",
+        title="OkGhumo AI Receptionist & Owner Console",
         version="1.0.0",
         lifespan=lifespan,
     )

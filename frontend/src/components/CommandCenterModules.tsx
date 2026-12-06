@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -1150,6 +1150,15 @@ export function UniversalSlideOverDrawer({
   onOpenRosterForSlot: (slotId: string) => void;
   onInspectCustomer: (leadId: string) => void;
 }) {
+  useEffect(() => {
+    if (!selectedLead && !selectedTrip) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedLead, selectedTrip, onClose]);
+
   if (!selectedLead && !selectedTrip) return null;
 
   const tripBookings = selectedTrip

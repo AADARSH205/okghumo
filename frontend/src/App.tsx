@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { Component, type ErrorInfo, lazy, type ReactNode, Suspense, useEffect, useMemo, useState } from 'react';
 import { api, HealthReady } from './api';
 import CustomerReceptionist, { type HoldUpdatePayload } from './components/CustomerReceptionist';
 import {
@@ -16,6 +16,45 @@ import { BASE_SLOTS } from './data/okghumoEditorial';
 import { useRevealObserver } from './hooks/useMotionPrimitives';
 
 const CommandCenter = lazy(() => import('./components/CommandCenter'));
+
+class ConsoleErrorBoundary extends Component<
+  { children: ReactNode; onReset?: () => void },
+  { hasError: boolean; message: string }
+> {
+  state = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error.message || 'Unexpected view error.' };
+  }
+
+  componentDidCatch(_error: Error, _info: ErrorInfo) {
+    // Error captured for user-friendly recovery UI
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="wrap cmd-shell">
+          <div className="panel space-y-3" role="alert">
+            <h2 className="text-lg font-semibold">Something went wrong loading this view</h2>
+            <p className="text-sm muted">{this.state.message}</p>
+            <button
+              type="button"
+              className="btn sun sm"
+              onClick={() => {
+                this.setState({ hasError: false, message: '' });
+                this.props.onReset?.();
+              }}
+            >
+              Retry View
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 export default function App() {
   const [tripPassToken, setTripPassToken] = useState<string | null>(() => {
@@ -181,17 +220,19 @@ export default function App() {
             }}
           />
         ) : (
-          <Suspense
-            fallback={
-              <div className="wrap cmd-shell">
-                <div className="panel" role="status" aria-live="polite">
-                  Loading Owner Console…
+          <ConsoleErrorBoundary onReset={() => setView('owner')}>
+            <Suspense
+              fallback={
+                <div className="wrap cmd-shell">
+                  <div className="panel" role="status" aria-live="polite">
+                    Loading Owner Console…
+                  </div>
                 </div>
-              </div>
-            }
-          >
-            <CommandCenter />
-          </Suspense>
+              }
+            >
+              <CommandCenter />
+            </Suspense>
+          </ConsoleErrorBoundary>
         )}
       </main>
 

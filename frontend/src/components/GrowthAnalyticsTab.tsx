@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BarChart3, Download, Plus, Trash2, TrendingUp } from 'lucide-react';
 import {
   api,
@@ -57,15 +57,19 @@ export default function GrowthAnalyticsTab({
   const [expCategory, setExpCategory] = useState('guide_instructor');
   const [expAmount, setExpAmount] = useState('');
   const [expActivity, setExpActivity] = useState('ACT_RAFTING_16KM');
-  const [expDate, setExpDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [expDate, setExpDate] = useState(() =>
+    new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())
+  );
   const [expDesc, setExpDesc] = useState('');
   const [expType, setExpType] = useState<'fixed' | 'variable'>('fixed');
   const [expPerPax, setExpPerPax] = useState(false);
   const [savingExp, setSavingExp] = useState(false);
+  const requestIdRef = useRef(0);
 
   const loadAnalytics = useCallback(async () => {
     if (!token) return;
     if (preset === 'custom' && (!customStart || !customEnd)) return;
+    const reqId = ++requestIdRef.current;
     setLoading(true);
     try {
       const [sumRes, expRes] = await Promise.all([
@@ -79,12 +83,16 @@ export default function GrowthAnalyticsTab({
         }),
         api.listExpenses(token),
       ]);
+      if (reqId !== requestIdRef.current) return;
       setAnalytics(sumRes);
       setExpenses(expRes.expenses || []);
     } catch (err) {
+      if (reqId !== requestIdRef.current) return;
       onError(err instanceof Error ? err.message : 'Unable to load analytics.');
     } finally {
-      setLoading(false);
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [token, preset, customStart, customEnd, granularity, activityFilter, channelFilter, onError]);
 
