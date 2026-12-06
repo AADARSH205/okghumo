@@ -18,12 +18,19 @@ class MongoManager:
     async def connect(self) -> AsyncIOMotorDatabase:
         settings = get_settings()
         if self.client is None:
-            client = AsyncIOMotorClient(
-                settings.mongo_uri,
-                serverSelectionTimeoutMS=4000,
-                connectTimeoutMS=4000,
-                uuidRepresentation="standard",
-            )
+            client_kwargs: dict = {
+                "serverSelectionTimeoutMS": 10000,
+                "connectTimeoutMS": 10000,
+                "uuidRepresentation": "standard",
+            }
+            if settings.mongo_uri.startswith("mongodb+srv://") or "tls=true" in settings.mongo_uri.lower():
+                try:
+                    import certifi
+
+                    client_kwargs["tlsCAFile"] = certifi.where()
+                except Exception:
+                    pass
+            client = AsyncIOMotorClient(settings.mongo_uri, **client_kwargs)
             try:
                 await client.admin.command("ping")
                 self.client = client
@@ -47,11 +54,19 @@ class MongoManager:
 
     async def ping(self) -> bool:
         if self.client is None:
-            return False
+            try:
+                db = await self.connect()
+                if await db.operators.count_documents({}) == 0:
+                    from app.services.seed_service import reset_and_seed_demo_data
+
+                    await reset_and_seed_demo_data()
+            except Exception:
+                return False
         try:
             await self.client.admin.command("ping")
             return True
-        except Exception:
+        except Exception as exc:
+            self.last_error = type(exc).__name__ + ": " + str(exc).split("@")[-1][:180]
             return False
 
     async def ensure_indexes(self) -> None:

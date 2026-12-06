@@ -88,13 +88,24 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(request: Request, exc: Exception):
+        import re
+
         logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+        headers = {}
+        origin = request.headers.get("origin", "")
+        if origin and (
+            origin in settings.cors_origin_list
+            or re.fullmatch(r"https://.*\.vercel\.app", origin)
+        ):
+            headers["Access-Control-Allow-Origin"] = origin
+            headers["Access-Control-Allow-Credentials"] = "true"
         return JSONResponse(
             status_code=500,
             content={
                 "error": "internal_server_error",
                 "message": "Unable to process request right now. Please try again or contact the operator.",
             },
+            headers=headers,
         )
 
     app.include_router(health_router)
