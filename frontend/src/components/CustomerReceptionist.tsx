@@ -588,22 +588,6 @@ export default function CustomerReceptionist({
             >
               Start Web Chat
             </button>
-            <button
-              type="button"
-              onClick={() => startSession(selectedCallerIdx, 'whatsapp')}
-              disabled={loading}
-              className="btn wa sm flex-1 min-w-[148px] whitespace-nowrap"
-              data-testid="start-whatsapp-session"
-            >
-              <WhatsAppIcon className="w-4 h-4 shrink-0" />
-              <span>WhatsApp Bot</span>
-            </button>
-          </div>
-          <div className="flex items-center justify-between gap-2 pt-1 text-xs">
-            <span className="muted flex items-center gap-1.5">
-              <WhatsAppIcon className="w-3.5 h-3.5 text-[#1f7a4c]" />
-              WhatsApp ({waMode})
-            </span>
             <a
               href={buildWhatsAppUrl(
                 input.trim() || getActiveCaller().prompt || 'Hi OkGhumo! Please help me check live adventure slots.',
@@ -611,11 +595,12 @@ export default function CustomerReceptionist({
               )}
               target="_blank"
               rel="noopener noreferrer"
-              className="link-u font-semibold inline-flex items-center gap-1"
+              className="btn wa sm flex-1 min-w-[148px] whitespace-nowrap"
               data-testid="receptionist-open-whatsapp"
             >
-              Continue in WhatsApp App
-              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
+              <WhatsAppIcon className="w-4 h-4 shrink-0" />
+              <span>WhatsApp App</span>
+              <ArrowUpRight className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             </a>
           </div>
         </div>
