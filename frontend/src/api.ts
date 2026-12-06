@@ -385,7 +385,11 @@ export class ApiError extends Error {
   }
 }
 
-export const API_BASE = (import.meta.env.VITE_API_URL || '').replace(/\/$/, '');
+const rawApiBase = (import.meta.env.VITE_API_URL || '').trim().replace(/\/$/, '');
+export const API_BASE =
+  rawApiBase && !/^https?:\/\//i.test(rawApiBase) && !rawApiBase.startsWith('/')
+    ? `https://${rawApiBase}`
+    : rawApiBase;
 
 async function req<T>(url: string, options: RequestInit = {}): Promise<T> {
   const res = await fetch(`${API_BASE}${url}`, {
