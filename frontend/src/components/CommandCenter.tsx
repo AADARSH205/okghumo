@@ -36,6 +36,7 @@ import {
   CommandCentreOverviewTab,
   type ExtendedCommandTab,
   GlobalCommandSearch,
+  OkiPerformanceOverview,
   UniversalSlideOverDrawer,
   VoiceAndWhatsAppTab,
 } from './CommandCenterModules';
@@ -365,12 +366,12 @@ export default function CommandCenter() {
       <>
         <section className="phero">
           <div className="wrap">
-            <span className="eyebrow">Operator Desk · Protected</span>
+            <span className="eyebrow">OWNER CONSOLE · PROTECTED</span>
             <h1>
-              Saturday <em>Command</em> Center
+              OkGhumo <em>Owner</em> Console
             </h1>
             <p className="lead">
-              Protected operational dashboard for Ganga Rapids Adventure Co.
+              Your business, bookings, customers, trips, and performance — all managed from one place.
             </p>
           </div>
         </section>
@@ -379,7 +380,7 @@ export default function CommandCenter() {
           <div className="panel" style={{ maxWidth: 480, margin: '0 auto 64px' }}>
             <h2 className="flex items-center gap-2.5">
               <Lock className="w-5 h-5 text-[var(--sun)]" aria-hidden="true" />
-              Owner Command Center Login
+              Owner Console Login
             </h2>
             <p className="text-sm muted mb-5">
               Sign in with base camp operator credentials to access live seat inventory, triage, and batch recovery.
@@ -431,13 +432,14 @@ export default function CommandCenter() {
 
   return (
     <div className="cmd-shell wrap space-y-6">
-      {/* Saturday Operations Bar */}
+      {/* Owner Console Header Bar */}
       <div className="panel space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="eyebrow">Saturday Operations</span>
+            <span className="eyebrow">OWNER CONSOLE</span>
+            <h2 className="!text-xl !mb-0 font-bold tracking-tight">Owner Console</h2>
             <span className="text-sm font-medium muted">
-              {state?.operator?.name || 'Ganga Rapids'}
+              · {state?.operator?.name || 'Ganga Rapids'}
             </span>
             <span className={riverPill.className} style={riverPill.style}>
               <span className="dot pulse" aria-hidden="true" />
@@ -480,7 +482,7 @@ export default function CommandCenter() {
           </div>
         </div>
         <p className="text-xs muted">
-          Control your entire business from one place: search bookings or guests below, review smart alerts, or click any metric card to jump straight in.
+          Your business, bookings, customers, trips, and performance — all managed from one place.
         </p>
 
         <GlobalCommandSearch
@@ -580,7 +582,7 @@ export default function CommandCenter() {
 
       {!state && (
         <div className="panel text-sm muted">
-          Loading Saturday Command Center data…
+          Loading Owner Console data…
         </div>
       )}
 
@@ -591,49 +593,49 @@ export default function CommandCenter() {
             {
               label: 'Confirmed Bookings',
               val: state.metrics.confirmed_bookings,
-              sub: `₹${(state.customers_summary?.total_confirmed_revenue_inr ?? 0).toLocaleString('en-IN')}`,
+              sub: `₹${(state.customers_summary?.total_confirmed_revenue_inr ?? 0).toLocaleString('en-IN')} booking value →`,
               color: 'var(--ok)',
               tab: 'bookings' as CommandTab,
             },
             {
               label: 'Calls Needed',
               val: state.metrics.needs_owner_call,
-              sub: 'Open callback queue →',
+              sub: 'Guests awaiting callback →',
               color: 'var(--bad)',
               tab: 'promises' as CommandTab,
             },
             {
-              label: 'Seats Booked',
+              label: 'Seat Occupancy',
               val: `${state.metrics.seats_filled_pct}%`,
               sub: `${state.slots.reduce((a, s) => a + (s.status === 'OPEN' ? s.available : 0), 0)} seats free →`,
               color: 'var(--ink)',
               tab: 'operations' as CommandTab,
             },
             {
-              label: 'Seats Held (15m)',
+              label: 'Temporary Holds',
               val: state.metrics.active_holds,
-              sub: 'Unconfirmed holds →',
+              sub: 'Active 15m holds →',
               color: 'var(--sun-ink)',
               tab: 'promises' as CommandTab,
             },
             {
               label: 'Customer Enquiries',
               val: state.metrics.total_enquiries,
-              sub: `${state.conversion_funnel?.conversion_rate_pct ?? 0}% conv. →`,
+              sub: `${state.conversion_funnel?.conversion_rate_pct ?? 0}% conv. rate →`,
               color: 'var(--ink)',
-              tab: 'overview' as CommandTab,
+              tab: 'analytics' as CommandTab,
             },
             {
-              label: 'Handled by AI',
+              label: 'Handled by Oki',
               val: state.metrics.auto_handled,
-              sub: 'Voice & WhatsApp →',
+              sub: 'AI-handled interactions →',
               color: 'var(--ok)',
               tab: 'channels' as CommandTab,
             },
             {
-              label: 'Safety Stops',
+              label: 'Safety Reviews',
               val: state.metrics.safety_blocked,
-              sub: 'Safety audit →',
+              sub: 'Needs human review →',
               color: 'var(--sun-ink)',
               tab: 'roster' as CommandTab,
             },
@@ -663,35 +665,114 @@ export default function CommandCenter() {
         </div>
       )}
 
-      {/* Sub-navigation Tabs */}
-      <div className="tabs" role="tablist" aria-label="Command Center sections">
-        {(
-          [
-            { id: 'overview', label: 'Overview' },
-            { id: 'analytics', label: 'Growth & Profit' },
-            { id: 'bookings', label: `Bookings (${(state?.all_bookings || state?.bookings || []).length})` },
-            { id: 'promises', label: `To-Do & Promises (${promiseBoard?.summary.pending_callbacks ?? 0})` },
-            { id: 'operations', label: 'Trips & Live Seats' },
-            { id: 'rescue', label: `Cancelled Trips (${rescueLedger?.metrics.pending_cases_count ?? 0})` },
-            { id: 'roster', label: `Guest Check-In (${rosterItems.length})` },
-            { id: 'channels', label: 'Voice & WhatsApp' },
-            { id: 'live_chat', label: `Support Messages (${unreadChatsCount > 0 ? `${unreadChatsCount} new` : supportChats.length})` },
-            { id: 'gaps', label: `Teach AI Answers (${pendingGapsCount})` },
-            { id: 'claims', label: 'AI Fact Check' },
-            { id: 'calculator', label: 'Savings Calculator' },
-          ] as const
-        ).map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            onClick={() => setActiveTab(tab.id)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      {/* Grouped Primary Navigation (7 sections) + Contextual Secondary Sub-tabs */}
+      {(() => {
+        const opsBadge = (promiseBoard?.summary.pending_callbacks ?? 0) + (rescueLedger?.metrics.pending_cases_count ?? 0);
+        const commBadge = unreadChatsCount;
+        const aiBadge = pendingGapsCount;
+        const primaryGroup =
+          activeTab === 'overview'
+            ? 'overview'
+            : activeTab === 'analytics'
+              ? 'analytics'
+              : activeTab === 'bookings'
+                ? 'bookings'
+                : activeTab === 'operations' || activeTab === 'promises' || activeTab === 'rescue'
+                  ? 'operations_group'
+                  : activeTab === 'roster'
+                    ? 'customers_group'
+                    : activeTab === 'channels' || activeTab === 'live_chat'
+                      ? 'comm_group'
+                      : 'ai_group';
+
+        return (
+          <div className="space-y-2">
+            <div className="tabs" role="tablist" aria-label="Owner Console sections">
+              {[
+                { id: 'overview', label: 'Overview', target: 'overview' as CommandTab },
+                { id: 'analytics', label: 'Growth & Profit', target: 'analytics' as CommandTab },
+                { id: 'bookings', label: `Bookings (${(state?.all_bookings || state?.bookings || []).length})`, target: 'bookings' as CommandTab },
+                { id: 'operations_group', label: `Operations${opsBadge > 0 ? ` (${opsBadge})` : ''}`, target: (activeTab === 'promises' || activeTab === 'rescue' ? activeTab : 'operations') as CommandTab },
+                { id: 'customers_group', label: `Customers (${rosterItems.length})`, target: 'roster' as CommandTab },
+                { id: 'comm_group', label: `Communication${commBadge > 0 ? ` (${commBadge} new)` : ''}`, target: (activeTab === 'live_chat' ? 'live_chat' : 'channels') as CommandTab },
+                { id: 'ai_group', label: `AI Management${aiBadge > 0 ? ` (${aiBadge})` : ''}`, target: (activeTab === 'claims' || activeTab === 'calculator' ? activeTab : 'gaps') as CommandTab },
+              ].map((g) => (
+                <button
+                  key={g.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={primaryGroup === g.id}
+                  onClick={() => setActiveTab(g.target)}
+                >
+                  {g.label}
+                </button>
+              ))}
+            </div>
+
+            {primaryGroup === 'operations_group' && (
+              <div className="flex flex-wrap gap-2" role="tablist" aria-label="Operations sub-sections">
+                {[
+                  { id: 'operations' as CommandTab, label: 'Trips & Live Seats' },
+                  { id: 'promises' as CommandTab, label: `To-Do & Promises (${promiseBoard?.summary.pending_callbacks ?? 0})` },
+                  { id: 'rescue' as CommandTab, label: `Cancelled Trips & Rescue (${rescueLedger?.metrics.pending_cases_count ?? 0})` },
+                ].map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === sub.id}
+                    onClick={() => setActiveTab(sub.id)}
+                    className={`chip${activeTab === sub.id ? ' on' : ''}`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {primaryGroup === 'comm_group' && (
+              <div className="flex flex-wrap gap-2" role="tablist" aria-label="Communication sub-sections">
+                {[
+                  { id: 'channels' as CommandTab, label: 'Voice & WhatsApp' },
+                  { id: 'live_chat' as CommandTab, label: `Support Messages (${unreadChatsCount > 0 ? `${unreadChatsCount} new` : supportChats.length})` },
+                ].map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === sub.id}
+                    onClick={() => setActiveTab(sub.id)}
+                    className={`chip${activeTab === sub.id ? ' on' : ''}`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {primaryGroup === 'ai_group' && (
+              <div className="flex flex-wrap gap-2" role="tablist" aria-label="AI Management sub-sections">
+                {[
+                  { id: 'gaps' as CommandTab, label: `Teach AI Answers (${pendingGapsCount})` },
+                  { id: 'claims' as CommandTab, label: 'AI Fact Check' },
+                  { id: 'calculator' as CommandTab, label: 'Savings Calculator' },
+                ].map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab === sub.id}
+                    onClick={() => setActiveTab(sub.id)}
+                    className={`chip${activeTab === sub.id ? ' on' : ''}`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        );
+      })()}
 
       <div className="note text-sm flex flex-wrap items-center justify-between gap-2" data-testid="tab-helper-banner">
         <div>
@@ -1627,6 +1708,18 @@ export default function CommandCenter() {
             )}
           </div>
         </div>
+      )}
+
+      {(activeTab === 'gaps' || activeTab === 'claims' || activeTab === 'calculator') && state && (
+        <OkiPerformanceOverview
+          state={state}
+          onNavigateTab={(tab) => setActiveTab(tab)}
+          onInspectCustomer={(leadId) => {
+            if (!token) return;
+            setSelectedTrip(null);
+            api.customerDetail(token, leadId).then(setSelectedLead).catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Could not load guest profile'));
+          }}
+        />
       )}
 
       {activeTab === 'gaps' && state && (

@@ -93,7 +93,7 @@ const mockDashboardState = {
   ],
 };
 
-describe('Saturday Command Center', () => {
+describe('Owner Console', () => {
   beforeEach(() => {
     sessionStorage.clear();
     vi.restoreAllMocks();
@@ -161,7 +161,8 @@ describe('Saturday Command Center', () => {
     render(<CommandCenter />);
 
     expect(await screen.findByTestId('tab-helper-banner')).toHaveTextContent('Business Command Overview');
-    expect(screen.getByTestId('smart-alerts-panel')).toBeInTheDocument();
+    expect(screen.getByTestId('smart-alerts-panel')).toHaveTextContent(/What Needs Your Attention\?/i);
+    expect(screen.getByTestId('oki-performance-overview')).toHaveTextContent(/Oki — Your AI Travel Companion · Performance/i);
     expect(screen.queryByTestId('demo-tools-bar')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Demo & Test Tools/i }));
@@ -182,11 +183,13 @@ describe('Saturday Command Center', () => {
     fireEvent.click(screen.getByRole('button', { name: /Confirmed Bookings/i }));
     expect(await screen.findByTestId('bookings-directory-tab')).toHaveTextContent('BK_1630_BASE');
 
-    fireEvent.click(screen.getByRole('tab', { name: /Cancelled Trips/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /^Operations/i }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Cancelled Trips & Rescue/i }));
     const select = await screen.findByLabelText(/Choose new trip for Ananya Roy/i);
     expect((select as HTMLSelectElement).value).toBe('SLOT_RAFT_1630');
 
-    fireEvent.click(screen.getByRole('tab', { name: /Teach AI Answers/i }));
+    fireEvent.click(screen.getByRole('tab', { name: /^AI Management/i }));
+    fireEvent.click(await screen.findByRole('tab', { name: /Teach AI Answers/i }));
     expect(await screen.findByText(/Rejected — not saved as an AI rule\./i)).toBeInTheDocument();
     expect(screen.getByText(/Saved FAQ Answers \(1\)/i)).toBeInTheDocument();
   });
@@ -351,7 +354,7 @@ describe('Saturday Command Center', () => {
     render(<CommandCenter />);
 
     await waitFor(() => {
-      expect(screen.getByText(/Owner Command Center Login/i)).toBeInTheDocument();
+      expect(screen.getByText(/Owner Console Login/i)).toBeInTheDocument();
     });
     expect(sessionStorage.getItem('okghumo_owner_token')).toBeNull();
   });

@@ -185,7 +185,7 @@ export default function App() {
             fallback={
               <div className="wrap cmd-shell">
                 <div className="panel" role="status" aria-live="polite">
-                  Loading Saturday Command Center…
+                  Loading Owner Console…
                 </div>
               </div>
             }

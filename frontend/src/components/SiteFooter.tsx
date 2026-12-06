@@ -263,7 +263,7 @@ export default function SiteFooter({ onSwitchView, onSelectPrompt, businessNumbe
           <div>
             <h4>Operator</h4>
             <button type="button" onClick={() => onSwitchView('owner')}>
-              Owner Command Center
+              Owner Console
             </button>
             <button type="button" onClick={() => onSwitchView('owner')}>
               Knowledge-Gap Approvals

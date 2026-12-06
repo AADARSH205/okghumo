@@ -1,4 +1,4 @@
-/** Plain-English labels, status text, and helper descriptions for the Saturday Command Center. */
+/** Plain-English labels, status text, and helper descriptions for the OkGhumo Owner Console. */
 
 export const TAB_HELP: Record<
   | 'overview'

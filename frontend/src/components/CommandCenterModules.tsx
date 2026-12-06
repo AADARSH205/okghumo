@@ -295,9 +295,22 @@ export function SmartOperationalAlerts({
       severity: 'warn',
       title: 'Guests Waiting for Owner Callback',
       whatHappened: `${callbacksCount} guest enquiry/safety escalation(s) require human follow-up.`,
-      whyItMatters: 'Safety escalations (like medical disclosures) and custom groups cannot be auto-confirmed by AI.',
-      actionLabel: 'Open Callback Queue',
+      whyItMatters: 'Safety escalations (like medical disclosures) and custom groups cannot be auto-confirmed by Oki.',
+      actionLabel: 'Complete Follow-Up',
       onAction: () => onNavigateTab('promises'),
+    });
+  }
+
+  const safetyCount = state.metrics.safety_blocked ?? 0;
+  if (safetyCount > 0) {
+    alerts.push({
+      id: 'safety-reviews',
+      severity: 'warn',
+      title: 'Safety Cases Needing Human Review',
+      whatHappened: `${safetyCount} participant(s) triggered a safety screening review.`,
+      whyItMatters: 'Guides must verify age, weight, and medical clearance before river launch.',
+      actionLabel: 'Review Safety Case',
+      onAction: () => onNavigateTab('roster'),
     });
   }
 
@@ -322,7 +335,7 @@ export function SmartOperationalAlerts({
       title: `${nearlyFullSlot.label} Is Nearly Full`,
       whatHappened: `Only ${nearlyFullSlot.available} free seat(s) remain out of ${nearlyFullSlot.capacity}.`,
       whyItMatters: 'Large groups asking for this time will need to split or choose an alternative departure.',
-      actionLabel: 'Inspect Trip Seats',
+      actionLabel: 'Inspect Trip',
       onAction: () => onInspectTrip(nearlyFullSlot),
     });
   }
@@ -348,9 +361,9 @@ export function SmartOperationalAlerts({
       id: 'gaps-pending',
       severity: 'info',
       title: `${pendingGaps} Unanswered Customer Question(s)`,
-      whatHappened: 'Guests asked questions not yet covered by your approved AI rules.',
-      whyItMatters: 'Approving an answer teaches the AI Receptionist how to answer automatically next time.',
-      actionLabel: 'Teach AI Answer',
+      whatHappened: 'Guests asked questions not yet covered by Oki’s approved rules.',
+      whyItMatters: 'Approving an answer teaches Oki how to respond automatically next time.',
+      actionLabel: 'Teach Oki an Answer',
       onAction: () => onNavigateTab('gaps'),
     });
   }
@@ -370,9 +383,9 @@ export function SmartOperationalAlerts({
         <div>
           <h3 className="text-lg font-semibold flex items-center gap-2">
             <AlertTriangle className="w-4 h-4 text-[var(--sun)]" aria-hidden="true" />
-            Smart Operational Alerts ({alerts.length})
+            What Needs Your Attention? ({alerts.length})
           </h3>
-          <p className="text-xs muted">Live issues detected from your trips, holds, callbacks, and messaging channels.</p>
+          <p className="text-xs muted">Live action centre — click any issue below to resolve it directly.</p>
         </div>
       </div>
 
@@ -591,28 +604,33 @@ export function CommandCentreOverviewTab({
       {/* Business & Customer Analytics */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="panel space-y-4">
-          <div>
-            <h3 className="text-lg font-semibold flex items-center gap-2">
-              <TrendingUp className="w-4 h-4 text-[var(--sun)]" aria-hidden="true" />
-              Revenue &amp; Conversion Breakdown
-            </h3>
-            <p className="text-xs muted">Verified figures from live bookings, holds, and customer enquiries.</p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-lg font-semibold flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-[var(--sun)]" aria-hidden="true" />
+                Booking Value &amp; Conversion Summary
+              </h3>
+              <p className="text-xs muted">Verified figures from live bookings, holds, and customer enquiries.</p>
+            </div>
+            <button type="button" onClick={() => onNavigateTab('analytics')} className="link-u text-xs font-semibold">
+              Open Growth &amp; Profit →
+            </button>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
             <div className="card">
-              <div className="text-xs muted">Confirmed Revenue</div>
+              <div className="text-xs muted">Confirmed Booking Value</div>
               <div className="text-xl font-bold mt-1" style={{ color: 'var(--ok)' }}>
                 ₹{confirmedRev.toLocaleString('en-IN')}
               </div>
             </div>
             <div className="card">
-              <div className="text-xs muted">AI-Attributed Revenue</div>
+              <div className="text-xs muted">Oki-Attributed Value</div>
               <div className="text-xl font-bold mt-1">
                 ₹{aiRev.toLocaleString('en-IN')}
               </div>
               <div className="text-[11px] muted">
-                {state.customers_summary?.ai_attributed_bookings ?? 0} booking(s)
+                {state.customers_summary?.ai_attributed_bookings ?? 0} attributed booking(s)
               </div>
             </div>
             <div className="card">
@@ -687,6 +705,126 @@ export function CommandCentreOverviewTab({
           </div>
         </div>
       </div>
+
+      <OkiPerformanceOverview
+        state={state}
+        onNavigateTab={onNavigateTab}
+        onInspectCustomer={onInspectCustomer}
+      />
+    </div>
+  );
+}
+
+export function OkiPerformanceOverview({
+  state,
+  onNavigateTab,
+  onInspectCustomer,
+}: {
+  state: DashboardState;
+  onNavigateTab: (tab: ExtendedCommandTab) => void;
+  onInspectCustomer: (leadId: string) => void;
+}) {
+  const feed = state.live_activity_feed || [];
+  const webInteractions = feed.filter((e) => e.channel === 'chat').length;
+  const voiceInteractions = feed.filter((e) => e.channel === 'voice').length;
+  const whatsappInteractions = feed.filter((e) => e.channel === 'whatsapp').length;
+  const pendingQuestions = (state.knowledge_gaps || []).filter((g) => g.status === 'PENDING').length;
+  const unsupportedClaims = (state.claim_evidence || []).filter((c) => c.verification_status !== 'VERIFIED').length;
+  const recentOkiEvents = feed.filter((e) => e.channel === 'chat' || e.channel === 'voice' || e.channel === 'whatsapp').slice(0, 5);
+
+  return (
+    <div className="panel space-y-4" data-testid="oki-performance-overview">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h3 className="text-lg font-semibold">Oki — Your AI Travel Companion · Performance</h3>
+          <p className="text-xs muted">
+            Verified enquiry handling, channel breakdown, Oki-attributed bookings, and escalations needing human review.
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" onClick={() => onNavigateTab('gaps')} className="btn ghost sm">
+            Teach Oki ({pendingQuestions})
+          </button>
+          <button type="button" onClick={() => onNavigateTab('claims')} className="btn ghost sm">
+            AI Fact Check
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="card">
+          <div className="text-xs muted">Handled by Oki</div>
+          <div className="text-xl font-bold mt-1" style={{ color: 'var(--ok)' }}>
+            {state.metrics.auto_handled}
+          </div>
+          <div className="text-[11px] muted">Auto-handled interactions</div>
+        </div>
+        <div className="card">
+          <div className="text-xs muted">By Channel (Recent)</div>
+          <div className="text-sm font-semibold mt-1.5">
+            Web {webInteractions} · Voice {voiceInteractions} · WA {whatsappInteractions}
+          </div>
+          <div className="text-[11px] muted">From live activity feed</div>
+        </div>
+        <div className="card">
+          <div className="text-xs muted">Oki-Attributed Bookings</div>
+          <div className="text-xl font-bold mt-1">
+            {state.customers_summary?.ai_attributed_bookings ?? 0}
+          </div>
+          <div className="text-[11px] muted">Booking-level attribution</div>
+        </div>
+        <div className="card">
+          <div className="text-xs muted">Attributed Booking Value</div>
+          <div className="text-xl font-bold mt-1" style={{ color: 'var(--ok)' }}>
+            ₹{(state.customers_summary?.ai_attributed_revenue_inr ?? 0).toLocaleString('en-IN')}
+          </div>
+          <div className="text-[11px] muted">Verified attributed only</div>
+        </div>
+        <div className="card">
+          <div className="text-xs muted">Unanswered Questions</div>
+          <div className="text-xl font-bold mt-1" style={{ color: pendingQuestions > 0 ? 'var(--sun-ink)' : 'var(--ok)' }}>
+            {pendingQuestions}
+          </div>
+          <div className="text-[11px] muted">Awaiting owner rule</div>
+        </div>
+        <div className="card">
+          <div className="text-xs muted">Escalations / Fact Flags</div>
+          <div className="text-xl font-bold mt-1" style={{ color: state.metrics.needs_owner_call > 0 ? 'var(--bad)' : 'var(--ink)' }}>
+            {state.metrics.needs_owner_call} / {unsupportedClaims}
+          </div>
+          <div className="text-[11px] muted">Callbacks / flagged claims</div>
+        </div>
+      </div>
+
+      {recentOkiEvents.length > 0 && (
+        <div className="space-y-2 pt-2 border-t border-[var(--line)]">
+          <div className="text-xs font-semibold">Recent Oki Conversations</div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+            {recentOkiEvents.map((ev) => (
+              <div key={ev.id} className="p-2.5 rounded-xl border border-[var(--line-2)] text-xs flex items-start justify-between gap-2">
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="pill glacier">{ev.channel.toUpperCase()}</span>
+                    {ev.lead_id ? (
+                      <button
+                        type="button"
+                        onClick={() => onInspectCustomer(ev.lead_id!)}
+                        className="link-u font-semibold text-left"
+                      >
+                        {ev.customer_name || ev.lead_id}
+                      </button>
+                    ) : (
+                      <span className="font-semibold">{ev.customer_name || 'Guest'}</span>
+                    )}
+                  </div>
+                  {ev.summary && <p className="text-[var(--ink-2)]">{ev.summary}</p>}
+                </div>
+                <span className="muted shrink-0">{fmtTime(ev.created_at)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

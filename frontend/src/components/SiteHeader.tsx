@@ -333,7 +333,7 @@ export default function SiteHeader({
                 onSwitchView('owner');
               }}
             >
-              Saturday Command Center
+              Owner Console
             </button>
             <button
               type="button"
