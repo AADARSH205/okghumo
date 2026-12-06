@@ -43,7 +43,7 @@ class Settings(BaseSettings):
 
     gemini_api_key: str = ""
     disable_gemini: bool = Field(
-        default=False,
+        default=True,
         validation_alias=AliasChoices("OKGHUMO_DISABLE_GEMINI", "DISABLE_GEMINI"),
     )
     gemini_model: str = "gemini-3.5-flash-lite"
@@ -54,7 +54,7 @@ class Settings(BaseSettings):
 
     voice_provider: str = "LIVEKIT"
     voice_webhook_secret: str = "okghumo-dev-voice-webhook-secret-2026"
-    use_gemini_live: bool = True
+    use_gemini_live: bool = False
     livekit_url: str = ""
     livekit_api_key: str = ""
     livekit_api_secret: str = ""

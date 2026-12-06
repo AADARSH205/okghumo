@@ -728,7 +728,10 @@ export const api = {
       provider: res.headers.get('X-TTS-Provider'),
     };
   },
-  createLivekitToken: (body: { phone?: string; name?: string; consent_given: boolean; consent_lang: string }) =>
+  createLivekitToken: (
+    body: { phone?: string; name?: string; consent_given: boolean; consent_lang: string },
+    signal?: AbortSignal,
+  ) =>
     req<{
       session_id: string;
       session_token: string;
@@ -742,6 +745,7 @@ export const api = {
     }>('/api/voice/livekit/token', {
       method: 'POST',
       body: JSON.stringify(body),
+      signal,
     }),
   whatsappReadiness: () =>
     req<{
@@ -791,15 +795,23 @@ export const api = {
       headers: { Authorization: `Bearer ${token}` },
       body: JSON.stringify(body),
     }),
-  startVoiceSession: (body: { phone: string; name: string; consent_given: boolean; consent_lang: string }) =>
+  startVoiceSession: (
+    body: { phone: string; name: string; consent_given: boolean; consent_lang: string },
+    signal?: AbortSignal,
+  ) =>
     req<{ session_id: string; session_token: string; lead_id: string; voice_mode: string }>('/api/voice/session', {
       method: 'POST',
       body: JSON.stringify(body),
+      signal,
     }),
-  createConversation: (body: { phone: string; name: string; channel?: string }) =>
+  createConversation: (
+    body: { phone: string; name: string; channel?: string },
+    signal?: AbortSignal,
+  ) =>
     req<{ session_id: string; session_token: string; lead_id: string; customer_name: string }>('/api/conversations', {
       method: 'POST',
       body: JSON.stringify(body),
+      signal,
     }),
   sendMessage: (
     sessionId: string,

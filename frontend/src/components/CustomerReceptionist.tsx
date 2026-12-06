@@ -1328,34 +1328,6 @@ export default function CustomerReceptionist({
               </div>
             </div>
           )}
-          <div className="field">
-            <label htmlFor="voice-language-select" className="text-xs">
-              Voice &amp; Detection Language
-            </label>
-            <select
-              id="voice-language-select"
-              aria-label="Voice Language"
-              data-testid="voice-language-select"
-              value={voiceLang}
-              onChange={(e) => {
-                const next = e.target.value;
-                setVoiceLang(next);
-                try {
-                  window.localStorage.setItem('okghumo_voice_lang', next);
-                } catch {
-                  // ignore storage errors
-                }
-                if (next === 'en') setConsentLang('english');
-                else if (next === 'hinglish' || next === 'hi' || next === 'auto') setConsentLang('hinglish');
-              }}
-            >
-              {VOICE_LANGUAGE_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
 
           <div className="flex flex-wrap gap-2">
             <button
