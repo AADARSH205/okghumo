@@ -456,6 +456,8 @@ export default function CustomerReceptionist({
     recognition.continuous = false;
     recognitionRef.current = recognition;
     let finalTranscript = '';
+    let latestTranscript = '';
+    let hadError = false;
     setVoiceTranscript('');
     setVoiceListening(true);
     setVoiceHint('Listening — speak naturally.');
@@ -465,19 +467,27 @@ export default function CustomerReceptionist({
         latest += event.results[index]?.[0]?.transcript || '';
         if (event.results[index]?.isFinal) finalTranscript = latest;
       }
-      setVoiceTranscript(latest.trim());
+      latestTranscript = latest.trim();
+      setVoiceTranscript(latestTranscript);
     };
     recognition.onerror = (event) => {
+      hadError = true;
       setVoiceListening(false);
-      setVoiceHint(event.error === 'not-allowed' ? 'Microphone access was blocked. Allow it, or type below.' : 'I missed that. Tap to try again.');
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        setVoiceHint('Microphone access was blocked. Allow mic permission in browser settings, or type below.');
+      } else if (event.error === 'audio-capture') {
+        setVoiceHint('No microphone found. Check your mic input, or type below.');
+      } else {
+        setVoiceHint('No speech detected. Tap the orb and speak clearly.');
+      }
     };
     recognition.onend = () => {
       setVoiceListening(false);
-      const spoken = finalTranscript.trim() || voiceTranscript.trim();
+      const spoken = finalTranscript.trim() || latestTranscript.trim();
       if (spoken) {
         setVoiceHint('Checking live availability and safety rules…');
         handleSend(spoken, true);
-      } else {
+      } else if (!hadError) {
         setVoiceHint('No speech detected. Tap the orb to try again.');
       }
     };
