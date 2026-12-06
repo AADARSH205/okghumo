@@ -10,12 +10,12 @@ import HeroMapSection from './components/HeroMapSection';
 import SiteFooter from './components/SiteFooter';
 import SiteHeader, { type AppView } from './components/SiteHeader';
 import LiveChatWidget from './components/LiveChatWidget';
-import TripPassView from './components/TripPassView';
-import GroupPassportView from './components/GroupPassportView';
 import { BASE_SLOTS } from './data/okghumoEditorial';
 import { useRevealObserver } from './hooks/useMotionPrimitives';
 
 const CommandCenter = lazy(() => import('./components/CommandCenter'));
+const TripPassView = lazy(() => import('./components/TripPassView'));
+const GroupPassportView = lazy(() => import('./components/GroupPassportView'));
 
 class ConsoleErrorBoundary extends Component<
   { children: ReactNode; onReset?: () => void },
@@ -198,27 +198,51 @@ export default function App() {
             />
           </>
         ) : view === 'group-passport' ? (
-          <GroupPassportView
-            passportToken={groupPassportToken}
-            onBackToHome={() => {
-              setGroupPassportToken(null);
-              if (typeof window !== 'undefined' && window.location.search.includes('group_passport')) {
-                window.history.replaceState({}, '', window.location.pathname);
+          <ConsoleErrorBoundary onReset={() => setView('customer')}>
+            <Suspense
+              fallback={
+                <div className="wrap cmd-shell">
+                  <div className="panel" role="status" aria-live="polite">
+                    Loading Group Passport…
+                  </div>
+                </div>
               }
-              setView('customer');
-            }}
-          />
+            >
+              <GroupPassportView
+                passportToken={groupPassportToken}
+                onBackToHome={() => {
+                  setGroupPassportToken(null);
+                  if (typeof window !== 'undefined' && window.location.search.includes('group_passport')) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                  }
+                  setView('customer');
+                }}
+              />
+            </Suspense>
+          </ConsoleErrorBoundary>
         ) : view === 'trip-pass' ? (
-          <TripPassView
-            passToken={tripPassToken}
-            onBackToHome={() => {
-              setTripPassToken(null);
-              if (typeof window !== 'undefined' && window.location.search.includes('trip_pass')) {
-                window.history.replaceState({}, '', window.location.pathname);
+          <ConsoleErrorBoundary onReset={() => setView('customer')}>
+            <Suspense
+              fallback={
+                <div className="wrap cmd-shell">
+                  <div className="panel" role="status" aria-live="polite">
+                    Loading Trip Pass…
+                  </div>
+                </div>
               }
-              setView('customer');
-            }}
-          />
+            >
+              <TripPassView
+                passToken={tripPassToken}
+                onBackToHome={() => {
+                  setTripPassToken(null);
+                  if (typeof window !== 'undefined' && window.location.search.includes('trip_pass')) {
+                    window.history.replaceState({}, '', window.location.pathname);
+                  }
+                  setView('customer');
+                }}
+              />
+            </Suspense>
+          </ConsoleErrorBoundary>
         ) : (
           <ConsoleErrorBoundary onReset={() => setView('owner')}>
             <Suspense

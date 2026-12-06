@@ -111,7 +111,7 @@ export function DeparturesBoardSection({
                 </div>
 
                 <div className="board-title">
-                  <img src={slot.image} alt={slot.activityName} loading="lazy" decoding="async" />
+                  <img src={slot.image} alt={slot.activityName} width={64} height={64} loading="lazy" decoding="async" />
                   <div>
                     <h3>{slot.activityName}</h3>
                     <small>
@@ -234,11 +234,12 @@ export function EditorialShowcaseSections({
       rafId = window.requestAnimationFrame(() => {
         rafId = 0;
         const targetY = (window.innerHeight || 800) * 0.42;
-        const firstEl = stopRefs.current[0];
-        const lastEl = stopRefs.current[stopRefs.current.length - 1];
-        if (firstEl && lastEl) {
-          const firstCenter = firstEl.getBoundingClientRect().top + firstEl.getBoundingClientRect().height * 0.5;
-          const lastCenter = lastEl.getBoundingClientRect().top + lastEl.getBoundingClientRect().height * 0.5;
+        const rects = stopRefs.current.map((el) => (el ? el.getBoundingClientRect() : null));
+        const firstRect = rects[0];
+        const lastRect = rects[rects.length - 1];
+        if (firstRect && lastRect) {
+          const firstCenter = firstRect.top + firstRect.height * 0.5;
+          const lastCenter = lastRect.top + lastRect.height * 0.5;
           const span = Math.max(1, lastCenter - firstCenter);
           const continuous = Math.max(0, Math.min(1, (targetY - firstCenter) / span));
           setRouteProgress(continuous);
@@ -246,10 +247,8 @@ export function EditorialShowcaseSections({
 
         let bestIdx = 0;
         let bestDist = Infinity;
-        stopRefs.current.forEach((el, idx) => {
-          if (!el) return;
-          const rect = el.getBoundingClientRect();
-          if (rect.height === 0) return;
+        rects.forEach((rect, idx) => {
+          if (!rect || rect.height === 0) return;
           const center = rect.top + rect.height * 0.5;
           const dist = Math.abs(center - targetY);
           if (dist < bestDist) {

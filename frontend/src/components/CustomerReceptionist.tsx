@@ -83,7 +83,8 @@ export default function CustomerReceptionist({
   const [waNumber, setWaNumber] = useState<string | null>(businessNumber);
   const [consentLang, setConsentLang] = useState<'hinglish' | 'english'>('hinglish');
   const [consentGiven, setConsentGiven] = useState(false);
-  const [consentPrompt, setConsentPrompt] = useState('');
+  const [consentPrompts, setConsentPrompts] = useState<Record<string, string>>({});
+  const consentPrompt = consentPrompts[consentLang] || '';
   const [activeHold, setActiveHold] = useState<Record<string, unknown> | null>(null);
   const [whatsappView, setWhatsappView] = useState(false);
   const [isVoiceActive, setIsVoiceActive] = useState(false);
@@ -122,7 +123,7 @@ export default function CustomerReceptionist({
     api.voiceReadiness()
       .then((r) => {
         setVoiceMode(r.mode);
-        setConsentPrompt(r.consent_prompts[consentLang] || '');
+        setConsentPrompts(r.consent_prompts || {});
       })
       .catch(() => {});
     api.whatsappReadiness()
@@ -131,7 +132,7 @@ export default function CustomerReceptionist({
         if (r.business_number) setWaNumber(r.business_number);
       })
       .catch(() => {});
-  }, [consentLang]);
+  }, []);
 
   useEffect(() => {
     if (prefillPrompt?.text) {
@@ -146,7 +147,7 @@ export default function CustomerReceptionist({
     setError(null);
     setLoading(true);
     setActiveHold(null);
-    const caller = SYNTHETIC_CALLERS[callerIdx];
+    const caller = getActiveCaller(callerIdx);
     try {
       if (mode === 'voice') {
         const res = await api.startVoiceSession({
@@ -725,12 +726,18 @@ export default function CustomerReceptionist({
                       livekitRoomRef.current = null;
                     });
                     await room.connect(res.livekit_url, res.participant_token);
-                    await room.localParticipant.setMicrophoneEnabled(true);
                     livekitRoomRef.current = room;
+                    await room.localParticipant.setMicrophoneEnabled(true);
                     setLivekitConnected(true);
                     setLivekitMuted(false);
                     setVoiceHint('Connected to LiveKit + Gemini Live room. Speak naturally in Hindi, English, or Hinglish.');
                   } catch (rtcErr) {
+                    try {
+                      await livekitRoomRef.current?.disconnect();
+                    } catch {
+                      // ignore disconnect error
+                    }
+                    livekitRoomRef.current = null;
                     const rawMsg = rtcErr instanceof Error ? rtcErr.message : 'WebRTC mic/room connection failed.';
                     const friendlyMsg = /notallowed|permission|denied/i.test(rawMsg)
                       ? 'Microphone permission denied. Please allow mic access in your browser and try again.'

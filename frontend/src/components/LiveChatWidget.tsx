@@ -130,6 +130,9 @@ export default function LiveChatWidget({
   }, []);
 
   // Subscribe to per-chat WebSocket channel for real-time AI + Admin replies
+  const isOpenRef = useRef(isOpen);
+  isOpenRef.current = isOpen;
+
   useEffect(() => {
     if (!onlineBackend || !chatId || !chatToken) return;
 
@@ -138,48 +141,71 @@ export default function LiveChatWidget({
       : `${window.location.protocol === 'https:' ? 'wss:' : 'ws:'}//${window.location.host}`;
 
     let ws: WebSocket | null = null;
-    try {
-      ws = new WebSocket(
-        `${wsBase}/api/ws/support/${encodeURIComponent(chatId)}?token=${encodeURIComponent(chatToken)}`
-      );
-      wsRef.current = ws;
+    let disposed = false;
+    let attempt = 0;
+    let reconnectTimer: number | undefined;
 
-      ws.onopen = () => setConnected(true);
-      ws.onclose = () => setConnected(false);
-      ws.onmessage = (event) => {
-        try {
-          const data = JSON.parse(event.data);
-          if (data.type === 'new_message' && data.message?.id) {
-            const incoming: SupportMessageItem = data.message;
-            if (seenIdsRef.current.has(incoming.id)) return;
-            if (incoming.client_msg_id && pendingClientMsgIdsRef.current.has(incoming.client_msg_id)) {
-              seenIdsRef.current.add(incoming.id);
-              return;
-            }
-            if (incoming.reply_to_client_msg_id && pendingClientMsgIdsRef.current.has(incoming.reply_to_client_msg_id)) {
-              seenIdsRef.current.add(incoming.id);
-              return;
-            }
-            seenIdsRef.current.add(incoming.id);
-            setMessages((prev) => [...prev, incoming]);
+    const connectWs = () => {
+      if (disposed) return;
+      try {
+        ws = new WebSocket(
+          `${wsBase}/api/ws/support/${encodeURIComponent(chatId)}?token=${encodeURIComponent(chatToken)}`
+        );
+        wsRef.current = ws;
+
+        ws.onopen = () => {
+          attempt = 0;
+          setConnected(true);
+        };
+        ws.onclose = () => {
+          setConnected(false);
+          if (!disposed && isOpenRef.current && attempt < 5) {
+            const delay = Math.min(30000, 1000 * 2 ** attempt);
+            attempt += 1;
+            reconnectTimer = window.setTimeout(connectWs, delay);
           }
-        } catch {
-          // ignore malformed frames
-        }
-      };
-    } catch {
-      setConnected(false);
-    }
+        };
+        ws.onmessage = (event) => {
+          try {
+            const data = JSON.parse(event.data);
+            if (data.type === 'new_message' && data.message?.id) {
+              const incoming: SupportMessageItem = data.message;
+              if (seenIdsRef.current.has(incoming.id)) return;
+              if (incoming.client_msg_id && pendingClientMsgIdsRef.current.has(incoming.client_msg_id)) {
+                seenIdsRef.current.add(incoming.id);
+                return;
+              }
+              if (incoming.reply_to_client_msg_id && pendingClientMsgIdsRef.current.has(incoming.reply_to_client_msg_id)) {
+                seenIdsRef.current.add(incoming.id);
+                return;
+              }
+              seenIdsRef.current.add(incoming.id);
+              setMessages((prev) => [...prev, incoming]);
+            }
+          } catch {
+            // ignore malformed frames
+          }
+        };
+      } catch {
+        setConnected(false);
+      }
+    };
+
+    connectWs();
 
     return () => {
+      disposed = true;
+      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
       if (ws) ws.close();
       wsRef.current = null;
     };
   }, [onlineBackend, chatId, chatToken]);
 
+  const hasUnread = messages.some((m) => m.sender_type !== 'user' && !m.read_at);
+
   // Mark admin/assistant messages read when Web Chat tab is visible
   useEffect(() => {
-    if (!isOpen || activeTab !== 'chat') return;
+    if (!isOpen || activeTab !== 'chat' || !hasUnread) return;
     const nowIso = new Date().toISOString();
     setMessages((prev) =>
       prev.map((m) =>
@@ -189,7 +215,7 @@ export default function LiveChatWidget({
     if (onlineBackend && chatId && chatToken) {
       api.markSupportChatRead(chatId, chatToken).catch(() => {});
     }
-  }, [isOpen, activeTab, onlineBackend, chatId, chatToken]);
+  }, [isOpen, activeTab, hasUnread, onlineBackend, chatId, chatToken]);
 
   // Close dialog on Escape key and manage focus entry/return
   useEffect(() => {

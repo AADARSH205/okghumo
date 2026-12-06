@@ -90,6 +90,10 @@ export default function CommandCenter() {
   const [showDemoTools, setShowDemoTools] = useState(false);
   const activeSupportChatIdRef = useRef<string | null>(null);
   const fetchInFlightRef = useRef(false);
+  const wsConnectedRef = useRef(false);
+  const activeTabRef = useRef<CommandTab>(activeTab);
+  const hasLoadedSecondaryRef = useRef(false);
+  const filtersRef = useRef({ showArchivedChats, promiseFilter, rosterSlotFilter });
   const [wsConnected, setWsConnected] = useState(false);
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
 
@@ -97,19 +101,44 @@ export default function CommandCenter() {
     activeSupportChatIdRef.current = activeSupportChat?.id ?? null;
   }, [activeSupportChat?.id]);
 
-  const fetchState = useCallback(async () => {
+  useEffect(() => {
+    activeTabRef.current = activeTab;
+  }, [activeTab]);
+
+  useEffect(() => {
+    filtersRef.current = { showArchivedChats, promiseFilter, rosterSlotFilter };
+  }, [showArchivedChats, promiseFilter, rosterSlotFilter]);
+
+  const fetchStateWithOptions = useCallback(async (forceSecondary: boolean) => {
     if (!token || fetchInFlightRef.current) return;
     fetchInFlightRef.current = true;
     try {
       const data = await api.dashboardState(token);
       setState(data);
+      const {
+        showArchivedChats: archived,
+        promiseFilter: pFilter,
+        rosterSlotFilter: rFilter,
+      } = filtersRef.current;
+      const loadAllSecondary = !hasLoadedSecondaryRef.current || forceSecondary;
+      const tab = activeTabRef.current;
+
       const [chatsRes, ledgerRes, boardRes, rosterRes] = await Promise.all([
-        api.adminListChats(token, showArchivedChats).catch(() => ({ chats: [] })),
-        api.getRescueLedger(token).catch(() => null),
-        api.getPromiseBoard(token, promiseFilter).catch(() => null),
-        api.getRiverRoster(token, rosterSlotFilter || undefined).catch(() => null),
+        loadAllSecondary || tab === 'live_chat'
+          ? api.adminListChats(token, archived).catch(() => ({ chats: [] }))
+          : Promise.resolve(null),
+        loadAllSecondary || tab === 'rescue'
+          ? api.getRescueLedger(token).catch(() => null)
+          : Promise.resolve(null),
+        loadAllSecondary || tab === 'promises'
+          ? api.getPromiseBoard(token, pFilter).catch(() => null)
+          : Promise.resolve(null),
+        loadAllSecondary || tab === 'roster'
+          ? api.getRiverRoster(token, rFilter || undefined).catch(() => null)
+          : Promise.resolve(null),
       ]);
-      setSupportChats(chatsRes.chats || []);
+      hasLoadedSecondaryRef.current = true;
+      if (chatsRes) setSupportChats(chatsRes.chats || []);
       if (ledgerRes) setRescueLedger(ledgerRes);
       if (boardRes) setPromiseBoard(boardRes);
       if (rosterRes) setRosterItems(rosterRes.participants || []);
@@ -130,25 +159,61 @@ export default function CommandCenter() {
     } finally {
       fetchInFlightRef.current = false;
     }
+  }, [token]);
+
+  const fetchState = useCallback(() => fetchStateWithOptions(true), [fetchStateWithOptions]);
+  const pollStateRef = useRef(() => fetchStateWithOptions(false));
+  pollStateRef.current = () => fetchStateWithOptions(false);
+  const forceRefreshRef = useRef(fetchState);
+  forceRefreshRef.current = fetchState;
+
+  useEffect(() => {
+    if (!token) {
+      hasLoadedSecondaryRef.current = false;
+      return;
+    }
+    void forceRefreshRef.current();
   }, [token, showArchivedChats, promiseFilter, rosterSlotFilter]);
 
   useEffect(() => {
-    fetchState();
     if (!token) return;
 
-    const pollIfVisible = () => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      void fetchState();
+    let timerId: number | undefined;
+    let disposed = false;
+
+    const schedulePoll = () => {
+      if (disposed) return;
+      const delay = wsConnectedRef.current ? 30000 : 8000;
+      timerId = window.setTimeout(() => {
+        if (disposed) return;
+        if (typeof document === 'undefined' || !document.hidden) {
+          void pollStateRef.current();
+        }
+        schedulePoll();
+      }, delay);
     };
-    const id = setInterval(pollIfVisible, wsConnected ? 30000 : 8000);
+    schedulePoll();
+
     const onVisibility = () => {
       if (typeof document !== 'undefined' && !document.hidden) {
-        void fetchState();
+        void pollStateRef.current();
       }
     };
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', onVisibility);
     }
+
+    return () => {
+      disposed = true;
+      if (timerId !== undefined) window.clearTimeout(timerId);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
+    };
+  }, [token]);
+
+  useEffect(() => {
+    if (!token) return;
 
     const wsBase = API_BASE
       ? API_BASE.replace(/^http/, 'ws')
@@ -156,9 +221,18 @@ export default function CommandCenter() {
     let ws: WebSocket | null = null;
     try {
       ws = new WebSocket(`${wsBase}/api/ws/dashboard`, ['okghumo-owner', token]);
-      ws.onopen = () => setWsConnected(true);
-      ws.onclose = () => setWsConnected(false);
-      ws.onerror = () => setWsConnected(false);
+      ws.onopen = () => {
+        wsConnectedRef.current = true;
+        setWsConnected(true);
+      };
+      ws.onclose = () => {
+        wsConnectedRef.current = false;
+        setWsConnected(false);
+      };
+      ws.onerror = () => {
+        wsConnectedRef.current = false;
+        setWsConnected(false);
+      };
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);
@@ -166,15 +240,15 @@ export default function CommandCenter() {
             setLivePing(
               `Live ping: ${msg.payload.customer_name} (${(msg.payload.tools_used || []).join(', ') || msg.payload.channel})`
             );
-            fetchState();
+            void forceRefreshRef.current();
           } else if (msg.event === 'batch_rescue_update' || msg.event === 'trip_pass_updated' || msg.event === 'roster_updated') {
             setLivePing(`Live update: ${msg.payload.booking_id || msg.payload.slot_id || msg.payload.participant_id || 'board'} (${msg.payload.status || 'synced'})`);
-            fetchState();
+            void forceRefreshRef.current();
           } else if (msg.event === 'new_user_message') {
             setLivePing(
               `New Live Chat from ${msg.payload.customer_name}: "${String(msg.payload.message?.content || '').slice(0, 60)}"`
             );
-            fetchState();
+            void forceRefreshRef.current();
             if (activeSupportChatIdRef.current && msg.payload.chat_id === activeSupportChatIdRef.current) {
               api.adminGetChat(token, activeSupportChatIdRef.current).then(setActiveSupportChat).catch(() => {});
             }
@@ -188,14 +262,11 @@ export default function CommandCenter() {
     }
 
     return () => {
-      clearInterval(id);
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', onVisibility);
-      }
       if (ws) ws.close();
+      wsConnectedRef.current = false;
       setWsConnected(false);
     };
-  }, [token, fetchState, wsConnected]);
+  }, [token]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();

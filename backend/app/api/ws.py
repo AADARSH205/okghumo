@@ -76,7 +76,7 @@ async def dashboard_ws(websocket: WebSocket):
         await websocket.close(code=4401)
         return
 
-    await websocket.accept(subprotocol=token)
+    await websocket.accept(subprotocol="okghumo-owner")
     ws_manager.connections.append(websocket)
     try:
         while True:

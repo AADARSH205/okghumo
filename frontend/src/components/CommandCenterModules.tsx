@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   AlertTriangle,
@@ -1150,17 +1150,31 @@ export function UniversalSlideOverDrawer({
   onOpenRosterForSlot: (slotId: string) => void;
   onInspectCustomer: (leadId: string) => void;
 }) {
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const isOpen = Boolean(selectedLead || selectedTrip);
+
   useEffect(() => {
-    if (!selectedLead && !selectedTrip) return;
+    if (!isOpen) return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const prevOverflow = document.documentElement.style.overflow;
+    document.documentElement.style.overflow = 'hidden';
+    const focusTimer = window.setTimeout(() => closeBtnRef.current?.focus(), 0);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [selectedLead, selectedTrip, onClose]);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', onKeyDown);
+      document.documentElement.style.overflow = prevOverflow;
+      previousFocusRef.current?.focus();
+    };
+  }, [isOpen, onClose]);
 
-  if (!selectedLead && !selectedTrip) return null;
+  if (!isOpen) return null;
 
+  const slotLabelById = new Map((state?.slots || []).map((s) => [s.slot_id, s.label]));
   const tripBookings = selectedTrip
     ? (state?.all_bookings || state?.bookings || []).filter((b) => b.slot_id === selectedTrip.slot_id)
     : [];
@@ -1189,7 +1203,7 @@ export function UniversalSlideOverDrawer({
                 : String((selectedLead?.lead as Record<string, unknown>)?.name || 'Guest Details')}
             </h3>
           </div>
-          <button type="button" onClick={onClose} className="btn ghost sm" aria-label="Close panel">
+          <button ref={closeBtnRef} type="button" onClick={onClose} className="btn ghost sm" aria-label="Close panel">
             <X className="w-4 h-4" /> Close
           </button>
         </div>
@@ -1311,13 +1325,13 @@ export function UniversalSlideOverDrawer({
                 <div className="font-semibold uppercase tracking-[0.08em] muted">Bookings ({bks.length}) &amp; Holds ({holds.length})</div>
                 {bks.map((b, i) => (
                   <div key={String(b.booking_id || i)} className="card flex justify-between">
-                    <span><strong>{String(b.booking_id)}</strong> · {String(b.slot_id)} ({String(b.seats)} seats)</span>
+                    <span><strong>{String(b.booking_id)}</strong> · {slotLabelById.get(String(b.slot_id)) || String(b.slot_id)} ({String(b.seats)} seats)</span>
                     <span className="pill ok">{String(b.status)}</span>
                   </div>
                 ))}
                 {holds.map((h, i) => (
                   <div key={String(h.hold_id || i)} className="card flex justify-between">
-                    <span><strong>{String(h.hold_id)}</strong> · {String(h.slot_id)} ({String(h.seats)} seats)</span>
+                    <span><strong>{String(h.hold_id)}</strong> · {slotLabelById.get(String(h.slot_id)) || String(h.slot_id)} ({String(h.seats)} seats)</span>
                     <span className="pill low">{String(h.status)}</span>
                   </div>
                 ))}

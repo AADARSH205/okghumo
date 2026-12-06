@@ -58,7 +58,6 @@ async def get_dashboard_state(owner: dict = Depends(require_owner)):
         raw_gaps,
         raw_faqs,
         raw_holds,
-        raw_bookings,
         raw_all_bookings,
         raw_leads,
         raw_owner_actions,
@@ -67,6 +66,10 @@ async def get_dashboard_state(owner: dict = Depends(require_owner)):
         raw_voice_calls,
         raw_whatsapp_logs,
         claims,
+        enquiries_count,
+        leads_count,
+        holds_created_count,
+        converted_bookings_count,
     ) = await asyncio.gather(
         db.operators.find_one({"operator_id": op_id}, {"_id": 0}),
         db.slots.find({"operator_id": op_id}).sort("starts_at", 1).to_list(length=50),
@@ -74,7 +77,6 @@ async def get_dashboard_state(owner: dict = Depends(require_owner)):
         db.knowledge_gaps.find({"operator_id": op_id}).sort("created_at", -1).to_list(length=50),
         db.operator_faqs.find({"operator_id": op_id}).sort("approved_at", -1).to_list(length=50),
         db.holds.find({"operator_id": op_id, "status": "ACTIVE"}).to_list(length=50),
-        db.bookings.find({"operator_id": op_id, "status": {"$in": ["CONFIRMED", "RESCHEDULED"]}}).to_list(length=100),
         db.bookings.find({"operator_id": op_id}).sort("created_at", -1).to_list(length=150),
         db.leads.find({"operator_id": op_id}).sort("updated_at", -1).to_list(length=200),
         db.owner_actions.find({"operator_id": op_id}).sort("created_at", -1).limit(20).to_list(length=20),
@@ -83,14 +85,20 @@ async def get_dashboard_state(owner: dict = Depends(require_owner)):
         db.voice_calls.find({"operator_id": op_id}).sort("created_at", -1).limit(15).to_list(length=15),
         db.whatsapp_messages.find({"operator_id": op_id}).sort("created_at", -1).limit(20).to_list(length=20),
         claim_service.verify_all_claims(op_id),
+        db.enquiries.count_documents({"operator_id": op_id}),
+        db.leads.count_documents({"operator_id": op_id}),
+        db.holds.count_documents({"operator_id": op_id}),
+        db.bookings.count_documents({"operator_id": op_id, "status": {"$in": ["CONFIRMED", "RESCHEDULED"]}}),
     )
     slots = _clean_docs(raw_slots)
     triage_items = _clean_docs(raw_triage)
     knowledge_gaps = _clean_docs(raw_gaps)
     approved_faqs = _clean_docs(raw_faqs)
     active_holds = _clean_docs(raw_holds)
-    bookings = _clean_docs(raw_bookings)
     raw_all_bookings = _clean_docs(raw_all_bookings)
+    bookings = [
+        bk for bk in raw_all_bookings if str(bk.get("status", "")).upper() in ("CONFIRMED", "RESCHEDULED")
+    ][:100]
     leads_docs = _clean_docs(raw_leads)
     owner_actions = _clean_docs(raw_owner_actions)
     recent_interactions = _clean_docs(raw_interactions)
@@ -216,12 +224,6 @@ async def get_dashboard_state(owner: dict = Depends(require_owner)):
 
     total_cap = sum(int(s["capacity"]) for s in slots) or 1
     total_used = sum(int(s["confirmed_seats"]) + int(s["held_seats"]) for s in slots)
-    enquiries_count = await db.enquiries.count_documents({"operator_id": op_id})
-    leads_count = await db.leads.count_documents({"operator_id": op_id})
-    holds_created_count = await db.holds.count_documents({"operator_id": op_id})
-    converted_bookings_count = await db.bookings.count_documents(
-        {"operator_id": op_id, "status": {"$in": ["CONFIRMED", "RESCHEDULED"]}}
-    )
     total_enquiries_val = max(enquiries_count, leads_count)
     conversion_rate_pct = (
         0.0
@@ -281,25 +283,29 @@ async def get_customer_detail(lead_id: str, owner: dict = Depends(require_owner)
         if k in lead:
             lead[k] = _iso(lead[k])
 
-    active_holds = _clean_docs(
-        await db.holds.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10)
+    (
+        raw_active_holds,
+        raw_bookings,
+        raw_enquiries,
+        raw_safety_screenings,
+        raw_triage_items,
+        timeline,
+        raw_claims,
+    ) = await asyncio.gather(
+        db.holds.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10),
+        db.bookings.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10),
+        db.enquiries.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10),
+        db.safety_screenings.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10),
+        db.triage_items.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10),
+        timeline_service.get_lead_timeline(op_id, lead_id, limit=50),
+        db.claim_evidence.find({"operator_id": op_id, "lead_id": lead_id}).sort("claim_timestamp", -1).to_list(length=10),
     )
-    bookings = _clean_docs(
-        await db.bookings.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10)
-    )
-    enquiries = _clean_docs(
-        await db.enquiries.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10)
-    )
-    safety_screenings = _clean_docs(
-        await db.safety_screenings.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10)
-    )
-    triage_items = _clean_docs(
-        await db.triage_items.find({"operator_id": op_id, "lead_id": lead_id}).sort("created_at", -1).to_list(length=10)
-    )
-    timeline = await timeline_service.get_lead_timeline(op_id, lead_id, limit=50)
-    claims = _clean_docs(
-        await db.claim_evidence.find({"operator_id": op_id, "lead_id": lead_id}).sort("claim_timestamp", -1).to_list(length=10)
-    )
+    active_holds = _clean_docs(raw_active_holds)
+    bookings = _clean_docs(raw_bookings)
+    enquiries = _clean_docs(raw_enquiries)
+    safety_screenings = _clean_docs(raw_safety_screenings)
+    triage_items = _clean_docs(raw_triage_items)
+    claims = _clean_docs(raw_claims)
 
     return {
         "lead": lead,

@@ -358,4 +358,64 @@ describe('Owner Console', () => {
     });
     expect(sessionStorage.getItem('okghumo_owner_token')).toBeNull();
   });
+
+  it('does not recreate WebSocket in a loop when ws.onopen fires', async () => {
+    sessionStorage.setItem('okghumo_owner_token', 'test-jwt-token');
+    const dashSpy = vi.spyOn(api, 'dashboardState').mockResolvedValue(mockDashboardState as never);
+    vi.spyOn(api, 'adminListChats').mockResolvedValue({ chats: [] } as never);
+    vi.spyOn(api, 'getRescueLedger').mockResolvedValue({
+      metrics: { pending_cases_count: 0, rebooked_count: 0, notified_count: 0, failed_count: 0, cancelled_slots_count: 0 },
+      cases: [],
+    } as never);
+    vi.spyOn(api, 'getPromiseBoard').mockResolvedValue({
+      summary: {
+        promises_created: 0,
+        pending_callbacks: 0,
+        active_group_size_holds: 0,
+        unresolved_safety_questions: 0,
+        safety_alarms_count: 0,
+        estimated_revenue_at_risk_inr: 0,
+      },
+      pending_callbacks: [],
+      group_size_holds: [],
+      safety_alarms: [],
+      promises: [],
+      verified_rules: [],
+      revenue: { unconfirmed_hold_value_inr: 0, recovered_revenue_inr: 0, total_confirmed_revenue_inr: 0 },
+    } as never);
+    vi.spyOn(api, 'getRiverRoster').mockResolvedValue({ participants: [] } as never);
+
+    const createdSockets: Array<{ close: ReturnType<typeof vi.fn>; onopen?: () => void }> = [];
+    const OriginalWS = globalThis.WebSocket;
+    class MockWebSocket {
+      onopen?: () => void;
+      onclose?: () => void;
+      onerror?: () => void;
+      onmessage?: (ev: MessageEvent) => void;
+      close = vi.fn();
+      constructor(_url: string, _protocols?: string | string[]) {
+        createdSockets.push(this);
+      }
+    }
+    vi.stubGlobal('WebSocket', MockWebSocket as unknown as typeof WebSocket);
+
+    try {
+      render(<CommandCenter />);
+
+      await waitFor(() => {
+        expect(createdSockets.length).toBe(1);
+      });
+
+      createdSockets[0].onopen?.();
+
+      await waitFor(() => {
+        expect(dashSpy).toHaveBeenCalledTimes(1);
+      });
+      // Must remain 1 socket — ws.onopen must not tear down and recreate the WebSocket
+      expect(createdSockets.length).toBe(1);
+      expect(createdSockets[0].close).not.toHaveBeenCalled();
+    } finally {
+      vi.stubGlobal('WebSocket', OriginalWS);
+    }
+  });
 });
