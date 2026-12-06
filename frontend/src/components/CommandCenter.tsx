@@ -20,6 +20,7 @@ import {
   type PromiseBoardResponse,
   type RescueLedgerResponse,
   type RiverRosterItem,
+  type SlotItem,
   type SupportChatState,
   type TriageItem,
 } from '../api';
@@ -30,11 +31,19 @@ import {
   formatSlotStatus,
   TAB_HELP,
 } from './commandCenterCopy';
+import {
+  BookingsDirectoryTab,
+  CommandCentreOverviewTab,
+  type ExtendedCommandTab,
+  GlobalCommandSearch,
+  UniversalSlideOverDrawer,
+  VoiceAndWhatsAppTab,
+} from './CommandCenterModules';
 import ImpactCalculator from './ImpactCalculator';
 import { WhatsAppIcon } from './WhatsAppFloat';
 import { buildWhatsAppUrl } from '../utils/whatsapp';
 
-type CommandTab = 'promises' | 'operations' | 'rescue' | 'roster' | 'live_chat' | 'gaps' | 'claims' | 'calculator';
+type CommandTab = ExtendedCommandTab;
 
 function riverStatusBadge(status?: string): { className: string; style?: CSSProperties } {
   if (status === 'WARNING_HOLD') return { className: 'pill low' };
@@ -52,7 +61,8 @@ export default function CommandCenter() {
 
   const [state, setState] = useState<DashboardState | null>(null);
   const [selectedLead, setSelectedLead] = useState<Record<string, unknown> | null>(null);
-  const [activeTab, setActiveTab] = useState<CommandTab>('promises');
+  const [selectedTrip, setSelectedTrip] = useState<SlotItem | null>(null);
+  const [activeTab, setActiveTab] = useState<CommandTab>('overview');
   const [busyMsg, setBusyMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [livePing, setLivePing] = useState<string | null>(null);
@@ -469,8 +479,22 @@ export default function CommandCenter() {
           </div>
         </div>
         <p className="text-xs muted">
-          See everything happening today in one place. Pick a tab below to call guests back, manage seats, check people in, or handle cancelled trips.
+          Control your entire business from one place: search bookings or guests below, review smart alerts, or click any metric card to jump straight in.
         </p>
+
+        <GlobalCommandSearch
+          state={state}
+          onNavigateTab={(tab) => setActiveTab(tab)}
+          onInspectCustomer={(leadId) => {
+            if (!token) return;
+            setSelectedTrip(null);
+            api.customerDetail(token, leadId).then(setSelectedLead).catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Could not load guest profile'));
+          }}
+          onInspectTrip={(slot) => {
+            setSelectedLead(null);
+            setSelectedTrip(slot);
+          }}
+        />
 
         {showDemoTools && (
           <div className="pt-3 border-t border-[var(--line)] flex flex-wrap items-center gap-2" data-testid="demo-tools-bar">
@@ -559,20 +583,65 @@ export default function CommandCenter() {
         </div>
       )}
 
-      {/* 7 Operational Metrics */}
+      {/* Interactive Business Overview Metrics */}
       {state && (
         <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
           {[
-            { label: 'People Who Asked', val: state.metrics.total_enquiries, color: 'var(--ink)' },
-            { label: 'Calls Needed', val: state.metrics.needs_owner_call, color: 'var(--bad)' },
-            { label: 'Handled by AI', val: state.metrics.auto_handled, color: 'var(--ok)' },
-            { label: 'Safety Stops', val: state.metrics.safety_blocked, color: 'var(--sun-ink)' },
-            { label: 'Seats Held (Temp)', val: state.metrics.active_holds, color: 'var(--ink)' },
-            { label: 'Confirmed Trips', val: state.metrics.confirmed_bookings, color: 'var(--ink)' },
-            { label: 'Seats Booked', val: `${state.metrics.seats_filled_pct}%`, color: 'var(--ink)' },
+            {
+              label: 'Confirmed Bookings',
+              val: state.metrics.confirmed_bookings,
+              sub: `₹${(state.customers_summary?.total_confirmed_revenue_inr ?? 0).toLocaleString('en-IN')}`,
+              color: 'var(--ok)',
+              tab: 'bookings' as CommandTab,
+            },
+            {
+              label: 'Calls Needed',
+              val: state.metrics.needs_owner_call,
+              sub: 'Open callback queue →',
+              color: 'var(--bad)',
+              tab: 'promises' as CommandTab,
+            },
+            {
+              label: 'Seats Booked',
+              val: `${state.metrics.seats_filled_pct}%`,
+              sub: `${state.slots.reduce((a, s) => a + (s.status === 'OPEN' ? s.available : 0), 0)} seats free →`,
+              color: 'var(--ink)',
+              tab: 'operations' as CommandTab,
+            },
+            {
+              label: 'Seats Held (15m)',
+              val: state.metrics.active_holds,
+              sub: 'Unconfirmed holds →',
+              color: 'var(--sun-ink)',
+              tab: 'promises' as CommandTab,
+            },
+            {
+              label: 'Customer Enquiries',
+              val: state.metrics.total_enquiries,
+              sub: `${state.conversion_funnel?.conversion_rate_pct ?? 0}% conv. →`,
+              color: 'var(--ink)',
+              tab: 'overview' as CommandTab,
+            },
+            {
+              label: 'Handled by AI',
+              val: state.metrics.auto_handled,
+              sub: 'Voice & WhatsApp →',
+              color: 'var(--ok)',
+              tab: 'channels' as CommandTab,
+            },
+            {
+              label: 'Safety Stops',
+              val: state.metrics.safety_blocked,
+              sub: 'Safety audit →',
+              color: 'var(--sun-ink)',
+              tab: 'roster' as CommandTab,
+            },
           ].map((m) => (
-            <div
+            <button
               key={m.label}
+              type="button"
+              onClick={() => setActiveTab(m.tab)}
+              className="text-left transition-transform hover:-translate-y-0.5 cursor-pointer"
               style={{
                 background: 'var(--card)',
                 border: '1px solid var(--line-2)',
@@ -582,12 +651,13 @@ export default function CommandCenter() {
             >
               <div className="text-xs font-medium muted">{m.label}</div>
               <div
-                className="text-2xl font-bold mt-1.5"
+                className="text-2xl font-bold mt-1"
                 style={{ letterSpacing: '-0.04em', color: m.color }}
               >
                 {m.val}
               </div>
-            </div>
+              <div className="text-[11px] muted mt-1">{m.sub}</div>
+            </button>
           ))}
         </div>
       )}
@@ -596,10 +666,13 @@ export default function CommandCenter() {
       <div className="tabs" role="tablist" aria-label="Command Center sections">
         {(
           [
+            { id: 'overview', label: 'Overview' },
+            { id: 'bookings', label: `Bookings (${(state?.all_bookings || state?.bookings || []).length})` },
             { id: 'promises', label: `To-Do & Promises (${promiseBoard?.summary.pending_callbacks ?? 0})` },
             { id: 'operations', label: 'Trips & Live Seats' },
             { id: 'rescue', label: `Cancelled Trips (${rescueLedger?.metrics.pending_cases_count ?? 0})` },
             { id: 'roster', label: `Guest Check-In (${rosterItems.length})` },
+            { id: 'channels', label: 'Voice & WhatsApp' },
             { id: 'live_chat', label: `Support Messages (${unreadChatsCount > 0 ? `${unreadChatsCount} new` : supportChats.length})` },
             { id: 'gaps', label: `Teach AI Answers (${pendingGapsCount})` },
             { id: 'claims', label: 'AI Fact Check' },
@@ -624,6 +697,53 @@ export default function CommandCenter() {
           <span className="muted">{TAB_HELP[activeTab].whatItDoes}</span>
         </div>
       </div>
+
+      {activeTab === 'overview' && state && (
+        <CommandCentreOverviewTab
+          state={state}
+          promiseBoard={promiseBoard}
+          rescueLedger={rescueLedger}
+          onNavigateTab={(tab) => setActiveTab(tab)}
+          onInspectCustomer={(leadId) => {
+            if (!token) return;
+            setSelectedTrip(null);
+            api.customerDetail(token, leadId).then(setSelectedLead).catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Could not load guest profile'));
+          }}
+          onInspectTrip={(slot) => {
+            setSelectedLead(null);
+            setSelectedTrip(slot);
+          }}
+          onExportCsv={handleExportCsv}
+        />
+      )}
+
+      {activeTab === 'bookings' && state && (
+        <BookingsDirectoryTab
+          state={state}
+          onInspectCustomer={(leadId) => {
+            if (!token) return;
+            setSelectedTrip(null);
+            api.customerDetail(token, leadId).then(setSelectedLead).catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Could not load guest profile'));
+          }}
+          onInspectTrip={(slot) => {
+            setSelectedLead(null);
+            setSelectedTrip(slot);
+          }}
+        />
+      )}
+
+      {activeTab === 'channels' && state && (
+        <VoiceAndWhatsAppTab
+          state={state}
+          rescueLedger={rescueLedger}
+          onInspectCustomer={(leadId) => {
+            if (!token) return;
+            setSelectedTrip(null);
+            api.customerDetail(token, leadId).then(setSelectedLead).catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Could not load guest profile'));
+          }}
+          onOpenSupportChat={() => setActiveTab('live_chat')}
+        />
+      )}
 
       {activeTab === 'promises' && (
         <div className="space-y-4" data-testid="promise-risk-board">
@@ -2030,6 +2150,27 @@ export default function CommandCenter() {
       {activeTab === 'calculator' && state && (
         <ImpactCalculator demoEnquiriesCount={state.metrics.total_enquiries} />
       )}
+
+      <UniversalSlideOverDrawer
+        selectedLead={selectedLead}
+        selectedTrip={selectedTrip}
+        state={state}
+        onClose={() => {
+          setSelectedLead(null);
+          setSelectedTrip(null);
+        }}
+        onPreviewCancel={(slotId) => handlePreviewCancel(slotId)}
+        onCancelRescue={(slotId) => handleCancelBatchRescue(slotId)}
+        onOpenRosterForSlot={(slotId) => {
+          setRosterSlotFilter(slotId);
+          setActiveTab('roster');
+        }}
+        onInspectCustomer={(leadId) => {
+          if (!token) return;
+          setSelectedTrip(null);
+          api.customerDetail(token, leadId).then(setSelectedLead).catch((e) => setErrorMsg(e instanceof Error ? e.message : 'Could not load guest profile'));
+        }}
+      />
     </div>
   );
 }

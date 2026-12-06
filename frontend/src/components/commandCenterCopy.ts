@@ -1,9 +1,27 @@
 /** Plain-English labels, status text, and helper descriptions for the Saturday Command Center. */
 
 export const TAB_HELP: Record<
-  'promises' | 'operations' | 'rescue' | 'roster' | 'live_chat' | 'gaps' | 'claims' | 'calculator',
+  | 'overview'
+  | 'bookings'
+  | 'promises'
+  | 'operations'
+  | 'rescue'
+  | 'roster'
+  | 'channels'
+  | 'live_chat'
+  | 'gaps'
+  | 'claims'
+  | 'calculator',
   { title: string; whatItDoes: string }
 > = {
+  overview: {
+    title: 'Business Command Overview',
+    whatItDoes: 'See smart operational alerts, live activity across channels, today’s trips, quick actions, and real revenue & conversion insights.',
+  },
+  bookings: {
+    title: 'Bookings & Customers Directory',
+    whatItDoes: 'Search and filter every booking by status, day, booking ID, guest name, or phone, and open full guest profiles in one click.',
+  },
   promises: {
     title: "Today's To-Do & Promises",
     whatItDoes: 'See guests waiting for a call back, unconfirmed 15-minute seat holds, and safety alerts that need your decision.',
@@ -19,6 +37,10 @@ export const TAB_HELP: Record<
   roster: {
     title: 'Guest Check-In & Safety Roster',
     whatItDoes: 'Check guests in at the river base and clear safety reviews after guides verify age, weight, and medical forms.',
+  },
+  channels: {
+    title: 'Voice & WhatsApp Operations',
+    whatItDoes: 'Monitor LiveKit + Gemini Live voice status, WhatsApp message deliveries, recent voice sessions, and channel health.',
   },
   live_chat: {
     title: 'Support Messages',

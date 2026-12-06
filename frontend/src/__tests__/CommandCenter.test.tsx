@@ -76,6 +76,21 @@ const mockDashboardState = {
     },
   ],
   claim_evidence: [],
+  all_bookings: [
+    {
+      booking_id: 'BK_1630_BASE',
+      lead_id: 'LEAD_PRIYA',
+      slot_id: 'SLOT_RAFT_1630',
+      slot_label: 'Sat 04:30 PM — 16km Rafting',
+      day_label: 'Saturday',
+      activity_id: 'ACT_RAFTING_16KM',
+      seats: 6,
+      total_price: 6000,
+      status: 'CONFIRMED',
+      customer_name: 'Priya Nair',
+      customer_phone: '+919800000102',
+    },
+  ],
 };
 
 describe('Saturday Command Center', () => {
@@ -145,11 +160,27 @@ describe('Saturday Command Center', () => {
 
     render(<CommandCenter />);
 
-    expect(await screen.findByTestId('tab-helper-banner')).toHaveTextContent("Today's To-Do & Promises");
+    expect(await screen.findByTestId('tab-helper-banner')).toHaveTextContent('Business Command Overview');
+    expect(screen.getByTestId('smart-alerts-panel')).toBeInTheDocument();
     expect(screen.queryByTestId('demo-tools-bar')).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Demo & Test Tools/i }));
     expect(screen.getByTestId('demo-tools-bar')).toBeInTheDocument();
+
+    // Clickable trip card opens slide-over Trip Control Drawer
+    fireEvent.click(screen.getByTestId('overview-trip-SLOT_RAFT_1630'));
+    expect(await screen.findByTestId('slide-over-drawer')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Close panel/i }));
+
+    // Command Search finds booking BK_1630_BASE
+    const searchInput = screen.getByLabelText(/Command search across bookings/i);
+    fireEvent.change(searchInput, { target: { value: 'BK_1630' } });
+    expect(await screen.findByTestId('command-search-results')).toHaveTextContent('Priya Nair');
+    fireEvent.click(screen.getByRole('button', { name: /Clear search/i }));
+
+    // Interactive KPI card opens Central Bookings Directory
+    fireEvent.click(screen.getByRole('button', { name: /Confirmed Bookings/i }));
+    expect(await screen.findByTestId('bookings-directory-tab')).toHaveTextContent('BK_1630_BASE');
 
     fireEvent.click(screen.getByRole('tab', { name: /Cancelled Trips/i }));
     const select = await screen.findByLabelText(/Choose new trip for Ananya Roy/i);

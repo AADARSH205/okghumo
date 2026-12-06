@@ -356,6 +356,76 @@ export interface ConversionFunnel {
   conversion_rate_pct: number;
 }
 
+export interface DashboardBookingItem {
+  booking_id: string;
+  hold_id?: string | null;
+  lead_id: string;
+  slot_id: string;
+  slot_label?: string;
+  day_label?: string;
+  activity_id: string;
+  seats: number;
+  total_price: number;
+  status: string;
+  attributed_to_ai?: boolean;
+  customer_name?: string;
+  customer_phone?: string;
+  do_not_call?: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface DashboardActivityEvent {
+  id: string;
+  kind: 'interaction' | 'owner_action';
+  channel: string;
+  event_type: string;
+  actor: string;
+  lead_id?: string | null;
+  customer_name: string;
+  summary: string;
+  target_id?: string | null;
+  created_at?: string;
+}
+
+export interface CustomersSummary {
+  total_customers: number;
+  repeat_customers: number;
+  new_customers: number;
+  total_confirmed_revenue_inr: number;
+  ai_attributed_bookings: number;
+  ai_attributed_revenue_inr: number;
+  cancelled_bookings_count: number;
+  customers: Array<{
+    lead_id: string;
+    name: string;
+    phone: string;
+    preferred_lang: string;
+    do_not_call: boolean;
+    bookings_count: number;
+    total_spend_inr: number;
+    updated_at?: string;
+  }>;
+}
+
+export interface ChannelsOverview {
+  voice: {
+    mode?: string;
+    provider?: string;
+    livekit_configured?: boolean;
+    gemini_live_configured?: boolean;
+    recent_sessions?: Array<Record<string, unknown>>;
+    recent_calls?: Array<Record<string, unknown>>;
+  };
+  whatsapp: {
+    mode?: string;
+    provider?: string;
+    configured?: boolean;
+    business_number?: string;
+    recent_messages?: Array<Record<string, unknown>>;
+  };
+}
+
 export interface DashboardState {
   operator: { operator_id: string; name: string; hub_city: string; river_status: string };
   metrics: {
@@ -368,6 +438,13 @@ export interface DashboardState {
     seats_filled_pct: number;
   };
   conversion_funnel?: ConversionFunnel;
+  customers_summary?: CustomersSummary;
+  channels_overview?: ChannelsOverview;
+  live_activity_feed?: DashboardActivityEvent[];
+  all_bookings?: DashboardBookingItem[];
+  bookings?: DashboardBookingItem[];
+  active_holds?: Array<Record<string, unknown>>;
+  recent_owner_actions?: Array<Record<string, unknown>>;
   slots: SlotItem[];
   triage_items: TriageItem[];
   knowledge_gaps: KnowledgeGap[];
