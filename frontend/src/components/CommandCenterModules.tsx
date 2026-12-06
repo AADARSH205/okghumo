@@ -1152,6 +1152,8 @@ export function UniversalSlideOverDrawer({
 }) {
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const isOpen = Boolean(selectedLead || selectedTrip);
 
   useEffect(() => {
@@ -1161,7 +1163,7 @@ export function UniversalSlideOverDrawer({
     document.documentElement.style.overflow = 'hidden';
     const focusTimer = window.setTimeout(() => closeBtnRef.current?.focus(), 0);
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') onCloseRef.current();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
@@ -1170,7 +1172,7 @@ export function UniversalSlideOverDrawer({
       document.documentElement.style.overflow = prevOverflow;
       previousFocusRef.current?.focus();
     };
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

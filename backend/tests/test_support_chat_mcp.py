@@ -129,3 +129,16 @@ async def test_mcp_endpoint_contract():
             assert v2.status_code == 400
     finally:
         await mongo.close()
+
+
+def test_dashboard_ws_subprotocol_does_not_echo_jwt():
+    from starlette.testclient import TestClient
+    from app.core.security import create_owner_jwt
+
+    settings = get_settings()
+    token = create_owner_jwt(settings.owner_username, settings.default_operator_id)
+    with TestClient(app) as client:
+        with client.websocket_connect("/api/ws/dashboard", subprotocols=["okghumo-owner", token]) as ws:
+            assert ws.accepted_subprotocol == "okghumo-owner"
+            assert ws.accepted_subprotocol != token
+

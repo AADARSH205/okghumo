@@ -1,7 +1,8 @@
 import '@testing-library/jest-dom/vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import CommandCenter from '../components/CommandCenter';
+import { UniversalSlideOverDrawer } from '../components/CommandCenterModules';
 import { api, ApiError } from '../api';
 
 const mockDashboardState = {
@@ -406,7 +407,9 @@ describe('Owner Console', () => {
         expect(createdSockets.length).toBe(1);
       });
 
-      createdSockets[0].onopen?.();
+      act(() => {
+        createdSockets[0].onopen?.();
+      });
 
       await waitFor(() => {
         expect(dashSpy).toHaveBeenCalledTimes(1);
@@ -416,6 +419,88 @@ describe('Owner Console', () => {
       expect(createdSockets[0].close).not.toHaveBeenCalled();
     } finally {
       vi.stubGlobal('WebSocket', OriginalWS);
+    }
+  });
+
+  it('UniversalSlideOverDrawer locks scroll, formats slot_id, and does not steal focus when onClose changes', async () => {
+    const triggerBtn = document.createElement('button');
+    triggerBtn.textContent = 'Open Guest';
+    document.body.appendChild(triggerBtn);
+    triggerBtn.focus();
+
+    const leadDetail = {
+      lead: { lead_id: 'LEAD_1', name: 'Aarav', phone: '+919876543210', status: 'BOOKED' },
+      active_holds: [],
+      bookings: [{ booking_id: 'BK_1', slot_id: 'SLOT_RAFT_1500', seats: 2, status: 'CONFIRMED' }],
+      enquiries: [],
+      safety_screenings: [],
+      triage_items: [],
+      timeline: [],
+      claim_evidence: [],
+    };
+
+    try {
+      const { rerender } = render(
+        <UniversalSlideOverDrawer
+          selectedLead={leadDetail}
+          selectedTrip={null}
+          state={mockDashboardState as never}
+          onClose={() => {}}
+          onPreviewCancel={() => {}}
+          onCancelRescue={() => {}}
+          onOpenRosterForSlot={() => {}}
+          onInspectCustomer={() => {}}
+        />
+      );
+
+      expect(document.documentElement.style.overflow).toBe('hidden');
+      expect(screen.getByText(/Sat 03:00 PM — 16km Rafting/)).toBeInTheDocument();
+
+      const closeBtn = screen.getByRole('button', { name: 'Close panel' });
+      await waitFor(() => {
+        expect(document.activeElement).toBe(closeBtn);
+      });
+
+      // Move focus to another button inside the drawer (e.g., WhatsApp button or section)
+      const waLink = screen.getByRole('link', { name: /WhatsApp/i });
+      waLink.focus();
+      expect(document.activeElement).toBe(waLink);
+
+      // Re-render with a new inline onClose reference (simulating parent poll re-render)
+      rerender(
+        <UniversalSlideOverDrawer
+          selectedLead={leadDetail}
+          selectedTrip={null}
+          state={mockDashboardState as never}
+          onClose={() => {}}
+          onPreviewCancel={() => {}}
+          onCancelRescue={() => {}}
+          onOpenRosterForSlot={() => {}}
+          onInspectCustomer={() => {}}
+        />
+      );
+
+      // Focus must NOT be stolen back to Close button
+      expect(document.activeElement).toBe(waLink);
+
+      // Closing restores overflow and focus
+      rerender(
+        <UniversalSlideOverDrawer
+          selectedLead={null}
+          selectedTrip={null}
+          state={mockDashboardState as never}
+          onClose={() => {}}
+          onPreviewCancel={() => {}}
+          onCancelRescue={() => {}}
+          onOpenRosterForSlot={() => {}}
+          onInspectCustomer={() => {}}
+        />
+      );
+
+      expect(document.documentElement.style.overflow).toBe('');
+      expect(document.activeElement).toBe(triggerBtn);
+    } finally {
+      triggerBtn.remove();
     }
   });
 });
