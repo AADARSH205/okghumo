@@ -21,6 +21,12 @@ class Settings(BaseSettings):
         validation_alias=AliasChoices("MONGO_URI", "MONGODB_URI"),
     )
     mongo_db_name: str = "okghumo_demo"
+    demo_mongo_uri: str = ""
+    demo_mongo_db_name: str = ""
+    allow_demo_reset: bool = Field(
+        default=False,
+        validation_alias=AliasChoices("ALLOW_DEMO_RESET"),
+    )
 
     internal_api_key: str = "okghumo-dev-internal-tool-key-2026"
     jwt_secret: str = "okghumo-dev-jwt-secret-key-2026-32bytes"
@@ -72,6 +78,10 @@ class Settings(BaseSettings):
     twilio_whatsapp_from: str = "whatsapp:+14155238886"
 
     @property
+    def is_production(self) -> bool:
+        return self.app_env.strip().lower() == "production" or self.app_mode.strip().upper() == "LIVE"
+
+    @property
     def cors_origin_list(self) -> List[str]:
         return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
 
@@ -98,6 +108,53 @@ class Settings(BaseSettings):
     @property
     def llm_configured(self) -> bool:
         return bool(self.gemini_api_key.strip() or self.groq_api_key.strip())
+
+
+_DEV_INSECURE_DEFAULTS = {
+    "OWNER_PASSWORD": {"", "okghumo-demo-pass", "changeme", "password", "admin"},
+    "JWT_SECRET": {"", "okghumo-dev-jwt-secret-key-2026-32bytes"},
+    "INTERNAL_API_KEY": {"", "okghumo-dev-internal-tool-key-2026"},
+    "VOICE_WEBHOOK_SECRET": {"", "okghumo-dev-voice-webhook-secret-2026"},
+    "WHATSAPP_VERIFY_TOKEN": {"", "okghumo-dev-whatsapp-verify-2026"},
+    "WHATSAPP_WEBHOOK_SECRET": {"", "okghumo-dev-whatsapp-webhook-secret-2026"},
+}
+
+
+def validate_production_security(settings: Settings) -> None:
+    """Fail closed in production if required secrets are missing, weak, reused, or using dev defaults."""
+    if not settings.is_production:
+        return
+
+    errors: List[str] = []
+    if not settings.owner_username.strip():
+        errors.append("OWNER_USERNAME is missing")
+
+    checks = [
+        ("OWNER_PASSWORD", settings.owner_password.strip(), 12),
+        ("JWT_SECRET", settings.jwt_secret.strip(), 32),
+        ("INTERNAL_API_KEY", settings.internal_api_key.strip(), 24),
+        ("VOICE_WEBHOOK_SECRET", settings.voice_webhook_secret.strip(), 24),
+        ("WHATSAPP_VERIFY_TOKEN", settings.whatsapp_verify_token.strip(), 12),
+        ("WHATSAPP_WEBHOOK_SECRET", settings.whatsapp_webhook_secret.strip(), 24),
+    ]
+    for name, val, min_len in checks:
+        if val in _DEV_INSECURE_DEFAULTS[name] or len(val) < min_len:
+            errors.append(f"{name} is missing, uses a development default, or is shorter than {min_len} chars")
+
+    distinct_secrets = [
+        settings.jwt_secret.strip(),
+        settings.internal_api_key.strip(),
+        settings.voice_webhook_secret.strip(),
+        settings.whatsapp_webhook_secret.strip(),
+    ]
+    if len(set(distinct_secrets)) != len(distinct_secrets):
+        errors.append("JWT_SECRET, INTERNAL_API_KEY, VOICE_WEBHOOK_SECRET, and WHATSAPP_WEBHOOK_SECRET must be distinct")
+
+    if any(o == "*" for o in settings.cors_origin_list) or not settings.cors_origin_list:
+        errors.append("CORS_ORIGINS must specify explicit trusted origins (no wildcard '*') in production")
+
+    if errors:
+        raise RuntimeError("Production security validation failed: " + "; ".join(errors))
 
 
 @lru_cache

@@ -57,8 +57,8 @@ function riverStatusBadge(status?: string): { className: string; style?: CSSProp
 
 export default function CommandCenter() {
   const [token, setToken] = useState<string | null>(() => sessionStorage.getItem('okghumo_owner_token'));
-  const [username, setUsername] = useState('owner');
-  const [password, setPassword] = useState('okghumo-demo-pass');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
 
   const [state, setState] = useState<DashboardState | null>(null);

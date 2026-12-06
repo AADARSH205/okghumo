@@ -21,7 +21,7 @@ from app.api.tools import router as tools_router
 from app.api.voice import router as voice_router
 from app.api.whatsapp import router as whatsapp_router
 from app.api.ws import router as ws_router
-from app.core.config import get_settings
+from app.core.config import get_settings, validate_production_security
 from app.core.logging import get_logger
 from app.core.rate_limit import match_rate_limit, rate_limiter
 from app.db.mongo import mongo
@@ -58,8 +58,9 @@ PATTERN_RATE_LIMITS = (
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     try:
+        settings = get_settings()
         db = await mongo.connect()
-        if await db.operators.count_documents({}) == 0:
+        if not settings.is_production and await db.operators.count_documents({}) == 0:
             from app.services.seed_service import reset_and_seed_demo_data
 
             await reset_and_seed_demo_data()
@@ -71,6 +72,7 @@ async def lifespan(app: FastAPI):
 
 def create_app() -> FastAPI:
     settings = get_settings()
+    validate_production_security(settings)
     app = FastAPI(
         title="OkGhumo AI Receptionist & Owner Console",
         version="1.0.0",

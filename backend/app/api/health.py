@@ -25,7 +25,7 @@ async def health_ready():
         "database": {
             "status": "ok" if db_ok else "unavailable",
             "replica_set": True,
-            **({} if db_ok or not mongo.last_error else {"reason": mongo.last_error}),
+            **({} if db_ok else {"reason": "Database connection unavailable"}),
         },
         "voice_livekit": {
             "configured": settings.livekit_configured,
