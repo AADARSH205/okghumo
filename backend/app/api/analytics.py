@@ -281,8 +281,19 @@ async def get_analytics_summary(
 
     for exp in curr_expenses:
         aid = exp.get("activity_id") or (slot_map.get(exp.get("slot_id", ""), {}).get("activity_id"))
-        if not aid or aid not in act_stats:
+        if not aid:
             continue
+        if aid not in act_stats:
+            act_stats[aid] = {
+                "activity_id": aid,
+                "activity_name": act_name_map.get(aid, aid),
+                "confirmed_booking_value_inr": 0,
+                "bookings_count": 0,
+                "passengers": 0,
+                "direct_costs_inr": 0.0,
+                "has_cost_data": False,
+                "cost_records_count": 0,
+            }
         pax = act_stats[aid]["passengers"]
         amt = float(exp.get("amount_inr") or 0)
         effective_cost = amt * pax if exp.get("per_passenger") else amt

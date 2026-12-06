@@ -65,6 +65,8 @@ export default function GrowthAnalyticsTab({
   const [expPerPax, setExpPerPax] = useState(false);
   const [savingExp, setSavingExp] = useState(false);
   const requestIdRef = useRef(0);
+  const onErrorRef = useRef(onError);
+  onErrorRef.current = onError;
 
   const loadAnalytics = useCallback(async () => {
     if (!token) return;
@@ -88,13 +90,13 @@ export default function GrowthAnalyticsTab({
       setExpenses(expRes.expenses || []);
     } catch (err) {
       if (reqId !== requestIdRef.current) return;
-      onError(err instanceof Error ? err.message : 'Unable to load analytics.');
+      onErrorRef.current(err instanceof Error ? err.message : 'Unable to load analytics.');
     } finally {
       if (reqId === requestIdRef.current) {
         setLoading(false);
       }
     }
-  }, [token, preset, customStart, customEnd, granularity, activityFilter, channelFilter, onError]);
+  }, [token, preset, customStart, customEnd, granularity, activityFilter, channelFilter]);
 
   useEffect(() => {
     void loadAnalytics();
@@ -425,9 +427,15 @@ export default function GrowthAnalyticsTab({
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <strong>#{idx + 1} {act.activity_name}</strong>
                         {act.has_cost_data && act.contribution_profit_inr !== null ? (
-                          <span className="pill ok">
-                            Profit: ₹{act.contribution_profit_inr.toLocaleString('en-IN')} ({act.contribution_margin_pct}%)
-                          </span>
+                          act.contribution_profit_inr >= 0 ? (
+                            <span className="pill ok">
+                              Profit: +₹{act.contribution_profit_inr.toLocaleString('en-IN')} ({act.contribution_margin_pct}%)
+                            </span>
+                          ) : (
+                            <span className="pill" style={{ background: '#f8dcd5', color: 'var(--bad)' }}>
+                              Loss: -₹{Math.abs(act.contribution_profit_inr).toLocaleString('en-IN')}
+                            </span>
+                          )
                         ) : (
                           <span className="pill low">Cost data incomplete</span>
                         )}
