@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from app.core.config import get_settings
 from app.core.logging import get_logger
@@ -16,11 +16,13 @@ def _saturday_base() -> datetime:
     return sat
 
 
-async def reset_and_seed_demo_data() -> Dict[str, Any]:
-    """Deterministically reset demo collections and re-seed Saturday Command Center fixtures."""
+async def reset_and_seed_demo_data(operator_id: Optional[str] = None) -> Dict[str, Any]:
+    """Deterministically reset synthetic demo fixtures scoped strictly to the demo operator."""
     db = get_db()
     settings = get_settings()
-    op_id = settings.default_operator_id
+    if settings.is_production:
+        raise RuntimeError("Demo reset is forbidden when APP_ENV=production or APP_MODE=LIVE.")
+    op_id = operator_id or settings.default_operator_id
     now = datetime.now(timezone.utc)
     sat = _saturday_base()
 
@@ -57,7 +59,7 @@ async def reset_and_seed_demo_data() -> Dict[str, Any]:
     ]
 
     for col in collections_to_clear:
-        await db[col].delete_many({})
+        await db[col].delete_many({"operator_id": op_id})
 
     # Ensure indexes remain intact
     await mongo.ensure_indexes()
