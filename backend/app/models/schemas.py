@@ -526,6 +526,8 @@ class VoiceTTSRequest(BaseModel):
     @classmethod
     def _validate_lang(cls, v: Any) -> str:
         norm = str(v or "hinglish").strip().lower()
+        if norm == "auto":
+            return "hinglish"
         if norm not in ("hinglish", "english", "hindi"):
             raise ValueError("lang must be 'hinglish', 'english', or 'hindi'.")
         return norm
@@ -559,3 +561,32 @@ class WhatsAppOutboundRequest(BaseModel):
     to_phone: Optional[str] = None
     text: str = Field(min_length=1, max_length=2000)
     template_name: Optional[str] = None
+
+
+class CalculatePriceRequest(BaseModel):
+    operator_id: Optional[str] = None
+    activity_id: str
+    slot_id: Optional[str] = None
+    seats: int = Field(default=1, ge=1, le=50)
+    coupon_code: Optional[str] = None
+    claimed_price_inr: Optional[int] = None
+
+
+class ValidateBookingRequest(BaseModel):
+    operator_id: Optional[str] = None
+    activity_id: str
+    slot_id: str
+    seats: int = Field(default=1, ge=1, le=50)
+    participants: List[ParticipantInput] = Field(default_factory=list)
+    ages: List[int] = Field(default_factory=list)
+    weights: List[float] = Field(default_factory=list)
+    medical_flags: List[str] = Field(default_factory=list)
+    guardian_present: Optional[bool] = None
+    coupon_code: Optional[str] = None
+    claimed_price_inr: Optional[int] = None
+
+
+class ConfirmBookingToolRequest(BaseModel):
+    hold_id: str
+    operator_id: Optional[str] = None
+    attributed_to_ai: bool = True

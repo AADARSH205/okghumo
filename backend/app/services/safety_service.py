@@ -6,6 +6,7 @@ from app.core.config import get_settings
 from app.db.mongo import get_db
 from app.models.schemas import ParticipantInput, SafetyDecision
 from app.services.knowledge_base import VERIFIED_CATALOG
+from app.services.pricing_service import localized_messages
 
 
 def _norm_flag(flag: str) -> str:
@@ -59,13 +60,67 @@ class SafetyService:
                     "guardian_required_below_age": 18,
                 }
         if not activity:
+            reason_en = (
+                "I couldn't find that specific activity in our verified safety catalog. "
+                "Please pick one of our verified activities like 16km Rafting, 83m Bungee, or Zipline over Ganga."
+            )
             return {
                 "decision": SafetyDecision.BLOCKED.value,
-                "reason": "I couldn't find that specific activity in our verified safety catalog. Please pick one of our verified activities like 16km Rafting, 83m Bungee, or Zipline over Ganga.",
+                "eligibility_status": "UNKNOWN",
+                "reason": reason_en,
+                "messages": localized_messages(
+                    reason_en,
+                    "Yeh activity hamare verified safety catalog mein nahi mili. Kripya verified adventure chunein.",
+                    "यह गतिविधि हमारे सत्यापित सुरक्षा कैटलॉग में नहीं मिली। कृपया सत्यापित गतिविधि चुनें।",
+                ),
                 "rule_triggered": "ACTIVITY_NOT_FOUND",
                 "alternative_activity_id": None,
                 "alternative_activity_name": None,
                 "policy_version": "v1.0-concept",
+            }
+
+        # 0. Missing, ambiguous, or outdated Single Window compliance rules -> REQUIRE_OPERATOR_REVIEW
+        raw_min_age = activity.get("min_age")
+        raw_max_age = activity.get("max_age")
+        raw_min_w = activity.get("min_weight_kg")
+        raw_max_w = activity.get("max_weight_kg")
+        comp_status = str(activity.get("compliance_status") or "VERIFIED").upper()
+        rules_invalid = bool(activity.get("policy_expired")) or comp_status in ("MISSING", "AMBIGUOUS", "OUTDATED", "UNKNOWN")
+        if not rules_invalid:
+            try:
+                rules_invalid = (
+                    raw_min_age is None
+                    or raw_max_age is None
+                    or raw_min_w is None
+                    or raw_max_w is None
+                    or int(raw_min_age) < 0
+                    or int(raw_min_age) > int(raw_max_age)
+                    or float(raw_min_w) <= 0
+                    or float(raw_min_w) > float(raw_max_w)
+                )
+            except (TypeError, ValueError):
+                rules_invalid = True
+
+        if rules_invalid:
+            act_label = activity.get("name", activity_id)
+            reason_missing = (
+                f"Single Window compliance rules for {act_label} are missing, ambiguous, or outdated. "
+                "Operator review is required before booking."
+            )
+            return {
+                "screening_id": f"SCR_{uuid.uuid4().hex[:10].upper()}",
+                "decision": SafetyDecision.REVIEW.value,
+                "eligibility_status": "REQUIRE_OPERATOR_REVIEW",
+                "reason": reason_missing,
+                "messages": localized_messages(
+                    reason_missing,
+                    f"{act_label} ke Single Window safety rules missing ya outdated hain. Booking se pehle operator review zaroori hai.",
+                    f"{act_label} के सिंगल विंडो सुरक्षा नियम अधूरे या पुराने हैं। बुकिंग से पहले ऑपरेटर की समीक्षा आवश्यक है।",
+                ),
+                "rule_triggered": "COMPLIANCE_RULE_MISSING_OR_AMBIGUOUS",
+                "alternative_activity_id": activity.get("alternative_activity_id"),
+                "alternative_activity_name": None,
+                "policy_version": activity.get("policy_version", "unknown"),
             }
 
         all_ages = list(ages or [])
@@ -132,7 +187,7 @@ class SafetyService:
         if decision == SafetyDecision.ALLOWED and all_ages:
             min_age = int(activity["min_age"])
             max_age = int(activity["max_age"])
-            guard_under = activity.get("guardian_required_under_age")
+            guard_under = activity.get("guardian_required_under_age") or activity.get("guardian_required_below_age")
             has_guardian = guardian_present if guardian_present is not None else (
                 any(guardian_flags) if guardian_flags else None
             )
@@ -222,11 +277,31 @@ class SafetyService:
                     "updated_at": now,
                 })
 
+        if decision == SafetyDecision.ALLOWED:
+            msgs = localized_messages(
+                reason,
+                f"{activity['name']} ke sabhi safety checks clear hain.",
+                f"{activity['name']} की सभी सुरक्षा जांच पूरी हो गई हैं।",
+            )
+        elif decision == SafetyDecision.REVIEW:
+            msgs = localized_messages(
+                reason,
+                f"{activity['name']} ke liye safety policy ke anusar operator review zaroori hai: {reason}",
+                f"{activity['name']} के लिए सुरक्षा नीति के अनुसार ऑपरेटर की समीक्षा आवश्यक है: {reason}",
+            )
+        else:
+            msgs = localized_messages(
+                reason,
+                f"Safety niyamon ke kaaran {activity['name']} book nahi ho sakta: {reason}",
+                f"सुरक्षा नियमों के कारण {activity['name']} की बुकिंग अनुमत नहीं है: {reason}",
+            )
+
         return {
             "screening_id": screening_id,
             "decision": decision.value,
             "eligibility_status": eligibility_status,
             "reason": reason,
+            "messages": msgs,
             "rule_triggered": rule_triggered,
             "alternative_activity_id": alt_id,
             "alternative_activity_name": alt_name,

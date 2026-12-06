@@ -99,7 +99,14 @@ class AvailabilityService:
                 pass
             act = act_map.get(s["activity_id"], {})
             avail = max(0, int(s["capacity"]) - int(s["confirmed_seats"]) - int(s["held_seats"]))
-            can_fit = s["status"] == "OPEN" and avail >= party_size
+            raw_status = str(s["status"]).upper()
+            if raw_status == "OPEN":
+                availability_status = "FULL" if avail == 0 else "OPEN"
+            elif raw_status in ("BLOCKED", "HOLD_ONLY", "WARNING_HOLD"):
+                availability_status = "BLOCKED"
+            else:
+                availability_status = "CLOSED"
+            can_fit = availability_status == "OPEN" and avail >= party_size
             results.append({
                 "slot_id": s["slot_id"],
                 "activity_id": s["activity_id"],
@@ -113,6 +120,7 @@ class AvailabilityService:
                 "available": avail,
                 "price_per_person": s["price_per_person"],
                 "status": s["status"],
+                "availability_status": availability_status,
                 "can_fit_party": can_fit,
             })
 

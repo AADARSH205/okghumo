@@ -91,6 +91,63 @@ def _social_banter_reply(text: str, lang: str) -> Optional[str]:
     return None
 
 
+_FALSE_SUCCESS_CLAIM_RE = re.compile(
+    r"\b(?:booking\s+is\s+confirmed|booking\s+confirmed|seats?\s+(?:are|is)\s+(?:locked|held|confirmed|booked)|"
+    r"hold\s+(?:is\s+)?(?:placed|created|locked|active)|book\s+kar\s+diya|confirm\s+ho\s+gaya|"
+    r"lock\s+kar\s+diya|बुक\s+हो\s+गया|कन्फर्म\s+हो\s+गया|लॉक\s+कर\s+दिया)\b",
+    re.IGNORECASE,
+)
+
+
+def enforce_deterministic_truth(
+    reply_text: Optional[str],
+    *,
+    executor: AgentToolExecutor,
+    lang: str,
+    customer_name: str,
+) -> Optional[str]:
+    """Strip or override any LLM reply that contradicts deterministic safety, lock, or booking tool results."""
+    if not reply_text:
+        return reply_text
+
+    safety_res = executor.action_result.get("safety") or (executor.action_result.get("hold") or {}).get("safety")
+    if safety_res and (
+        safety_res.get("decision") in ("BLOCKED", "REVIEW")
+        or safety_res.get("eligibility_status") in ("LOCKED", "UNKNOWN", "REQUIRE_OPERATOR_REVIEW")
+    ):
+        if _FALSE_SUCCESS_CLAIM_RE.search(reply_text) or re.search(r"\b(?:HOLD_|BK_)[A-Z0-9]+\b", reply_text):
+            return format_safety_reply(safety_res, lang, customer_name)
+
+    hold_res = executor.action_result.get("hold")
+    booking_res = executor.action_result.get("booking")
+
+    # Block fabricated HOLD_ or BK_ IDs not present in authoritative session/action state
+    known_holds = {h.get("hold_id") for h in (executor.ctx.get("active_holds") or []) if h.get("hold_id")}
+    if hold_res and hold_res.get("hold_created") and hold_res.get("hold_id"):
+        known_holds.add(hold_res["hold_id"])
+    for claimed_hid in re.findall(r"\bHOLD_[A-Z0-9]+\b", reply_text):
+        if claimed_hid not in known_holds:
+            return None
+
+    known_bookings = {b.get("booking_id") for b in (executor.ctx.get("recent_bookings") or []) if b.get("booking_id")}
+    if booking_res and booking_res.get("confirmed") and booking_res.get("booking_id"):
+        known_bookings.add(booking_res["booking_id"])
+    for claimed_bid in re.findall(r"\bBK_[A-Z0-9]+\b", reply_text):
+        if claimed_bid not in known_bookings:
+            return None
+
+    # Block false hold/booking success claims when backend rejected or never created one
+    if hold_res and not hold_res.get("hold_created") and _FALSE_SUCCESS_CLAIM_RE.search(reply_text):
+        return None
+    if booking_res and not booking_res.get("confirmed") and _FALSE_SUCCESS_CLAIM_RE.search(reply_text):
+        return None
+    if re.search(r"\bbooking\s+(?:is\s+)?confirmed\b|कन्फर्म\s+हो\s+गया|confirm\s+ho\s+gaya", reply_text, re.IGNORECASE):
+        if not (booking_res and booking_res.get("confirmed")) and not known_bookings:
+            return None
+
+    return reply_text
+
+
 class ConversationOrchestrator:
     async def _deterministic_fallback(
         self,
@@ -855,6 +912,7 @@ class ConversationOrchestrator:
                     {
                         "activity_id": activity_id,
                         "seats": party_size,
+                        "age": age,
                         "weight_kg": weight_kg,
                         "medical_flags": medical_flags,
                     },
@@ -864,12 +922,13 @@ class ConversationOrchestrator:
                     gap_res = await executor.execute("log_knowledge_gap", {"question": text})
                     gap_msg = gap_res["message"]
                 reply_text = format_safety_reply(safety, detected_lang, customer_name, gap_message=gap_msg)
-        elif weight_kg is not None and budget_max is None:
+        elif (weight_kg is not None or age is not None) and budget_max is None:
             safety = await executor.execute(
                 "evaluate_safety",
                 {
                     "activity_id": activity_id,
                     "seats": party_size,
+                    "age": age,
                     "weight_kg": weight_kg,
                     "medical_flags": [],
                 },
@@ -906,6 +965,12 @@ class ConversationOrchestrator:
                 executor=executor,
                 safety_note=safety_note,
                 channel=channel,
+            )
+            reply_text = enforce_deterministic_truth(
+                reply_text,
+                executor=executor,
+                lang=detected_lang,
+                customer_name=customer_name,
             )
             if reply_text and is_pure_greeting(text) and not executor.tools_used:
                 executor._add_tool("greeting")

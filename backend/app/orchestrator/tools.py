@@ -10,6 +10,7 @@ from app.services.availability_service import availability_service
 from app.services.claim_service import claim_service
 from app.services.hold_service import hold_service
 from app.services.knowledge_base import VERIFIED_CATALOG, retrieve_kb_chunks, search_catalog
+from app.services.pricing_service import pricing_service
 from app.services.safety_service import safety_service
 from app.services.timeline_service import timeline_service
 from app.services.triage_service import triage_service
@@ -188,6 +189,31 @@ AGENT_TOOL_DECLARATIONS: List[types.FunctionDeclaration] = [
                 "question": types.Schema(type=types.Type.STRING, description="The customer's unanswered question."),
             },
             required=["question"],
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="calculate_trip_price",
+        description="Calculate deterministic server-side trip pricing, group discounts, and verified INR total.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "activity_id": types.Schema(type=types.Type.STRING, description="Activity ID."),
+                "slot_id": types.Schema(type=types.Type.STRING, description="Optional Slot ID."),
+                "seats": types.Schema(type=types.Type.INTEGER, description="Party size."),
+                "coupon_code": types.Schema(type=types.Type.STRING, description="Optional coupon code."),
+            },
+            required=["activity_id", "seats"],
+        ),
+    ),
+    types.FunctionDeclaration(
+        name="confirm_booking",
+        description="Confirm an active 15-minute seat hold into a booking after revalidating live slot & safety rules.",
+        parameters=types.Schema(
+            type=types.Type.OBJECT,
+            properties={
+                "hold_id": types.Schema(type=types.Type.STRING, description="Active Hold ID to confirm."),
+            },
+            required=["hold_id"],
         ),
     ),
 ]
@@ -407,7 +433,7 @@ class AgentToolExecutor:
             )
             return safety
 
-        if fn_name == "create_temporary_hold":
+        if fn_name in ("create_temporary_hold", "create_atomic_seat_lock"):
             activity_id = args.get("activity_id") or self.default_activity_id
             db = get_db()
             live_act = await db.activities.find_one({"operator_id": self.operator_id, "activity_id": activity_id})
@@ -440,6 +466,9 @@ class AgentToolExecutor:
             self.updated_slot_id = slot_id
             self.updated_party_size = seats
             self._add_tool("validate_and_hold")
+            saved_intent = (self.ctx.get("customer") or {}).get("active_intent") or {}
+            arg_age = args.get("age") if args.get("age") is not None else saved_intent.get("age")
+            arg_weight = args.get("weight_kg") if args.get("weight_kg") is not None else saved_intent.get("weight_kg")
             hold_res = await hold_service.validate_and_hold(
                 ValidateAndHoldRequest(
                     call_id=self.session_id,
@@ -449,6 +478,9 @@ class AgentToolExecutor:
                     activity_id=activity_id,
                     slot_id=slot_id,
                     seats=seats,
+                    ages=[int(arg_age)] if arg_age is not None else [],
+                    weights=[float(arg_weight)] if arg_weight is not None else [],
+                    medical_flags=list(args.get("medical_flags") or []),
                     channel=self.channel,
                     operator_id=self.operator_id,
                 )
@@ -628,5 +660,31 @@ class AgentToolExecutor:
                     "Let me verify this with our adventure team. We will get back to you shortly."
                 ),
             }
+
+        if fn_name == "calculate_trip_price":
+            activity_id = args.get("activity_id") or self.default_activity_id
+            seats = _safe_int(args.get("seats"), self.default_party_size or 2, 1, 50)
+            self._add_tool("calculate_trip_price")
+            price_res = await pricing_service.calculate_trip_price(
+                operator_id=self.operator_id,
+                activity_id=activity_id,
+                slot_id=args.get("slot_id"),
+                seats=seats,
+                coupon_code=args.get("coupon_code"),
+                claimed_price_inr=args.get("claimed_price_inr"),
+            )
+            self.action_result["pricing"] = price_res
+            return price_res
+
+        if fn_name == "confirm_booking":
+            hold_id = args.get("hold_id")
+            if not hold_id and self.ctx.get("active_holds"):
+                hold_id = self.ctx["active_holds"][0]["hold_id"]
+            if not hold_id:
+                return {"confirmed": False, "status": "HOLD_NOT_ACTIVE", "message": "No active seat lock found to confirm."}
+            self._add_tool("confirm_booking")
+            bk_res = await hold_service.confirm_hold(hold_id, operator_id=self.operator_id)
+            self.action_result["booking"] = bk_res
+            return bk_res
 
         return {"error": f"Unknown tool: {fn_name}"}
